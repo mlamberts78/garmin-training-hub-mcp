@@ -47,6 +47,7 @@ class Run:
     kind: str
     start: datetime
     metrics: Metrics
+    threshold_speed_mps: float | None = None
 
 
 @dataclass(frozen=True)
@@ -283,12 +284,15 @@ class Garmin:
                     continue
                 if start <= timestamp <= end:
                     if is_run:
+                        # The listing uses cm/ms. The activity detail uses m/s.
+                        threshold = number(item.get("getlactateThresholdSpeed"), 0.05, 1.2)
                         found.append(
                             Run(
                                 activity_id,
                                 key,
                                 timestamp,
                                 rest_metrics(item),
+                                round(threshold * 10, 4) if threshold is not None else None,
                             )
                         )
                     else:

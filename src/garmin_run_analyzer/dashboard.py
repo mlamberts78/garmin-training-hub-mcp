@@ -186,6 +186,7 @@ COMPARISON_HEALTH = (
     ("Gem. rusthartslag of laagste hartslag", "resting_or_min_heart_rate", mean),
     ("Gem. stress", "stress_average", mean),
     ("Stappen totaal", "steps", sum),
+    ("Gem. stappen per meetdag", "steps", mean),
 )
 ZONE_LABELS = ("Onder zone 1", "Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5")
 FRIEL_SOURCES = {
@@ -598,7 +599,17 @@ def health_value(value: object, unit: str) -> str:
         return distance(value)
     if unit == "score_0_100":
         return f"{value:.0f} / 100"
+    if unit == "steps":
+        return measure(value, "stappen")
     return measure(value, DISPLAY_UNITS.get(unit, unit), 0 if value == int(value) else 1)
+
+
+def steps_average_note(values: Sequence[float]) -> str:
+    average = health_value(mean(values), "steps")
+    return (
+        '<span class="muted summary-note"><span>Gemiddeld per meetdag</span>'
+        f" · {text(average)}</span>"
+    )
 
 
 def health_url(day: date, period: str | int, metric: str = "") -> str:
@@ -849,6 +860,17 @@ def health_metric_detail(
             data["overlayLabels"] = ["7-daags HRV-gemiddelde", "Ondergrens", "Bovengrens"]
             note += '<p class="muted chart-note">Goud toont het 7-daags HRV-gemiddelde. De blauwgrijze lijnen tonen je persoonlijke Garmin-referentiewaarden.</p>'
         chart = health_chart(label, unit, data)
+    summary = ""
+    if metric == "steps" and len(history) > 1:
+        steps = [point for point in points if point is not None]
+        if steps:
+            coverage = f"{len(steps)} van {len(history)} meetdagen"
+            summary = kpi_strip(
+                (
+                    ("Stappen totaal", health_value(sum(steps), key_unit), coverage),
+                    ("Gem. stappen per meetdag", health_value(mean(steps), key_unit), coverage),
+                )
+            )
     keys = [metric]
     if metric == "resting_heart_rate":
         summary_key = "resting_or_min_heart_rate"
@@ -934,7 +956,7 @@ def health_metric_detail(
                 for row in sessions
             ]
             timeline += table(("Activiteit op deze dag", "Start"), links)
-    return f'<section class="panel" id="metric-history"><h2>{text(label)} door de tijd</h2>{chart}{note}{timeline}{content}</section>'
+    return f'<section class="panel" id="metric-history"><h2>{text(label)} door de tijd</h2>{summary}{chart}{note}{timeline}{content}</section>'
 
 
 def health_sync_panel(
@@ -1095,7 +1117,10 @@ def health_measurements(
         note = f"{basis} · {len(readings)} meetdagen"
         if basis == "Laatste":
             note += f" · {display_date(readings[-1][0])}"
-        return health_value(value, unit), f'<span class="muted summary-note">{text(note)}</span>'
+        notes = f'<span class="muted summary-note">{text(note)}</span>'
+        if key == "steps":
+            notes += steps_average_note([reading for _, reading in readings])
+        return health_value(value, unit), notes
 
     panels = []
     unmeasured = []
@@ -2961,7 +2986,7 @@ PERFORMANCE_SPORTS = {"running": "Hardlopen", "cycling": "Fietsen", "rowing": "R
 FITNESS_LABELS = {
     "vo2_max": "Garmin VO₂max-schatting",
     "threshold_hr": "Lactaatdrempelhartslag",
-    "threshold_pace": "Garmin-drempeltempo",
+    "threshold_pace": "Lactaatdrempeltempo",
     "threshold_power": "Garmin-drempelvermogen",
     "ftp": "Vastgelegde FTP",
     "fitness_age": "Fitnessleeftijd",
@@ -3026,6 +3051,9 @@ def current_fitness_panel(
                 int(key == "fitness_age"),
             )
         )
+        if key == "threshold_pace":
+            url = f"/performance?period=rolling90&date={item['date']}#threshold-pace-history"
+            value = f'<a href="{text(url)}">{value}</a>'
         if relative := item.get("relative_power"):
             value += f" · {measure(relative['value'], 'W/kg', 2)}"
         detail = "Garmin-schatting" if key == "fitness_age" else "Uit Garmin-activiteit"
@@ -3070,6 +3098,14 @@ def current_fitness_panel(
         )
     if not (gauge or metrics):
         return ""
+    if sport == "running" and "threshold_pace" not in current:
+        metrics.append(
+            (
+                FITNESS_LABELS["threshold_pace"],
+                "—",
+                "Garmin heeft bij je opgeslagen activiteiten geen drempeltempo meegestuurd.",
+            )
+        )
     link = f'<a href="/performance?sport={sport}">Naar prestaties</a>' if dashboard else ""
     readings = "".join(
         f'<div><dt>{label}</dt><dd>{value}<span class="muted fitness-detail">{detail}</span></dd></div>'
@@ -3088,8 +3124,9 @@ def fitness_history_panel(report: dict[str, Any], dates: list[date]) -> str:
             continue
         points = {point["date"]: point["value"] for point in observations}
         unit = "min/km" if key == "threshold_pace" else observations[0]["unit"]
+        chart = chart_series(label, unit, dates, [points.get(day.isoformat()) for day in dates])
         charts.append(
-            chart_series(label, unit, dates, [points.get(day.isoformat()) for day in dates])
+            f'<div id="threshold-pace-history">{chart}</div>' if key == "threshold_pace" else chart
         )
     if not charts:
         return ""
@@ -3549,6 +3586,19 @@ def summary_health(
         details.append(
             (text(label), text(basis), formatted, str(len(measured)), display_date(last))
         )
+        step_note = ""
+        if key == "steps" and period != "day":
+            steps = [value for _, value in measured]
+            details.append(
+                (
+                    text(label),
+                    "Gemiddeld per meetdag",
+                    health_value(mean(steps), unit),
+                    str(len(measured)),
+                    display_date(last),
+                )
+            )
+            step_note = steps_average_note(steps)
         if key not in featured:
             continue
         label = f"{label} ({basis.lower()})" if basis != "Gemeten" else label
@@ -3556,7 +3606,7 @@ def summary_health(
         if basis == "Laatste":
             note = f"{display_date(last)} · {note}"
         note_html = f'<span class="muted summary-note">{text(note)}</span>' if note else ""
-        items.append(f"<div><dt>{text(label)}</dt><dd>{formatted}{note_html}</dd></div>")
+        items.append(f"<div><dt>{text(label)}</dt><dd>{formatted}{note_html}{step_note}</dd></div>")
     content = f'<dl class="metrics">{"".join(items)}</dl>' if items else ""
     if details:
         content += f'<details class="summary-details"><summary>Alle gezondheidsmetingen</summary>{table(("Meting", "Berekening", "Waarde", "Meetdagen", "Laatste meetdag"), details)}</details>'

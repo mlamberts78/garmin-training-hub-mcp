@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from zoneinfo import ZoneInfo
 
@@ -181,6 +181,10 @@ def test_dashboard_performance_and_coaching_share_the_cached_fitness(tmp_path, m
         page = request(server, "/performance?period=month&date=2026-10-15&lang=en")[2]
         assert "49.7 mL/kg/min" in page and 'id="fitness-history"' not in page
         assert "4:10 /km" in page and "4.50 W/kg" in page
+        url = "/performance?period=rolling90&date=2026-11-29"
+        assert f'<a href="{url.replace("&", "&amp;")}#threshold-pace-history">4:10 /km</a>' in home
+        history = request(server, f"{url}&lang=en")[2]
+        assert 'id="threshold-pace-history"' in history and "Lactate threshold pace" in history
         row_page = request(server, "/performance?sport=rowing&lang=en")[2]
         assert "42.8 mL/kg/min" in row_page and "14 July 2026" in row_page
         assert 'class="fitness-gauge"' not in row_page
@@ -205,6 +209,34 @@ def test_dashboard_performance_and_coaching_share_the_cached_fitness(tmp_path, m
         )
     assert fallback["current"]["vo2_max"]["value"] == 49.7
     assert fallback["current"]["vo2_max"]["rating_unavailable"] == "athlete_profile_incomplete"
+
+
+def test_listed_threshold_pace_is_saved_and_activity_detail_takes_precedence(tmp_path):
+    config = Config(data=tmp_path)
+    start = NOW - timedelta(days=1)
+    run = Run(123, "running", start, {}, threshold_speed_mps=3.806)
+    with open_store(tmp_path, write=True) as store, store.db:
+        assert store.discover(run, NOW.timestamp())
+        assert (
+            store.activities_between(start.timestamp(), NOW.timestamp())[0]["threshold_speed_mps"]
+            == 3.806
+        )
+    reports = RunReports(config, clock=lambda: NOW)
+    current = reports.get_performance_history("running", None, None, None)["fitness_indicators"][
+        "current"
+    ]
+    assert current["threshold_pace"]["value"] == pytest.approx(262.743)
+    with open_store(tmp_path, write=True) as store, store.db:
+        analysis = store.training_analysis(run.id)
+        store.save_training_analysis(
+            run.id, NOW.timestamp(), analysis | {"status": "complete", "threshold_speed_mps": 4}
+        )
+        assert not store.discover(replace(run, threshold_speed_mps=3.9), NOW.timestamp())
+        assert store.training_analysis(run.id)["status"] == "complete"
+    current = reports.get_performance_history("running", None, None, None)["fitness_indicators"][
+        "current"
+    ]
+    assert current["threshold_pace"]["value"] == 250
 
 
 def test_vo2_popup_saves_profile_for_dashboard_and_mcp(tmp_path, monkeypatch):

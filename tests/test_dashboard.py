@@ -934,6 +934,7 @@ def test_health_calendar_navigates_saved_dates_and_indexes_all_months(tmp_path, 
                     )
                     for zone, day, values in (
                         ("Europe/Amsterdam", "2024-06-03", {"steps": 0, "respiration_max": 18}),
+                        ("Europe/Amsterdam", "2024-06-05", {"steps": 300}),
                         ("Europe/Amsterdam", "2024-07-03", None),
                         ("Europe/Amsterdam", "2026-11-29", {"steps": 1000}),
                         ("Europe/Amsterdam", "2026-11-30", {"steps": 2000, "stress_average": 10}),
@@ -947,6 +948,7 @@ def test_health_calendar_navigates_saved_dates_and_indexes_all_months(tmp_path, 
             'aria-current="page">Week' in week and "Week van 30 november – 6 december 2026" in week
         )
         assert "5.000 stappen" in week and "Totaal · 2 meetdagen" in week
+        assert "Gemiddeld per meetdag</span> · 2.500 stappen" in week
         assert "Gemiddelde · 2 meetdagen" in week
         assert 'period=week">Vorige' in week and 'period=week">Vandaag' in week
         assert 'select name="days"' not in week
@@ -959,8 +961,12 @@ def test_health_calendar_navigates_saved_dates_and_indexes_all_months(tmp_path, 
         assert "<details" not in picker
         assert 'aria-current="page">Maand' in month and "November 2026" in month
         assert "3.000 stappen" in month and 'date=2026-12-01&amp;period=month">Volgende' in month
+        assert "Gemiddeld per meetdag</span> · 1.500 stappen" in month
+        year = request(server, "/health?period=year&date=2024-06-03")[2]
+        assert "300 stappen" in year and "Gemiddeld per meetdag</span> · 150 stappen" in year
         day = request(server, "/health?period=day&date=2024-06-03")[2]
         assert 'aria-current="page">Dag' in day and "0 stappen" in day
+        assert "Gemiddeld per meetdag" not in day
         assert "Meer opgeslagen metingen" in day and "metric=respiration_max" in day
 
         detail = request(server, "/health?period=month&date=2026-11-03&metric=steps")[2]
@@ -968,6 +974,9 @@ def test_health_calendar_navigates_saved_dates_and_indexes_all_months(tmp_path, 
         assert data["start"] == "2026-11-01" and data["end"] == "2026-11-30"
         assert data["points"][-2:] == [1000, 2000]
         assert data["links"][-1] == "/health?date=2026-11-30&period=day&metric=steps"
+        assert "Gem. stappen per meetdag</dt><dd>1.500 stappen" in detail
+        compare = request(server, "/compare?period=week&date=2026-11-30&lang=en")[2]
+        assert "Average steps per recorded day" in compare and "2,500 steps" in compare
 
         archive = request(server, "/health?period=archive")[2]
         assert '<h1 class="heading">Gezondheidsarchief</h1>' in archive and "Juni 2024" in archive
@@ -1243,6 +1252,7 @@ def test_summary_respects_calendar_periods_and_queues_only_missing_zone_time(tmp
             and "/activities/103" not in month
         )
         assert "45 ms" in month and "1.000 stappen" in month and "Alle gezondheidsmetingen" in month
+        assert "Gemiddeld per meetdag</span> · 500 stappen" in month
         assert "Aeroob trainingseffect</td><td>3,5 / 5</td><td>3,5 / 5</td><td>1 van 2" in month
         assert "Anaeroob trainingseffect</td><td>0,0 / 5</td><td>0,0 / 5</td><td>1 van 2" in month
         assert "Anaeroob trainingseffect</dt><dd>0,0 / 5" in request(server, "/activities/102")[2]

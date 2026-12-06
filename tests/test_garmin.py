@@ -567,7 +567,7 @@ def test_paginated_hierarchy_and_documented_shapes(synthetic_key, monkeypatch):
                     [
                         activity(4, "track_running"),
                         activity(40, "walking"),
-                        activity(1, "road_running"),
+                        {**activity(1, "road_running"), "getlactateThresholdSpeed": 0.3806},
                     ]
                 ),
             ),
@@ -575,7 +575,7 @@ def test_paginated_hierarchy_and_documented_shapes(synthetic_key, monkeypatch):
                 200,
                 json.dumps(
                     [
-                        activity(2, "treadmill_running"),
+                        {**activity(2, "treadmill_running"), "getlactateThresholdSpeed": 4.0},
                         activity(3, "trail_running"),
                         activity(41, "rowing"),
                         activity(42, "cycling"),
@@ -622,6 +622,8 @@ def test_paginated_hierarchy_and_documented_shapes(synthetic_key, monkeypatch):
         "indoor_rowing",
     ]
     assert runs[0].metrics == {"cadence_spm": 171.5}
+    assert runs[0].threshold_speed_mps == 3.806
+    assert runs[1].threshold_speed_mps is None
     assert runs[-3].metrics == {}
     assert runs[-1].metrics == {
         "distance_m": 2000,

@@ -18,6 +18,8 @@ The analysis distinguishes recorded samples, derived values, and incomplete cove
 
 **Current Fitness** on the dashboard shows the latest available indicators for your primary sport. On **Performance**, use the sport selector to see that sport's latest saved readings and the dates Garmin reported them. The period picker controls the fitness charts below the current card. Fitness readings span environments. The environment selector applies to aerobic efficiency and personal records.
 
+Select the displayed **Lactate threshold pace** under **Current Fitness** to jump to its running history. The link opens a period that includes the latest recorded value. Use the period picker on **Performance** to inspect other dates. [Garmin data sources](garmin-api.md#current-fitness-indicators)
+
 The VO₂ max gauge compares running and cycling estimates with Garmin's age and sex reference ranges. If the gauge is missing, choose **Enter date of birth and sex** beneath the estimate. Save the profile to see the zones without resyncing Garmin. You can edit it from the same card. Rowing and readings outside Garmin's reference ranges show the number and date. Garmin zone profile values show the last check. Recorded activity values show the activity date. W/kg appears when a weight is available on the same local date as the power reading. [Garmin data sources](garmin-api.md#current-fitness-indicators)
 
 - **Training** totals duration, distance, load, Garmin's aerobic and anaerobic training effects, and heart-rate zone time. Select a sport and period to review the applicable measurements. Load ratings compare recorded activity scores against your own history. View the coverage before interpreting comparisons. Running zone views distinguish local threshold-based analysis from the underlying Garmin profiles.
@@ -31,6 +33,8 @@ Sparse or missing recordings can leave charts empty. The locally derived weekly 
 Use **Health** to inspect sleep, HRV, resting heart rate, stress, Body Battery, steps, and other available measurements. Historic views show measured-day counts. A dash means the metric is unavailable, while today's totals can still change. **Update now** requests recent health. Open a date and choose **Fetch daily details** where offered for additional intraday data. The sync status distinguishes saved, empty, queued, unchecked, and failed datasets.
 
 Open a metric to see its measurement history. Hover or use the keyboard to read a chart point, then open its date for detail. The body composition view aligns weight, body fat, and muscle mass on one date axis. It uses the latest valid daily observation for each metric, which can come from different weigh-ins. **Archive** links to saved months beyond the recent ranges.
+
+Step summaries show a total and an average per recorded day for periods such as a week, month or year. Recorded zeroes contribute to the average and dates without readings are omitted. The average for an ongoing period can change as new steps arrive.
 
 Ask a compatible MCP assistant to assess the latest completed week's health and save a short update. **Health Update** appears next to recovery on the dashboard when an assessment is saved. Its link opens the evaluated week in **Health**. Choose **Week** and use the period navigation to read previous assessments. [Weekly health update workflow](mcp.md#weekly-health-updates)
 

@@ -13,7 +13,7 @@ from .garmin import Activity, Run
 from .normalize import TRAINING_METRICS, Metrics
 from .payload import ACTIVITY_METRICS_VERSION, refresh_activity_type
 from .sports import ENRICHED_SPORTS, SPORT_TYPES
-from .util import atomic_write, compact
+from .util import atomic_write, compact, iso_timestamp
 
 MIGRATIONS = (
     """
@@ -295,7 +295,32 @@ class Store:
                WHERE ? AND activities.kind='pruned'""",
             (run.id, run.kind, run.start.timestamp(), now, compact(run.metrics), restore_pruned),
         )
-        if cursor.rowcount == 1:
+        added = cursor.rowcount == 1
+        if run.threshold_speed_mps is not None:
+            self.db.execute(
+                """INSERT INTO training_analysis(activity_id, fetched, payload)
+                   SELECT id, ?, ? FROM activities WHERE id=? AND kind!='pruned'
+                   ON CONFLICT(activity_id) DO UPDATE SET
+                       payload=json_set(training_analysis.payload, '$.listing_threshold_speed_mps', ?)
+                   WHERE json_extract(training_analysis.payload, '$.listing_threshold_speed_mps') IS NOT ?""",
+                (
+                    now,
+                    compact(
+                        {
+                            "listing_threshold_speed_mps": run.threshold_speed_mps,
+                            "checked_at": iso_timestamp(now),
+                            "zones": None,
+                            "workouts": [],
+                            "matched_laps": [],
+                            "errors": {},
+                        }
+                    ),
+                    run.id,
+                    run.threshold_speed_mps,
+                    run.threshold_speed_mps,
+                ),
+            )
+        if added:
             self.db.execute("DELETE FROM other_activities WHERE id=?", (run.id,))
             return True
         self.fill_training_metrics(run.id, run.metrics, running=True)
@@ -371,7 +396,8 @@ class Store:
                       json_extract(analysis.payload, '$.friel') AS friel,
                       json_extract(analysis.payload, '$.workouts') AS workouts,
                       json_extract(analysis.payload, '$.interval_workout') AS interval_workout,
-                      json_extract(analysis.payload, '$.threshold_speed_mps') AS threshold_speed_mps,
+                      COALESCE(json_extract(analysis.payload, '$.threshold_speed_mps'),
+                               json_extract(analysis.payload, '$.listing_threshold_speed_mps')) AS threshold_speed_mps,
                       json_extract(analysis.payload, '$.threshold_power_w') AS threshold_power_w,
                       json_extract(analysis.payload, '$.race') AS race
                FROM (
@@ -901,7 +927,8 @@ class Store:
                           COALESCE(json_extract(t.payload, '$.activity_lthr'),
                                    CASE WHEN json_extract(t.payload, '$.friel.source')='garmin_activity'
                                         THEN json_extract(t.payload, '$.friel.lthr_bpm') END) AS threshold_hr,
-                          json_extract(t.payload, '$.threshold_speed_mps') AS threshold_speed,
+                          COALESCE(json_extract(t.payload, '$.threshold_speed_mps'),
+                                   json_extract(t.payload, '$.listing_threshold_speed_mps')) AS threshold_speed,
                           json_extract(t.payload, '$.threshold_power_w') AS threshold_power
                    FROM training_analysis AS t JOIN activities AS a ON a.id=t.activity_id
                    WHERE a.kind!='pruned' AND a.started<? AND (
