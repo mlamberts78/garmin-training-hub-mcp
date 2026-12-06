@@ -61,7 +61,7 @@ Value       <the locally configured MCP_ACCESS_TOKEN>
 
 Keep the MCP endpoint on a trusted network or use an authenticated, TLS-protected path (such as the private OpenAI tunnel). Keep port 8765 off the public internet. The hub's access token is shared across enabled tools and has no separate read and write scopes. A client may support tool permissions, but annotations alone do not enforce roles.
 
-Read tools return private training and health information. Write tools can save analyses and coaching updates, change preferences, and, when enabled, publish or modify workouts. Explicit requests and existing server-side ownership and removal checks govern workout writes. Some removals require a dashboard confirmation. Data retrieved by an external client is handled under the applicable provider policies. Keep Garmin credentials on the host. [Storage and exposure](runbook.md#private-dashboard) · [Workout safeguards](workouts.md#publication-and-safeguards)
+Read tools return private training and health information. Write tools can save analyses and training or health updates, change preferences, and, when enabled, publish or modify workouts. Explicit requests and existing server-side ownership and removal checks govern workout writes. Some removals require a dashboard confirmation. Data retrieved by an external client is handled under the applicable provider policies. Keep Garmin credentials on the host. [Storage and exposure](runbook.md#private-dashboard) · [Workout safeguards](workouts.md#publication-and-safeguards)
 
 ## Tools and example prompts
 
@@ -73,6 +73,7 @@ Discover the exact input schema and annotations with your client's tool list (`t
 | Compare sports or explain a session | `list_recent_activities`, `get_training_context`. “Compare my recent rides and rows. What can we tell from the recordings?” |
 | Review longer-term performance | `get_performance_history` for running, cycling, or rowing, filtered by environment and period. “How has my aerobic efficiency changed in the last three months?” |
 | Review recovery | `get_daily_health`, `get_health_history`, `get_recovery_status`. “How do my last two weeks of sleep, HRV, and resting heart rate compare?” |
+| Save or revisit a weekly health assessment | `get_health_history`, `save_health_update`, `get_health_updates`. “Assess last week's health and body composition in the context of my training and save a short update.” |
 | Revisit coaching feedback | `save_activity_analysis`, `get_activity_analysis`, `save_coaching_update`, `get_coaching_updates`. “What did we conclude about my last threshold session?” |
 | Read the optional published calendar feed | `list_planned_workouts` lists dates and titles for the next 1–30 days. “What has Garmin published for the next week?” |
 | Plan around an event and recovery | `get_coaching_context`, `get_training_preferences`, `get_garmin_events`, and the optional workout tools. “Are my Garmin race goals realistic? Plan and publish next week within my available time.” |
@@ -93,6 +94,17 @@ Use this workflow in a conversation or in a scheduled task if your client allows
 4. After a meaningful revision, use `get_coaching_updates` to read the period's saved update and revise the planning portion while keeping earlier observations that still apply.
 
 The hub stores one current update per week or month, preserves older periods, and displays the applicable update on the dashboard and calendar. The assistant writes the message. The hub stores and displays it. [Where to find saved coaching](user-guide.md#saved-analyses-and-coaching)
+
+## Weekly health updates
+
+Use this workflow with any compatible MCP assistant, in a conversation or in a scheduled task that can call MCP write tools.
+
+1. Use `get_health_history` for the latest completed Monday–Sunday week in the hub's local timezone and for the previous week. Request 28- and 90-day windows ending on that same completed Sunday for context. Prefer weekly averages and longer trends. Check sample counts, dataset freshness, and Garmin versus calculated fields. When exact resting heart rate coverage is sparse, use `get_recovery_status` for available resting heart rate baselines. Its daily summary fallback is labelled separately.
+2. Read weight, body fat percentage, fat mass, muscle mass and BMI alongside HRV, resting heart rate, sleep duration and quality, and training volume and load by sport. Fat mass is calculated only from weight and fat percentage from the same weigh-in. BMI is available when Garmin supplies it. The training totals use activities stored locally and show how many contributed time, distance or a Garmin load score. Check the counts before comparing periods, especially when older activities have yet to import.
+3. Consider hydration, glycogen, device variability, current training demand, and recovery. Base conclusions on meaningful trends and say which data are missing or sparse. Support adequate fueling during demanding training or poor recovery. Suggest only modest nutrition adjustments supported by the data. Avoid medical conclusions and invented calorie intake, maintenance needs or target weight.
+4. Write a short Markdown assessment with an opening summary and practical recommendations in a separate paragraph or list. Call `save_health_update` with `date` (any local date in the evaluated week) and `markdown`. Confirm `status: saved`, then use `get_health_updates` with the same `date` to verify the text and week.
+
+`get_health_updates` returns the latest evaluated week by default, or up to 20 weeks with updates using `limit`. Saving again for the same week replaces its text and retains its creation timestamp. The hub keeps earlier weeks and training coaching updates independently. [Where to find the health update](user-guide.md#health-and-recovery)
 
 ## Troubleshooting
 

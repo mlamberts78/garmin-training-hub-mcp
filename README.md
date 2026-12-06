@@ -14,9 +14,9 @@ The **web dashboard** works on its own. The **MCP server** lets a compatible AI 
 | --- | --- |
 | Activities and training | Sync Garmin activities across sports, inspect laps and recording charts, compare volume, training load and effects, and review recorded time in heart-rate zones. |
 | Performance and records | Compare running, cycling, and rowing efficiency over time. Review recorded cycling FTP, Garmin personal records when connected, and locally calculated best efforts. |
-| Health and recovery | Review sleep, HRV, resting heart rate, stress, Body Battery, body composition, and other available Garmin metrics. Compare periods and open the measurements behind each chart. |
+| Health and recovery | Review sleep, HRV, resting heart rate, stress, Body Battery, body composition, and other available Garmin metrics. Compare periods, open the measurements behind each chart, and revisit saved weekly health updates. |
 | Calendar and workouts | Track Garmin events and race goals, set training preferences and ambition, reuse structured workouts, and compare the plan with completed activities. The optional Garmin Connect integration publishes running and cycling workouts. Other supported sports can be planned locally. |
-| AI-assisted coaching | Ask a compatible client about a recent activity or training block, use recovery and race context to plan the next week, and save activity analyses and coaching updates for later review. |
+| AI-assisted coaching | Ask a compatible client about an activity or training block, use recovery and race context to plan the next week, or ask it to assess and save the completed week's health and recovery trends. |
 
 [Dashboard and workflows](docs/user-guide.md) · [Workout management](docs/workouts.md) · [MCP tools and examples](docs/mcp.md)
 

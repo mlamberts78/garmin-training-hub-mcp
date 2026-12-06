@@ -13,6 +13,7 @@
 - Compare training load with personal history and calculate a running distance range from prior weeks. Use threshold-based running zones and report the coverage behind intensity comparisons.
 - Show running, cycling, and rowing efficiency by environment, with observation counts and trend limitations. Include recorded cycling FTP, Garmin personal records through the optional Garmin Connect session, and best efforts calculated from stored activity data.
 - Browse daily and historical Garmin health data, including HRV, sleep, resting heart rate, stress, Body Battery, and body composition where available. Align weight, body fat, and muscle mass charts by date. Show which data was saved, missing, queued, or unavailable.
+- Include Garmin BMI, fat mass calculated from the same weigh-in, and recorded training volume and load by sport in MCP health history.
 
 ### Workouts and calendar
 
@@ -24,6 +25,7 @@
 
 - Replace SMTP delivery and the dashboard prompt editor with an authenticated Streamable HTTP MCP server. Compatible clients can request a live check for the latest run, retrieve cached data with freshness indicators, and review activity, performance, health, and recovery context.
 - Let a connected assistant save an analysis on an imported activity and a coaching update for a calendar week or month. The optional workout tools support publishing and adjusting explicitly requested schedules. Permanent library deletion requires explicit confirmation.
+- Store one independent health update per week through MCP. Show the latest assessment near dashboard recovery and earlier assessments in the Health week view.
 - Support an optional OpenAI Secure MCP Tunnel and document direct Streamable HTTP connections, including Claude Code. Client and authentication requirements are covered in the individual guides.
 
 ### Installation and verification

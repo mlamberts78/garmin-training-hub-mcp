@@ -314,6 +314,41 @@ def test_coaching_update_cards_follow_the_selected_calendar_period(tmp_path, mon
         assert 'class="panel coaching-update"' not in later
 
 
+def test_health_update_is_safe_and_follows_health_week_navigation(tmp_path, monkeypatch):
+    now = datetime(2026, 12, 8, 11, 30, tzinfo=UTC)
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: now)
+    with configure(tmp_path, monkeypatch) as server:
+        assert 'id="health-update"' not in request(server, "/")[2]
+        assert 'id="health-update"' not in request(server, "/health")[2]
+        reports = RunReports(server.config, clock=lambda: now)
+        reports.save_health_update("2026-11-29", "Previous week's sleep improved.")
+        reports.save_health_update(
+            "2026-12-06",
+            "**Sleep** was steady.\n\n"
+            + "Keep regular meals on demanding days. " * 10
+            + "\n\n<script>unsafe()</script>\n\n![image](https://example.invalid/x)",
+        )
+
+        status, _, overview = request(server, "/?lang=en")
+        assert status == 200 and "<h2>Health Update</h2>" in overview
+        assert "30 November – 6 December 2026" in overview
+        assert ">8 December 2026, 12:30 CET</time>" in overview
+        assert 'href="/health?period=week&amp;date=2026-11-30#health-update"' in overview
+        assert "<strong>Sleep</strong> was steady." in overview
+        assert '<details class="coaching-more">' in overview
+        assert "&lt;script&gt;unsafe()&lt;/script&gt;" in overview
+        assert "<script>unsafe()" not in overview and "<img" not in overview
+        assert "Previous week's sleep improved." not in overview
+        assert 'id="health-update"' not in request(server, "/health?period=week&date=2026-12-08")[2]
+
+        week = request(server, "/health?period=week&date=2026-11-30")[2]
+        assert "<h2>Gezondheidsupdate</h2>" in week and "<strong>Sleep</strong> was steady." in week
+        assert 'class="coaching-more"' not in week
+        assert 'href="/health?date=2026-11-29&amp;period=week"' in week
+        previous = request(server, "/health?date=2026-11-29&period=week")[2]
+        assert "Previous week's sleep improved." in previous and "Sleep</strong>" not in previous
+
+
 def test_training_shows_upcoming_calendar_entries_on_the_local_network(tmp_path, monkeypatch):
     now = datetime(2026, 12, 1, 13, tzinfo=UTC)
     monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: now)

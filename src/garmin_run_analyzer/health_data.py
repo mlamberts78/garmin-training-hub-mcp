@@ -113,12 +113,15 @@ WEIGH_IN_METRICS = {
     "body_fat_pct": Metric("bodyFat", "%", 0.1, 100),
     "muscle_mass_kg": Metric("muscleMass", "kg", 1, 650),
 }
+BMI = Metric("bmi", "kg/m²", 1, 250)
 WEIGH_IN_TIMESTAMPS = {
     "weight_kg": "weight_measured_at",
     "body_fat_pct": "body_fat_measured_at",
     "muscle_mass_kg": "muscle_mass_measured_at",
+    "bmi": "bmi_measured_at",
+    "fat_mass_kg": "fat_mass_measured_at",
 }
-WEIGH_IN_VERSION = 2
+WEIGH_IN_VERSION = 3
 METRIC_GROUPS = {
     "daily_summary": SUMMARY,
     "hrv": HRV,
@@ -126,7 +129,7 @@ METRIC_GROUPS = {
     "heart_rate": HEART_RATE,
     "body_battery": BODY_BATTERY,
     "pulse_ox": PULSE_OX,
-    "weight": WEIGH_IN_METRICS,
+    "weight": {**WEIGH_IN_METRICS, "bmi": BMI},
 }
 TIMESTAMPS = {
     "daily_summary": {
@@ -168,6 +171,13 @@ def metric_definitions(datasets: tuple[str, ...]) -> dict[str, dict[str, str]]:
         for dataset in datasets
         for name, spec in METRIC_GROUPS.get(dataset, {}).items()
     }
+    if "weight" in datasets:
+        definitions["fat_mass_kg"] = {
+            "unit": "kg",
+            "dataset": "weight",
+            "source": "local",
+            "calculation": "weight_kg * body_fat_pct / 100 from the same weigh-in",
+        }
     if "hrv" in datasets:
         definitions["hrv_status"] = {"unit": "category", "dataset": "hrv", "source": "garmin_rest"}
     if "vo2_max" in datasets:
@@ -235,7 +245,7 @@ def weight_kg(value: object) -> float | None:
 
 def weigh_in_time(report: dict[str, Any], key: str) -> str | None:
     stamps = report["timestamps"]
-    if report.get("weigh_in_version") != WEIGH_IN_VERSION:
+    if report.get("weigh_in_version") not in (2, WEIGH_IN_VERSION):
         return stamps.get("weight_measured_at")
     return stamps.get(WEIGH_IN_TIMESTAMPS[key])
 
@@ -282,13 +292,18 @@ def weigh_in_value(raw: object) -> object:
 def weigh_in_values(measurement: dict[str, Any]) -> dict[str, float]:
     weight = weight_kg(weigh_in_value(measurement.get("weight")))
     fat = WEIGH_IN_METRICS["body_fat_pct"]
+    body_fat = number(weigh_in_value(measurement.get(fat.key)), fat.low, fat.high)
     muscle = WEIGH_IN_METRICS["muscle_mass_kg"]
     values = {
         "weight_kg": weight,
-        "body_fat_pct": number(weigh_in_value(measurement.get(fat.key)), fat.low, fat.high),
+        "body_fat_pct": body_fat,
         "muscle_mass_kg": mass_kg(
             weigh_in_value(measurement.get(muscle.key)), muscle.low, weight or muscle.high
         ),
+        "bmi": number(weigh_in_value(measurement.get(BMI.key)), BMI.low, BMI.high),
+        "fat_mass_kg": weight * body_fat / 100
+        if weight is not None and body_fat is not None
+        else None,
     }
     return {key: rounded(value) for key, value in values.items() if value is not None}
 

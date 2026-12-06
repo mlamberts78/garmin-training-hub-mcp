@@ -12,6 +12,8 @@
 
 Where your device and account provide them, the Personal API supplies HRV and baseline ranges, heart rate and resting heart rate, sleep duration and stages, Body Battery, stress, steps, respiration, SpO₂, VO₂max, and body composition. VO₂max appears on dates with estimates. Sleep, intraday readings, and scale metrics can have different coverage. An absent value, an empty checked date, and an unavailable dataset have different meanings. History and recovery results include freshness and coverage when available.
 
+The weight endpoint can supply BMI alongside scale measurements. The hub calculates fat mass locally only when a weigh-in includes both a valid weight and body fat percentage. Older cached weigh-ins can pick up these fields when refreshed from Garmin. [Official endpoint catalog](https://developer.garmin.com/gc-developer-program/personal/swagger-docs)
+
 The hub does not retrieve Garmin Training Readiness, Training Status, acute training load, Load Focus, recovery time, or manually entered blood pressure. Its training load totals use available per-activity Garmin scores. Local baselines, efficiency trends and best efforts are calculations. Garmin personal records have their own source labels. [Official endpoint catalog](https://developer.garmin.com/gc-developer-program/personal/swagger-docs)
 
 ## Optional calendar feed

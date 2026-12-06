@@ -260,6 +260,46 @@ def test_recovery_uses_prior_personal_baselines_and_actual_training_volume(tmp_p
     assert len([call for call in source.calls if call[0] == "heart_rate"]) == 29
 
 
+def test_health_history_includes_sport_totals_and_keeps_missing_values_distinct(tmp_path):
+    _, report = setup(tmp_path)
+    first = TODAY - timedelta(days=6)
+    midnight = datetime.combine(first, time.min, ZONE)
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.discover(
+            Run(
+                1,
+                "running",
+                midnight,
+                {"timer_s": 1800, "distance_m": 5000, "activity_training_load": 81},
+            ),
+            NOW.timestamp(),
+        )
+        store.discover_activity(
+            Activity(2, "indoor_rowing", NOW, {"timer_s": 1200, "activity_training_load": 0}),
+            NOW.timestamp(),
+        )
+        store.discover_activity(
+            Activity(3, "road_biking", NOW, {"distance_m": 10000}), NOW.timestamp()
+        )
+        store.discover(
+            Run(4, "running", midnight - timedelta(seconds=1), {"timer_s": 3500}), NOW.timestamp()
+        )
+    history = report.get_health_history(first.isoformat(), TODAY.isoformat())
+    volume = history["training_volume"]
+    assert volume["start_time"] == midnight.isoformat()
+    assert volume["activity_count"] == 3 and volume["running_distance_m"] == 5000
+    assert volume["by_sport"]["running"]["activity_training_load_sum"] == 81
+    assert volume["by_sport"]["rowing"]["activity_training_load_sum"] == 0
+    assert volume["by_sport"]["rowing"]["load_activity_count"] == 1
+    assert volume["by_sport"]["cycling"]["activity_training_load_sum"] is None
+    assert volume["by_sport"]["cycling"]["distance_m"] == 10000
+    assert history["statistics"]["fat_mass_kg"]["sample_count"] == 7
+    assert history["statistics"]["bmi"]["mean"] is None
+    assert history["statistics"]["bmi"]["sample_count"] == 0
+    assert history["metric_definitions"]["fat_mass_kg"]["source"] == "local"
+    assert history["metric_definitions"]["bmi"]["source"] == "garmin_rest"
+
+
 def test_training_context_separates_measurement_and_cache_time(tmp_path):
     source, report = setup(tmp_path)
     activity_start = NOW.replace(hour=9)
@@ -283,7 +323,12 @@ def test_training_context_separates_measurement_and_cache_time(tmp_path):
     weigh_in = next(
         item for item in day["before_start"] if item["timestamp_basis"] == "weight_measured_at"
     )
-    assert weigh_in["values"] == {"weight_kg": 73.4, "body_fat_pct": 18.5, "muscle_mass_kg": 32.6}
+    assert weigh_in["values"] == {
+        "weight_kg": 73.4,
+        "body_fat_pct": 18.5,
+        "muscle_mass_kg": 32.6,
+        "fat_mass_kg": 13.579,
+    }
     assert any(
         item["values"].get("hrv_nightly_average") == 39
         and item["timestamp_basis"] == "hrv_sleep_end"
@@ -418,10 +463,14 @@ def test_weight_uses_latest_daily_measurement_without_filling_gaps():
         "weight_kg": 73.45,
         "body_fat_pct": 16,
         "muscle_mass_kg": 32.6,
+        "fat_mass_kg": 11.752,
     }
     assert weights[before]["timestamps"]["muscle_mass_measured_at"] == f"{before}T07:00:00+00:00"
-    assert weights[end]["values"] == {"weight_kg": 73.25}
-    assert weights[end]["timestamps"] == {"weight_measured_at": f"{end}T09:30:00+00:00"}
+    assert weights[end]["values"] == {"weight_kg": 73.25, "bmi": 22}
+    assert weights[end]["timestamps"] == {
+        "weight_measured_at": f"{end}T09:30:00+00:00",
+        "bmi_measured_at": f"{end}T09:30:00+00:00",
+    }
 
 
 def test_individual_weigh_ins_use_latest_time_on_each_local_date():
@@ -438,10 +487,15 @@ def test_individual_weigh_ins_use_latest_time_on_each_local_date():
     weights = normalize_health("weight", raw, before - timedelta(days=1), TODAY, ZONE)
     assert set(weights) == {before.isoformat(), TODAY.isoformat()}
     assert weights[before.isoformat()]["values"] == {"weight_kg": 73.8}
-    assert weights[TODAY.isoformat()]["values"] == {"weight_kg": 73.45, "body_fat_pct": 16}
+    assert weights[TODAY.isoformat()]["values"] == {
+        "weight_kg": 73.45,
+        "body_fat_pct": 16,
+        "fat_mass_kg": 11.752,
+    }
     assert weights[TODAY.isoformat()]["timestamps"] == {
         "weight_measured_at": measured.isoformat(),
         "body_fat_measured_at": measured.isoformat(),
+        "fat_mass_measured_at": measured.isoformat(),
     }
 
 

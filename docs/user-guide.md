@@ -28,6 +28,8 @@ Use **Health** to inspect sleep, HRV, resting heart rate, stress, Body Battery, 
 
 Open a metric to see its measurement history. Hover or use the keyboard to read a chart point, then open its date for detail. The body composition view aligns weight, body fat, and muscle mass on one date axis. It uses the latest valid daily observation for each metric, which can come from different weigh-ins. **Archive** links to saved months beyond the recent ranges.
 
+Ask a compatible MCP assistant to assess the latest completed week's health and save a short update. **Health Update** appears next to recovery on the dashboard when an assessment is saved. Its link opens the evaluated week in **Health**. Choose **Week** and use the period navigation to read previous assessments. [Weekly health update workflow](mcp.md#weekly-health-updates)
+
 [Available Garmin health data](garmin-api.md#health-availability) · [Troubleshoot missing measurements](runbook.md#troubleshooting)
 
 ## Use the calendar, preferences, and events

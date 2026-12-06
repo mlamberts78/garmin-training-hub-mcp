@@ -383,6 +383,31 @@ def coaching_update_panel(
         link = f'<a href="{url}">Volledige update in agenda</a>'
     context = COACHING_RELATIONS.get(relation, "")
     label = f'<span class="pill">{context}</span> ' if context else ""
+    return update_panel(update, zone, "Coachupdate", link=link, label=label, compact=compact)
+
+
+def health_update_panel(update: Row | None, zone: ZoneInfo, *, compact: bool = False) -> str:
+    if update is None:
+        return ""
+    link = ""
+    if compact:
+        url = text(f"/health?period=week&date={update['period_start']}#health-update")
+        link = f'<a href="{url}">Naar gezondheid</a>'
+    return update_panel(
+        update, zone, "Gezondheidsupdate", link=link, compact=compact, section_id="health-update"
+    )
+
+
+def update_panel(
+    update: Row,
+    zone: ZoneInfo,
+    heading: str,
+    *,
+    link: str = "",
+    label: str = "",
+    compact: bool = False,
+    section_id: str = "",
+) -> str:
     updated = iso_timestamp(update["updated_at"])
     head, rest = markdown_preview(update["markdown"]) if compact else (update["markdown"], "")
     more = (
@@ -391,8 +416,9 @@ def coaching_update_panel(
         if rest
         else ""
     )
-    return f"""<section class="panel coaching-update">
-<div class="heading"><div><h2>Coachupdate</h2>
+    anchor = f' id="{text(section_id)}"' if section_id else ""
+    return f"""<section class="panel coaching-update"{anchor}>
+<div class="heading"><div><h2>{heading}</h2>
 <p class="coaching-period">{label}{coaching_period(update)}</p>
 <p class="muted chart-note">Bijgewerkt <time datetime="{updated}">{clock_time(updated, zone)}</time></p></div>{link}</div>
 <div class="chatgpt-analysis-content" translate="no">{ANALYSIS_MARKDOWN.render(head)}</div>{more}

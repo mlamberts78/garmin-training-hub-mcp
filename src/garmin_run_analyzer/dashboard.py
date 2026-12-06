@@ -86,6 +86,7 @@ from .util import (
     SYNC_CLAIM,
     SYNC_REQUEST,
     atomic_write,
+    calendar_period_start,
     compact,
     health_request_path,
     history_request_path,
@@ -116,6 +117,7 @@ from .web_components import (
     duration,
     format_number,
     health_chart,
+    health_update_panel,
     heart_rate_ranges,
     kpi_strip,
     layout,
@@ -307,6 +309,7 @@ HEALTH_TRENDS = (
     *((key, label, WEIGH_IN_METRICS[key].unit, 1) for key, label in WEIGH_IN_LABELS.items()),
 )
 HEALTH_LABELS = {key: label for fields in HEALTH_SECTIONS.values() for key, label in fields}
+HEALTH_LABELS.update({"bmi": "BMI", "fat_mass_kg": "Berekende vetmassa"})
 HEALTH_LABELS.update(
     {
         "hrv_baseline_low_upper": "Bovengrens lage HRV",
@@ -1155,6 +1158,7 @@ def health_overview(
     backoff = ""
     ready = False
     latest_weight = None
+    update = None
     sessions: list[sqlite3.Row] = []
     if (config.data / "analyzer.sqlite3").is_file():
         with open_store(config.data) as store:
@@ -1173,6 +1177,8 @@ def health_overview(
             )
             if metric in ("", "weight_kg"):
                 latest_weight = store.latest_weight(config.timezone, end.isoformat())
+            if not (metric or view) and period in {"day", "week"}:
+                update = store.health_update(calendar_period_start(selected_date, "week"))
             summary = json.loads(store.meta("health_sync_result") or "{}")
             backoff = retry_time(store.garmin_retry_at(), zone)
             if metric and not composition and (period == "day" or legacy):
@@ -1407,7 +1413,7 @@ def health_overview(
         ),
     )
     heading = BODY_COMPOSITION_LABEL if composition else "Gezondheid en herstel"
-    main = f"{content}{status}"
+    main = f"{health_update_panel(update, zone)}{content}{status}"
     return layout(
         "Gezondheid",
         f'''{back}<div class="heading"><div><h1>{heading}</h1><p class="muted">{text(title)}</p></div><a class="button secondary" href="{text(health_url(selected_date, period, metric))}">Vernieuwen</a></div>
@@ -2686,6 +2692,7 @@ def athlete_dashboard(
     run_state = None
     analysed = False
     update, relation = None, ""
+    health_update = None
     profile = config.athlete
     if (config.data / "analyzer.sqlite3").is_file():
         with open_store(config.data) as store:
@@ -2706,6 +2713,7 @@ def athlete_dashboard(
                     run_state = store.run_state(latest["id"])
                 analysed = bool(store.activity_analysis_ids({latest["id"]}))
             update, relation = store.applicable_coaching_update(today)
+            health_update = next(iter(store.health_updates(1)), None)
     current = [
         row for row in rows if windows.start.timestamp() <= row["started"] < windows.end.timestamp()
     ]
@@ -2768,6 +2776,7 @@ def athlete_dashboard(
 {coaching_update_panel(update, zone, calendar_link=True, relation=relation, compact=True)}
 <div class="current-grid"><section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today)}</section>
 {latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}</div>
+{health_update_panel(health_update, zone, compact=True)}
 <h2 class="group-label">Gekozen periode</h2>
 {picker}{progress}
 <section class="panel athlete-training"><div class="heading"><h2>Hardlopen</h2><a href="{summary_url(period, anchor)}">Naar training</a></div>

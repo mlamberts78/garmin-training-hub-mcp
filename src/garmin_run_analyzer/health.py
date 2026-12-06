@@ -37,6 +37,8 @@ DAY = timedelta(days=1)
 MAX_HISTORY_DAYS = 90
 TREND_METRICS = (
     *WEIGH_IN_METRICS,
+    "fat_mass_kg",
+    "bmi",
     "hrv_nightly_average",
     "resting_heart_rate",
     "resting_or_min_heart_rate",
@@ -163,24 +165,44 @@ def comparison(
     }
 
 
-def training_volume(rows: list[Any], start: datetime, end: datetime) -> dict[str, Any]:
+def training_totals(rows: list[Any]) -> dict[str, Any]:
     times = [row["timer_s"] for row in rows if row["timer_s"] is not None]
-    distances = [row["running_distance_m"] for row in rows if row["running_distance_m"] is not None]
+    distances = [row["distance_m"] for row in rows if row["distance_m"] is not None]
     loads = [
         row["activity_training_load"] for row in rows if row["activity_training_load"] is not None
     ]
     return {
-        "source": "local_activity_store",
-        "start_time": start.isoformat(),
-        "end_time_exclusive": end.isoformat(),
         "activity_count": len(rows),
         "timer_s": rounded(sum(times)) if times else None,
         "timer_activity_count": len(times),
-        "run_count": sum(row["is_run"] for row in rows),
-        "running_distance_m": rounded(sum(distances)) if distances else None,
-        "distance_run_count": len(distances),
+        "distance_m": rounded(sum(distances)) if distances else None,
+        "distance_activity_count": len(distances),
         "activity_training_load_sum": rounded(sum(loads)) if loads else None,
         "load_activity_count": len(loads),
+    }
+
+
+def training_volume(rows: list[Any], start: datetime, end: datetime) -> dict[str, Any]:
+    groups: dict[str, list[Any]] = {}
+    for row in rows:
+        groups.setdefault(stored_sport(row), []).append(row)
+    by_sport = {sport: training_totals(group) for sport, group in sorted(groups.items())}
+    running = by_sport.get("running", {})
+    return {
+        "source": "local_activity_store",
+        "start_time": start.isoformat(),
+        "end_time_exclusive": end.isoformat(),
+        "units": {
+            "timer_s": "s",
+            "distance_m": "m",
+            "running_distance_m": "m",
+            "activity_training_load_sum": "Garmin activity load points",
+        },
+        **training_totals(rows),
+        "run_count": running.get("activity_count", 0),
+        "running_distance_m": running.get("distance_m"),
+        "distance_run_count": running.get("distance_activity_count", 0),
+        "by_sport": by_sport,
     }
 
 
@@ -440,6 +462,15 @@ class HealthReports:
             raise AppError("invalid_health_date_range")
         result = self.query(first, last)
         result["statistics"] = statistics(result["days"], TREND_METRICS)
+        start_time = datetime.combine(first, time.min, self.zone)
+        end_time = datetime.combine(last + DAY, time.min, self.zone)
+        with self.stored() as store:
+            rows = (
+                store.training_activities(start_time.timestamp(), end_time.timestamp())
+                if store
+                else []
+            )
+        result["training_volume"] = training_volume(rows, start_time, end_time)
         return result
 
     def get_recovery_status(self, day: str | None, baseline_days: int) -> dict[str, Any]:

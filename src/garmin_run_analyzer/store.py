@@ -200,6 +200,14 @@ MIGRATIONS = (
         efforts TEXT NOT NULL
     );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS health_updates (
+        period_start TEXT PRIMARY KEY NOT NULL,
+        markdown TEXT NOT NULL CHECK(length(trim(markdown)) BETWEEN 1 AND 4000),
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    """,
 )
 
 SUMMARY_ONLY = (
@@ -526,6 +534,30 @@ class Store:
         return self.db.execute(
             """SELECT * FROM coaching_updates
                ORDER BY updated_at DESC, period_start DESC, period LIMIT ?""",
+            (limit,),
+        ).fetchall()
+
+    def save_health_update(self, start: date, markdown: str, now: float) -> sqlite3.Row:
+        row: sqlite3.Row = self.db.execute(
+            """INSERT INTO health_updates(period_start,markdown,created_at,updated_at)
+               VALUES (?,?,?,?)
+               ON CONFLICT(period_start) DO UPDATE SET
+               markdown=excluded.markdown, updated_at=max(health_updates.updated_at,excluded.updated_at)
+               RETURNING *, 'week' AS period""",
+            (start.isoformat(), markdown, now, now),
+        ).fetchone()
+        return row
+
+    def health_update(self, start: date) -> sqlite3.Row | None:
+        row: sqlite3.Row | None = self.db.execute(
+            "SELECT *, 'week' AS period FROM health_updates WHERE period_start=?",
+            (start.isoformat(),),
+        ).fetchone()
+        return row
+
+    def health_updates(self, limit: int) -> list[sqlite3.Row]:
+        return self.db.execute(
+            "SELECT *, 'week' AS period FROM health_updates ORDER BY period_start DESC LIMIT ?",
             (limit,),
         ).fetchall()
 
@@ -912,13 +944,16 @@ class Store:
             """SELECT json_extract(metrics, '$.timer_s') AS timer_s,
                       json_extract(metrics, '$.distance_m') AS running_distance_m, 1 AS is_run,
                       json_extract(metrics, '$.activity_training_load') AS activity_training_load,
-                      started, kind
+                      started, kind, 'running' AS sport,
+                      json_extract(metrics, '$.distance_m') AS distance_m
                FROM activities
                WHERE kind!='pruned' AND started>=? AND started<?
                UNION ALL
                SELECT COALESCE(json_extract(payload, '$.metrics.timer_s'), json_extract(metrics, '$.timer_s')),
                       NULL, 0, COALESCE(json_extract(payload, '$.metrics.activity_training_load'),
-                                       json_extract(metrics, '$.activity_training_load')), started, kind
+                                       json_extract(metrics, '$.activity_training_load')), started, kind,
+                      sport, COALESCE(json_extract(payload, '$.metrics.distance_m'),
+                                      json_extract(metrics, '$.distance_m'))
                FROM other_activities WHERE started>=? AND started<?""",
             (start, end, start, end),
         ).fetchall()

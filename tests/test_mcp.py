@@ -259,6 +259,35 @@ def test_coaching_updates_migrate_and_replace_only_the_matching_period(tmp_path)
         assert store.db.execute("SELECT COUNT(*) FROM workout_requests").fetchone()[0] == 0
 
 
+def test_health_updates_migrate_and_preserve_weekly_training_coaching(tmp_path):
+    with sqlite3.connect(tmp_path / "analyzer.sqlite3") as db:
+        for version, migration in enumerate(MIGRATIONS[:-1], 1):
+            db.executescript(migration)
+            db.execute(f"PRAGMA user_version={version}")
+        db.row_factory = sqlite3.Row
+        db.execute(
+            "INSERT INTO coaching_updates VALUES ('week','2026-10-19',?,?,?)",
+            ("Training focus", NOW.timestamp(), NOW.timestamp()),
+        )
+    db.close()
+    config = Config(data=tmp_path)
+    reports = RunReports(config, clock=lambda: NOW)
+    saved = reports.save_health_update("2026-10-25", "First health assessment")
+    assert saved["period_start"] == "2026-10-19"
+    restarted = RunReports(config, clock=lambda: NOW + timedelta(hours=1))
+    revised = restarted.save_health_update("2026-10-23", "Revised health assessment")
+    assert revised == saved | {"updated_at": (NOW + timedelta(hours=1)).isoformat()}
+    restarted.save_health_update("2026-10-18", "Previous week's health assessment")
+    assert restarted.get_health_updates()["updates"] == [
+        {key: value for key, value in revised.items() if key != "status"}
+        | {"markdown": "Revised health assessment"}
+    ]
+    history = restarted.get_health_updates(limit=10)["updates"]
+    assert [row["period_start"] for row in history] == ["2026-10-19", "2026-10-12"]
+    assert restarted.get_health_updates(day="2026-10-13")["updates"] == [history[1]]
+    assert restarted.get_coaching_updates()["updates"][0]["markdown"] == "Training focus"
+
+
 def test_saved_chatgpt_analysis_expires_with_its_activity(tmp_path):
     config = Config(data=tmp_path)
     source = FakeGarmin()
@@ -337,6 +366,8 @@ def test_streamable_http_requires_token_and_exposes_activity_analysis_tools(tmp_
                     "get_activity_analysis",
                     "save_coaching_update",
                     "get_coaching_updates",
+                    "save_health_update",
+                    "get_health_updates",
                     "get_daily_health",
                     "get_health_history",
                     "get_recovery_status",
@@ -347,7 +378,12 @@ def test_streamable_http_requires_token_and_exposes_activity_analysis_tools(tmp_
                 for tool in tools:
                     assert tool.annotations is not None
                     assert tool.annotations.readOnlyHint is (
-                        tool.name not in {"save_activity_analysis", "save_coaching_update"}
+                        tool.name
+                        not in {
+                            "save_activity_analysis",
+                            "save_coaching_update",
+                            "save_health_update",
+                        }
                     )
                 status = await session.call_tool("get_workout_management_status", {})
                 assert status.structuredContent["enabled"] is False
@@ -371,6 +407,24 @@ def test_streamable_http_requires_token_and_exposes_activity_analysis_tools(tmp_
                     "get_coaching_updates", {"period": "month", "date": "2026-11-05"}
                 )
                 assert missing.structuredContent == {"updates": []}
+                empty_health = await session.call_tool("get_health_updates", {})
+                assert empty_health.structuredContent == {"updates": []}
+                health_inputs = {"date": "2026-10-21", "markdown": "Sleep is steady."}
+                invalid_health = await session.call_tool(
+                    "save_health_update", health_inputs | {"markdown": " "}
+                )
+                assert invalid_health.structuredContent["warnings"] == ["invalid_health_update"]
+                future_health = await session.call_tool(
+                    "save_health_update", health_inputs | {"date": "2026-11-02"}
+                )
+                assert future_health.structuredContent["warnings"] == ["invalid_health_date"]
+                saved_health = await session.call_tool("save_health_update", health_inputs)
+                assert saved_health.structuredContent["status"] == "saved"
+                assert saved_health.structuredContent["period_start"] == "2026-10-19"
+                read_health = await session.call_tool("get_health_updates", {"date": "2026-10-25"})
+                assert read_health.structuredContent["updates"][0]["markdown"] == "Sleep is steady."
+                with open_store(tmp_path) as store:
+                    assert store.health_updates(1)[0]["markdown"] == health_inputs["markdown"]
                 assert (await session.call_tool("list_planned_workouts", {"days": 31})).isError
                 plan = (
                     await session.call_tool("list_planned_workouts", {"days": 7})

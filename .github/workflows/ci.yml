@@ -122,6 +122,7 @@ jobs:
                               "get_daily_health", "get_health_history", "get_recovery_status", "get_training_context",
                               "save_activity_analysis", "get_activity_analysis",
                               "save_coaching_update", "get_coaching_updates",
+                              "save_health_update", "get_health_updates",
                               "list_planned_workouts", "get_workout_management_status",
                           }
                           actual_tools = {tool.name for tool in tools.tools}

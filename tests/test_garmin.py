@@ -239,7 +239,13 @@ def test_health_uses_installed_sdk_wrappers_and_shared_auth_with_allowlisted_fie
         },
         "sleep": {"sleep_score": 81},
         "vo2_max": {"vo2_max_rowing": 52},
-        "weight": {"weight_kg": 74.3, "body_fat_pct": 18.5, "muscle_mass_kg": 32.7},
+        "weight": {
+            "weight_kg": 74.3,
+            "body_fat_pct": 18.5,
+            "muscle_mass_kg": 32.7,
+            "bmi": 22,
+            "fat_mass_kg": 13.745,
+        },
         "heart_rate": {"resting_heart_rate": 46},
         "body_battery": {"body_battery_report_charged": 55},
         "pulse_ox": {"spo2_report_average": 99},
@@ -284,6 +290,7 @@ def test_weight_falls_back_to_individual_weigh_ins(synthetic_key, monkeypatch, s
         "weight_kg": 74,
         "body_fat_pct": 19,
         "muscle_mass_kg": 32,
+        "fat_mass_kg": 14.06,
     }
     assert [urlsplit(call.url).path for call in calls[1:]] == [
         f"/weight-service/weight/range/{iso}/{iso}",
@@ -439,9 +446,11 @@ def test_weight_combines_sparse_official_endpoints_without_changing_observation_
         "weight_kg": 74,
         "body_fat_pct": 18.5,
         "muscle_mass_kg": 32.6,
+        "fat_mass_kg": 13.727,
     }
     assert readings[first]["timestamps"]["weight_measured_at"] == first + "T08:00:00+00:00"
     assert readings[first]["timestamps"]["body_fat_measured_at"] == first + "T07:00:00+00:00"
+    assert readings[first]["timestamps"]["fat_mass_measured_at"] == first + "T07:00:00+00:00"
     assert readings[last]["values"] == {"weight_kg": 73.8}
     assert len(calls) == 3
 
