@@ -8,7 +8,6 @@ from zoneinfo import ZoneInfo
 
 from .config import Config
 from .garmin_threshold import saved_garmin_threshold
-from .local_threshold import saved_local_thresholds
 from .normalize import number, rounded
 from .planner_preferences import PREFERENCES_KEY
 from .sports import stored_sport
@@ -270,7 +269,6 @@ def fitness_indicators(
         garmin = garmin_threshold_indicators(store, today, weights, start, end)
         report["garmin_threshold"] = garmin
         current.update(garmin["current"])
-        report["local_thresholds"] = saved_local_thresholds(store, today, start, end)
     if start is not None and end is not None:
         lower, upper = start.isoformat(), end.isoformat()
         report["history"] = {

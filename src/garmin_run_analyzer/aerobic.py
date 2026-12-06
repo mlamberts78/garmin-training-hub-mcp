@@ -418,7 +418,26 @@ def efficiency_report(results: list[tuple[Observation, str | None]]) -> dict[str
 def aerobic_efficiency(rows: list[sqlite3.Row], zone: ZoneInfo, surface: str) -> dict[str, Any]:
     """Analyse the stored runs of one surface: running, treadmill and trail stay separate."""
     results = [observe(row, zone) for row in rows if running_surface(row["kind"]) == surface]
-    return {"surface": surface, **efficiency_report(results)}
+    report = {"surface": surface, **efficiency_report(results)}
+    steady = [item for item, reason in results if reason is None]
+    if len({item.day for item in steady}) >= 2:
+        readings = {
+            "heart_rate_bpm": [
+                item.heart_rate_bpm for item in steady if item.heart_rate_bpm is not None
+            ],
+            "pace_s_per_km": [1000 / item.speed_mps for item in steady if item.speed_mps],
+            "power_w": [item.power_w for item in steady if item.power_w is not None],
+        }
+        report["endurance_reference"] = {
+            "source": "garmin_fit",
+            "activity_count": len(steady),
+            "observed_ranges": {
+                key: [round(min(values), 1), round(max(values), 1)]
+                for key, values in readings.items()
+                if len(values) >= 2
+            },
+        }
+    return report
 
 
 def period_rows(

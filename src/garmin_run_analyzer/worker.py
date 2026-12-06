@@ -17,7 +17,6 @@ from .garmin import Activity, Run, Source, garmin_source
 from .garmin_threshold import refresh_garmin_threshold
 from .health import HealthReports, LiveSource, previous_date
 from .health_data import DETAIL_DATASETS, HISTORY_DATASETS
-from .local_threshold import refresh_local_thresholds
 from .normalize import Metrics
 from .payload import build, build_activity, validate_activity
 from .planner_events import refresh_events
@@ -990,8 +989,6 @@ class Worker:
         self.process_archive()
         self.backfill_analyses()
         self.update_efforts()
-        zone = ZoneInfo(self.cfg.timezone)
-        refresh_local_thresholds(self.store, zone, self.clock().astimezone(zone).date())
         if self.cfg.workouts.enabled and not self.cfg.workouts.error:
             self.refresh_planner()
         if self.cfg.retain:

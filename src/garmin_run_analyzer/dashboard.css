@@ -61,22 +61,6 @@ h2 { margin-bottom: 0.9rem; }
 .fitness-band-excellent { fill: #75b8ed; }
 .fitness-band-superior { fill: #b7a0ed; }
 .fitness-detail { display: block; margin-top: .2rem; font-size: .82rem; font-weight: normal; }
-.threshold-legend { display: flex; flex-wrap: wrap; gap: .3rem .8rem; }
-.threshold-legend span::before {
-  content: "";
-  display: inline-block;
-  width: .55rem;
-  height: .55rem;
-  margin-inline-end: .25rem;
-  background: var(--threshold-color);
-}
-.threshold-series-0 { --threshold-color: #74efbf; }
-.threshold-series-1 { --threshold-color: #ffda8f; }
-.threshold-series-2 { --threshold-color: #7994a6; }
-@media (max-width: 42rem) {
-  .threshold-table table { table-layout: fixed; font-size: .83rem; }
-  .threshold-table :is(th, td) { padding-inline: .2rem; white-space: normal; overflow-wrap: anywhere; }
-}
 button.vo2-profile-link {
   display: block;
   min-height: 0;

@@ -38,6 +38,7 @@ jobs:
             | python -c 'import json,sys; result=json.load(sys.stdin); assert result["database"] == "uninitialized" and result["garmin"] == "offline"'
           docker compose run --rm --no-deps -T --entrypoint python analyzer -c '
           import json, sys
+          from datetime import UTC, datetime
           from pathlib import Path
           from garmin_run_analyzer.garmin import Run
           from garmin_run_analyzer.store import open_store
@@ -50,6 +51,11 @@ jobs:
           with open_store(Path("/data"), write=True) as store:
               with store.db:
                   store.set_meta("initialized", str(start.timestamp()))
+                  checked = datetime.now(UTC)
+                  store.set_meta("workouts_running_threshold", json.dumps({
+                      "history_fetched_at": checked.timestamp(),
+                      "points": {checked.date().isoformat(): {"threshold_hr": 162}},
+                  }))
                   store.discover(run, start.timestamp())
                   store.finish(run.id, start.timestamp(), payload)
               store.export_pending()
@@ -132,6 +138,11 @@ jobs:
                           )
                           result = await session.call_tool("list_recent_runs", {"limit": 1})
                           assert result.structuredContent["runs"][0]["partial"] is True
+                          performance = await session.call_tool("get_performance_history", {"sport": "running"})
+                          fitness = performance.structuredContent["fitness_indicators"]
+                          assert fitness["garmin_threshold"]["source"] == "garmin_connect"
+                          assert fitness["garmin_threshold"]["current"]["threshold_hr"]["value"] == 162
+                          assert "local_thresholds" not in fitness
                           plan = await session.call_tool("list_planned_workouts", {})
                           assert plan.structuredContent["status"] == "not_configured"
 

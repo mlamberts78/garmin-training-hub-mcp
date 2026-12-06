@@ -2964,6 +2964,21 @@ def aerobic_section(report: dict[str, Any], dates: list[date]) -> str:
         + (f" · vergeleken bij {heart} bpm en {per_km(pace_basis)}" if heart else "")
         + "</p>"
     )
+    if reference := report.get("endurance_reference"):
+        observed = reference["observed_ranges"]
+        ranges = []
+        for field, metric in (
+            ("heart_rate_bpm", "heart_rate"),
+            ("pace_s_per_km", "pace"),
+            ("power_w", "power"),
+        ):
+            if field in observed:
+                readings = [aerobic_value(metric, value) for value in observed[field]]
+                ranges.append("–".join(dict.fromkeys(readings)))
+        summary += (
+            '<p class="muted chart-note"><strong>Aerobe duurloopreferentie</strong> · '
+            f"{' · '.join(ranges)} · <span>Activiteiten</span> {reference['activity_count']}</p>"
+        )
     empty = (
         '<p class="muted">Nog geen vergelijkbare aerobe lopen in deze periode.</p>'
         if not charts
@@ -2988,6 +3003,7 @@ FITNESS_LABELS = {
     "threshold_hr": "Lactaatdrempelhartslag",
     "threshold_pace": "Lactaatdrempeltempo",
     "threshold_power": "Drempelvermogen",
+    "threshold_power_per_kg": "Relatief drempelvermogen",
     "ftp": "Vastgelegde FTP",
     "fitness_age": "Fitnessleeftijd",
 }
@@ -2998,92 +3014,6 @@ FITNESS_RATINGS = {
     "excellent": "Uitstekend",
     "superior": "Superieur",
 }
-LOCAL_THRESHOLD_KEYS = {
-    "threshold_hr": ("heart_rate_bpm", "bpm"),
-    "threshold_pace": ("pace_s_per_km", "s/km"),
-    "threshold_power": ("power_w", "W"),
-}
-LOCAL_THRESHOLD_LIMITATIONS = {
-    "recent_field_tests_disagree": "Recente veldtests wijken van elkaar af.",
-    "insufficient_heart_rate_coverage": "Hartslag is niet voldoende opgenomen.",
-    "insufficient_running_power_coverage": "Vermogen is niet voldoende opgenomen.",
-    "no_same_day_weigh_in": "Er is geen weging op de datum van de inspanning.",
-}
-LOCAL_THRESHOLD_EXCLUSIONS = {
-    "unsuitable_terrain": "Ongeschikt terrein",
-    "hilly_or_unknown_elevation": "Te heuvelachtig of hoogtegegevens ontbreken",
-    "outside_sustained_test_duration": "Wedstrijd of tijdrit buiten het bruikbare duurvenster",
-    "interrupted_effort": "Onderbroken inspanning",
-    "insufficient_sustained_work": "Werkblokken voldoen niet aan de duur- of herstelcriteria",
-    "workout_laps_unavailable": "Geen geregistreerde rondes aan workoutstappen gekoppeld",
-    "missing_or_coarse_recording": "Opname ontbreekt of is te grof",
-    "incomplete_or_unsteady_recording": "Onvolledige of onregelmatige opname",
-    "work_blocks_disagree": "Hartslag of tempo verschilt te veel tussen werkblokken",
-}
-THRESHOLD_ACTIVITY_RESULTS = LOCAL_THRESHOLD_EXCLUSIONS | {
-    "eligible": "Bruikbaar als trainingsbewijs",
-    "supporting_estimate": "Gebruikt voor de schatting",
-    "corroborating_race": "Wedstrijd ondersteunt de schatting",
-    "no_verified_hard_effort": "Geen afzonderlijk hard werkblok herkend",
-    "lt1_race_interval_or_surface": "Wedstrijd, intervaltraining of ongeschikt terrein voor LT1",
-    "lt1_duration": "Te weinig tijd na het inlopen",
-    "lt1_no_steady_block": "Geen gelijkmatig blok van 40 minuten",
-    "missing_run_duration": "Duur van de activiteit ontbreekt",
-}
-
-
-def threshold_activity_check(checks: dict[str, Any]) -> str:
-    reason = checks["reason"]
-    details = []
-    if blocks := checks.get("work_blocks_s"):
-        details.append(
-            "<span>Gemeten werkblokken</span> " + " + ".join(duration(value) for value in blocks)
-        )
-    if measurements := checks.get("measurements"):
-        details.append(
-            " · ".join(
-                threshold_value(measurements[field], unit)
-                for field, unit in LOCAL_THRESHOLD_KEYS.values()
-                if field in measurements
-            )
-        )
-    for label, observed, criterion, unit in (
-        ("Werktijd", "work_s", "minimum_work_s", "s"),
-        ("Kortste werkblok", "shortest_block_s", "minimum_block_s", "s"),
-        ("Langste herstel", "longest_recovery_s", "maximum_recovery_s", "s"),
-        ("Wedstrijdduur", "timer_s", "minimum_timer_s", "s"),
-        ("Pauze", "pause_s", "maximum_pause_s", "s"),
-        ("Meetinterval", "bin_s", "maximum_bin_s", "s"),
-        ("Hoogteverschil per kilometer", "terrain_m_per_km", "maximum_terrain_m_per_km", "m"),
-        ("Meetdekking", "coverage_pct", "minimum_coverage_pct", "%"),
-        ("Gelijkmatig tempo", "steady_speed_pct", "minimum_steady_speed_pct", "%"),
-        ("Hartslagverschil", "heart_rate_change_bpm", "maximum_heart_rate_change_bpm", "bpm"),
-        ("Hartslagverschil", "heart_rate_spread_bpm", "maximum_heart_rate_spread_bpm", "bpm"),
-        ("Snelheidsverschil", "speed_spread_pct", "maximum_speed_spread_pct", "%"),
-    ):
-        value, limit = checks.get(observed), checks.get(criterion)
-        if (
-            value is None
-            or limit is None
-            or reason in {"eligible", "supporting_estimate", "corroborating_race"}
-        ):
-            continue
-        if observed == "terrain_m_per_km" and reason != "hilly_or_unknown_elevation":
-            continue
-        if observed == "timer_s" and reason != "outside_sustained_test_duration":
-            continue
-        measured = duration(value) if unit == "s" else measure(value, unit, 1)
-        formatted_limit = duration(limit) if unit == "s" else measure(limit, unit, 1)
-        if observed == "timer_s":
-            target = f"{duration(limit)}–{duration(checks['maximum_timer_s'])}"
-        else:
-            op = "≥" if criterion.startswith("minimum") else "≤"
-            target = f"{op} {formatted_limit}"
-        details.append(f"<span>{label}</span> {measured} ({target})")
-    title = text(THRESHOLD_ACTIVITY_RESULTS.get(reason, "Onvoldoende gegevens"))
-    return f"<span>{title}</span>" + (
-        f'<span class="muted summary-note">{" · ".join(details)}</span>' if details else ""
-    )
 
 
 def fitness_date(day: str) -> str:
@@ -3122,21 +3052,6 @@ def current_fitness_panel(
     dashboard: bool = False,
 ) -> str:
     current = dict(report.get("current", {}))
-    thresholds = report.get("local_thresholds", {})
-    local = thresholds.get("lt2", {}).get("current", {})
-    if dashboard:
-        for key, (field, unit) in LOCAL_THRESHOLD_KEYS.items():
-            if field not in local:
-                continue
-            item = {
-                "value": local[field],
-                "unit": unit,
-                "date": local["date"],
-                "source": "local_fit",
-            }
-            if key == "threshold_power" and "power_w_kg" in local:
-                item["relative_power"] = {"value": local["power_w_kg"]}
-            current.setdefault(key, item)
     references = report.get("references", {})
     metrics = []
     for key, label in FITNESS_LABELS.items():
@@ -3149,23 +3064,26 @@ def current_fitness_panel(
             else measure(
                 item["value"],
                 "jaar" if key == "fitness_age" else item["unit"],
-                int(key == "fitness_age"),
+                2 if key == "threshold_power_per_kg" else int(key == "fitness_age"),
             )
         )
         if key == "threshold_pace":
             url = f"/performance?period=rolling90&date={item['date']}#threshold-pace-history"
-            if item["source"] == "local_fit" and not thresholds["lt2"].get("history"):
-                url = "/performance#running-thresholds"
             value = f'<a href="{text(url)}">{value}</a>'
-        if relative := item.get("relative_power"):
+        relative = item.get("relative_power")
+        if relative and not (key == "threshold_power" and "threshold_power_per_kg" in current):
             value += f" · {measure(relative['value'], 'W/kg', 2)}"
-        detail = {
-            "garmin_connect": "Garmin Connect-schatting",
-            "local_fit": "Lokale LT2",
-        }.get(
-            item["source"], "Garmin-schatting" if key == "fitness_age" else "Uit Garmin-activiteit"
+        detail = (
+            "Garmin Connect-schatting"
+            if item["source"] == "garmin_connect"
+            else "Garmin-schatting"
+            if key == "fitness_age"
+            else "Uit Garmin-activiteit"
         )
-        metrics.append((label, value, f"<span>{detail}</span> · {fitness_date(item['date'])}"))
+        dated = f"<span>{detail}</span> · {fitness_date(item['date'])}"
+        if key == "threshold_power_per_kg" and (weighed := item.get("weight_date")):
+            dated += f" · <span>Weging</span> {fitness_date(weighed)}"
+        metrics.append((label, value, dated))
     for key, label in (
         ("threshold_hr", "Lactaatdrempel volgens Garmin-zoneprofiel"),
         ("max_hr", "Maximale hartslag volgens Garmin-zoneprofiel"),
@@ -3204,307 +3122,51 @@ def current_fitness_panel(
             f'<p class="card-value">{measure(vo2["value"], vo2["unit"], 1)}</p>{face}'
             f'<span class="muted chart-note">{fitness_date(vo2["date"])}</span>{hint}{edit}</div>'
         )
-    if not (gauge or metrics):
-        return ""
-    if sport == "running" and "threshold_pace" not in current:
-        metrics.append(
-            (
-                FITNESS_LABELS["threshold_pace"],
-                "—",
-                "Er is geen actueel Garmin- of lokaal drempeltempo opgeslagen.",
-            )
+    freshness = ""
+    threshold = report.get("garmin_threshold", {})
+    if synced := max(
+        (threshold[key] for key in ("history_fetched_at", "latest_fetched_at") if key in threshold),
+        default=None,
+    ):
+        freshness = (
+            '<p class="muted chart-note"><span>Garmin-drempels laatst gesynchroniseerd op</span> '
+            f"{text(clock_time(synced, zone))}</p>"
         )
+    if threshold.get("history_error"):
+        freshness += '<p class="muted chart-note">De laatste synchronisatie van de Garmin-drempelhistorie is mislukt.</p>'
+    if not (gauge or metrics or freshness):
+        return ""
     link = f'<a href="/performance?sport={sport}">Naar prestaties</a>' if dashboard else ""
     readings = "".join(
         f'<div><dt>{label}</dt><dd>{value}<span class="muted fitness-detail">{detail}</span></dd></div>'
         for label, value, detail in metrics
     )
-    aerobic = ""
-    if dashboard and sport == "running":
-        lt1 = thresholds.get("lt1", {})
-        if ranges := lt1.get("observed_ranges"):
-            values = " · ".join(
-                threshold_range(field, ranges[field], unit)
-                for field, unit in LOCAL_THRESHOLD_KEYS.values()
-                if field in ranges
-            )
-            aerobic = (
-                f'<p class="muted chart-note"><a href="/performance#running-thresholds">Lokale LT1</a>'
-                f" · {values} · {fitness_date(lt1['estimated_on'])}</p>"
-            )
-        elif lt1:
-            aerobic = '<p class="muted chart-note">Voor LT1 zijn meer vergelijkbare inspanningen op verschillende intensiteiten nodig.</p>'
     return f"""<section class="panel fitness-current" id="current-fitness">
 <div class="heading"><div><h2>Actuele conditie</h2><p class="muted">{PERFORMANCE_SPORTS[sport]}</p></div>{link}</div>
-<div class="fitness-grid">{gauge}{f'<dl class="metrics">{readings}</dl>' if readings else ""}</div>{aerobic}</section>"""
+<div class="fitness-grid">{gauge}{f'<dl class="metrics">{readings}</dl>' if readings else ""}</div>{freshness}</section>"""
 
 
 def fitness_history_panel(report: dict[str, Any], dates: list[date]) -> str:
     charts = []
     history = report.get("history", {})
     garmin = report.get("garmin_threshold", {}).get("history", {})
-    local = report.get("local_thresholds", {})
     for key, label in FITNESS_LABELS.items():
         if key == "fitness_age":
             continue
         observations = garmin.get(key) or history.get(key, [])
-        points = {point["date"]: point["value"] for point in observations}
-        field, local_unit = LOCAL_THRESHOLD_KEYS.get(key, ("", ""))
-        labels = []
-        overlays = []
-        for kind, title in (("lt2", "Lokale LT2"), ("lt1", "Lokale LT1")):
-            estimated = {
-                item["date"]: item[field]
-                for item in local.get(kind, {}).get("history", [])
-                if field in item
-            }
-            if estimated:
-                overlays.append([estimated.get(day.isoformat()) for day in dates])
-                labels.append(title)
-        if not (points or overlays):
+        if not observations:
             continue
-        unit = (
-            "min/km"
-            if key == "threshold_pace"
-            else (observations[0]["unit"] if observations else local_unit)
-        )
+        points = {point["date"]: point["value"] for point in observations}
+        unit = "min/km" if key == "threshold_pace" else observations[0]["unit"]
         values = [points.get(day.isoformat()) for day in dates]
-        primary_label = "Garmin LT2" if key in garmin else "Uit Garmin-activiteit"
-        if not points:
-            values = overlays.pop(0)
-            primary_label = labels.pop(0)
-            label = f"{translate(label)} · {translate(primary_label)}"
-        chart = chart_series(label, unit, dates, values, overlays=overlays, overlay_labels=labels)
-        if labels:
-            legend = "".join(
-                f'<span class="threshold-series-{index}">{name}</span>'
-                for index, name in enumerate((primary_label, *labels))
-            )
-            chart += f'<div class="threshold-legend muted chart-note">{legend}</div>'
+        chart = chart_series(label, unit, dates, values)
         charts.append(
-            f'<div id="threshold-pace-history">{chart}</div>'
-            if key == "threshold_pace"
-            else f"<div>{chart}</div>"
-            if labels
-            else chart
+            f'<div id="threshold-pace-history">{chart}</div>' if key == "threshold_pace" else chart
         )
     if not charts:
         return ""
     return f"""<section class="panel" id="fitness-history"><h2>Conditieontwikkeling in gekozen periode</h2>
 <div class="health-charts">{"".join(charts)}</div></section>"""
-
-
-def threshold_value(value: float | None, unit: str) -> str:
-    return per_km(value) if unit == "s/km" else measure(value, unit, 2 if unit == "W/kg" else 0)
-
-
-def threshold_range(field: str, bounds: list[float], unit: str) -> str:
-    return (
-        f"{threshold_value(bounds[0], unit)}–{threshold_value(bounds[1], unit)}"
-        if field == "pace_s_per_km"
-        else f"{measure(bounds[0], '', 2 if unit == 'W/kg' else 0)}–{threshold_value(bounds[1], unit)}"
-    )
-
-
-def threshold_comparison(report: dict[str, Any]) -> str:
-    local = report.get("local_thresholds", {})
-    if not local:
-        return ""
-    garmin = report["garmin_threshold"]
-    recorded = garmin["current"]
-    lt1, lt2 = local["lt1"], local["lt2"]
-    estimate = lt2.get("current", {})
-    confidence = {"low": "Laag", "moderate": "Matig"}
-    labels = {
-        "threshold_hr": "Hartslag",
-        "threshold_pace": "Tempo",
-        "threshold_power": "Vermogen",
-        "threshold_power_per_kg": "W/kg",
-    }
-    rows = []
-    for key, (field, unit) in (
-        *LOCAL_THRESHOLD_KEYS.items(),
-        ("threshold_power_per_kg", ("power_w_kg", "W/kg")),
-    ):
-        upstream = recorded.get(key)
-        garmin_text = "—"
-        if upstream:
-            garmin_text = threshold_value(upstream["value"], unit)
-            garmin_text += (
-                f'<span class="muted summary-note">{fitness_date(upstream["date"])}</span>'
-            )
-        elif key == "threshold_power_per_kg" and (
-            ratio := recorded.get("threshold_power", {}).get("relative_power")
-        ):
-            garmin_text = threshold_value(ratio["value"], unit)
-        bounds = lt1.get("observed_ranges", {}).get(field)
-        lt1_text = threshold_range(field, bounds, unit) if bounds else "—"
-        if garmin_text != "—" or bounds or field in estimate:
-            lt2_text = threshold_value(estimate.get(field), unit)
-            lt2_bounds = lt2.get("observed_ranges", {}).get(field)
-            if lt2_bounds and lt2_bounds[0] != lt2_bounds[1]:
-                lt2_text += f'<span class="muted summary-note">{threshold_range(field, lt2_bounds, unit)}</span>'
-            rows.append(
-                (
-                    labels[key],
-                    lt1_text,
-                    lt2_text,
-                    garmin_text,
-                )
-            )
-    if rows:
-        rows.extend(
-            (
-                (
-                    "Betrouwbaarheid",
-                    confidence.get(lt1.get("confidence"), "—"),
-                    confidence.get(lt2.get("confidence"), "—"),
-                    "Garmin-schatting" if recorded else "—",
-                ),
-                (
-                    "Berekend op",
-                    fitness_date(lt1["estimated_on"]) if lt1.get("current") else "—",
-                    fitness_date(lt2["estimated_on"]) if estimate else "—",
-                    "—",
-                ),
-            )
-        )
-    result = ""
-    if rows:
-        comparison = table(("Meting", "Lokale LT1", "Lokale LT2", "Garmin LT2"), rows)
-        result = f'<div class="threshold-table">{comparison}</div>'
-    if not recorded:
-        result += '<p class="muted">Geen gedateerde Garmin Connect-schatting opgeslagen.</p>'
-    if steady := lt1.get("steady_reference"):
-        observed = steady["observed_ranges"]
-        values = " · ".join(
-            threshold_range(field, observed[field], unit)
-            for field, unit in LOCAL_THRESHOLD_KEYS.values()
-            if field in observed
-        )
-        result += (
-            "<p><strong>Aerobe duurloopreferentie</strong> · "
-            f"{values} · <span>Activiteiten</span> {steady['activity_count']}<br>"
-            '<span class="muted">Gemeten in gelijkmatige blokken van 40 minuten met weinig hartslagdrift.</span></p>'
-        )
-    if race := lt2.get("race_reference"):
-        values = " · ".join(
-            threshold_value(race[field], unit)
-            for field, unit in LOCAL_THRESHOLD_KEYS.values()
-            if field in race
-        )
-        result += (
-            "<p><strong>Wedstrijdreferentie</strong> · "
-            f"{values} · {duration(race['duration_s'])} · "
-            f'<a href="/runs/{race["activity_id"]}">{fitness_date(race["date"])}</a><br>'
-            '<span class="muted">Gemiddelden over de hele wedstrijd.</span></p>'
-        )
-    if garmin.get("history_error"):
-        result += '<p class="muted">De laatste synchronisatie van de Garmin-drempelhistorie is mislukt.</p>'
-    elif garmin.get("history_fetched_at") and recorded:
-        missing = [
-            f"<span>{FITNESS_LABELS[key]}</span>"
-            for key in ("threshold_hr", "threshold_pace")
-            if key not in recorded
-        ]
-        if missing:
-            result += (
-                '<p class="muted"><span>Garmin Connect leverde geen gedateerde waarde voor</span> '
-                f"{', '.join(missing)}.</p>"
-            )
-    if local.get("recent_runs") is None:
-        result += '<p class="muted">De analyzer heeft de lokale drempels nog niet beoordeeld.</p>'
-    elif not lt1.get("current") or not estimate:
-        result += (
-            '<p class="muted"><span>Beoordeelde runs in de afgelopen 90 dagen</span> '
-            f"<strong>{local['recent_runs']}</strong></p>"
-        )
-        if not lt1.get("current"):
-            result += (
-                '<p class="muted"><span>Bruikbare blokken van 40 minuten voor LT1</span> '
-                f"<strong>{lt1['eligible_effort_count']}</strong>. "
-                "<span>Voor LT1 zijn meer vergelijkbare inspanningen op verschillende intensiteiten nodig.</span></p>"
-            )
-        if not estimate:
-            result += '<p class="muted">Voor LT2 is een geschikte veldtest of herhaalde, vergelijkbare drempeltraining nodig.</p>'
-    if lt2.get("method") == "long_race_and_threshold_workout":
-        result += '<p class="muted">Lokale LT2 is voorlopig. De metingen uit een drempeltraining komen overeen met die uit een langere wedstrijd.</p>'
-    elif lt2.get("status") == "provisional":
-        result += '<p class="muted">Lokale LT2 is voorlopig en gebaseerd op uitgevoerde drempeltrainingen.</p>'
-    if "higher_drift_has_only_one_observation" in lt1.get("limitations", []):
-        result += '<p class="muted">Het voorlopige LT1-bereik steunt aan de bovenkant op één inspanning met meer hartslagdrift.</p>'
-    domains = local["domains"]
-    if domains["status"] == "inconsistent":
-        result += '<p class="muted">De lokale schattingen voor LT1 en LT2 zijn onderling inconsistent.</p>'
-    elif domains["status"] == "indicative":
-        lower = measure(domains["below_lt1"], "")
-        upper = measure(domains["above_lt2"], "bpm")
-        result += (
-            '<p class="muted"><span>Indicatieve inspanningsgebieden</span> · '
-            f"<span>Laag</span> &lt; {lower} bpm · <span>Matig</span> {lower}–{upper} · "
-            f"<span>Hoog</span> &gt; {upper}</p>"
-            '<p class="muted">Deze fysiologische referentie staat los van de Friel-zones.</p>'
-        )
-    evidence = ""
-    for title, threshold in (("Lokale LT1", lt1), ("Lokale LT2", lt2)):
-        candidates = threshold.get("candidate_efforts", [])
-        readings = "".join(
-            f'<li><a href="/runs/{item["activity_id"]}">{display_date(date.fromisoformat(item["date"]))}</a>'
-            f" · {per_km(item['pace_s_per_km'])} · {measure(item.get('heart_rate_bpm'), 'bpm')}"
-            f"{f' · {measure(item["decoupling_pct"], "%", 1)}' if 'decoupling_pct' in item else ''}</li>"
-            for item in threshold.get("supporting_activities", []) or candidates
-        )
-        if readings:
-            note = (
-                "<p>Gemeten inspanningen. De beschikbare metingen laten nog geen drempelschatting toe.</p>"
-                if candidates
-                else ""
-            )
-            evidence += f"<h3>{title}</h3>{note}<ul>{readings}</ul>"
-    notes = "".join(
-        f"<p>{text(LOCAL_THRESHOLD_LIMITATIONS[key])}</p>"
-        for key in lt2.get("limitations", [])
-        if key in LOCAL_THRESHOLD_LIMITATIONS
-    )
-    if not estimate:
-        excluded = lt2.get("excluded_activities", {})
-        reasons = "".join(
-            f"<li><span>{text(label)}</span> · {excluded[reason]}</li>"
-            for reason, label in LOCAL_THRESHOLD_EXCLUSIONS.items()
-            if excluded.get(reason)
-        )
-        if reasons:
-            notes += f"<h3>Waarom LT2-inspanningen afvielen</h3><ul>{reasons}</ul>"
-        races = "".join(
-            f'<li><a href="/runs/{item["activity_id"]}">{fitness_date(item["date"])}</a>'
-            f" · {duration(item['timer_s'])}</li>"
-            for item in lt2.get("field_tests_outside_duration", [])
-        )
-        if races:
-            notes += f"<h3>Duur van afgevallen wedstrijden en tijdritten</h3><ul>{races}</ul>"
-    diagnostics = ""
-    if local.get("activity_diagnostics"):
-        activities = table(
-            ("Activiteit", "Lokale LT1", "Lokale LT2"),
-            [
-                (
-                    f'<a href="/runs/{item["activity_id"]}">{fitness_date(item["date"])}</a>',
-                    threshold_activity_check(item["lt1"]),
-                    threshold_activity_check(item["lt2"]),
-                )
-                for item in local["activity_diagnostics"]
-            ],
-        )
-        diagnostics = f"<details><summary>Diagnose per activiteit</summary>{activities}</details>"
-    return f"""<section class="panel" id="running-thresholds"><h2>Lactaatdrempels hardlopen</h2>{result}
-<details><summary>Methode en onderbouwing</summary>
-<p>LT1 is een voorlopig bereik tussen herhaalde, vlakke inspanningen van 40 minuten op verschillende intensiteiten. Warmte, vochtverlies en vermoeidheid kunnen de hartslagdrift beïnvloeden.</p>
-<p>LT2 gebruikt bij voorkeur een vlakke, gelijkmatige wedstrijd of tijdrit van 28 tot 65 minuten. De hartslag en het vermogen komen uit de laatste 20 minuten.</p>
-<p>Bij een gemarkeerde tijdrit kan een afzonderlijk werkblok worden gebruikt als de opname het van in- en uitlopen onderscheidt.</p>
-<p>Twee vergelijkbare drempeltrainingen op aparte dagen kunnen een voorlopige LT2 opleveren. Daarvoor telt één gelijkmatig blok van minstens 25 minuten of minstens 30 minuten aan werkblokken van 10 minuten of langer met korte herstelpauzes.</p>
-<p>Ook een vlakke, gelijkmatige wedstrijd van 65 tot 90 minuten kan een drempeltraining ondersteunen. Bij kortere werkblokken telt minstens 18 minuten totaal, in blokken van minimaal 6 minuten met korte herstelpauzes.</p>
-<p>Dit zijn schattingen op basis van prestaties. Een laboratoriumtest meet bloedlactaat.</p>
-{evidence}{notes}</details>{diagnostics}</section>"""
 
 
 ENVIRONMENT_LABELS = {
@@ -3750,8 +3412,6 @@ def performance_view(
     )
     report = performance(aerobic_rows, zone, sport, surface)
     fitness = current_fitness_panel(fitness_report, sport, zone, csrf=csrf, profile=profile)
-    if sport == "running":
-        fitness += threshold_comparison(fitness_report)
     fitness += fitness_history_panel(fitness_report, dates)
     if sport != "running":
         extra = ""
