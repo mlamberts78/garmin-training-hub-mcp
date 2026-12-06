@@ -16,6 +16,7 @@
 - Sync dated running LT2 estimates through the existing Garmin Connect session and compare them with cached local LT1 and LT2 estimates, including confidence and supporting activities.
 - Read Garmin's daily LT2 change dates and retry the initial history import after upgrading. Recover eligible local threshold efforts and report why estimates are unavailable.
 - Show provisional local thresholds from comparable steady efforts and repeated threshold workouts. Display the recorded efforts and durations when evidence falls short.
+- Show measured endurance and race references when local thresholds are unavailable. Use longer races to corroborate suitable threshold workouts.
 - Compare training load with personal history and calculate a running distance range from prior weeks. Use threshold-based running zones and report the coverage behind intensity comparisons.
 - Show running, cycling, and rowing efficiency by environment, with observation counts and trend limitations. Include recorded cycling FTP, Garmin personal records through the optional Garmin Connect session, and best efforts calculated from stored activity data.
 - Browse daily and historical Garmin health data, including HRV, sleep, resting heart rate, stress, Body Battery, and body composition where available. Align weight, body fat, and muscle mass charts by date. Show which data was saved, missing, queued, or unavailable.

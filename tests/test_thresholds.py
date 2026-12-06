@@ -315,6 +315,22 @@ def test_lt2_provisional_estimate_uses_repeated_recorded_threshold_workouts():
     assert "power_w_kg" not in result["current"]
     race = observation | {"activity_id": 3, "date": DATES[2], "effort": "race_or_time_trial"}
     assert estimate_lt2([race, second, first], TODAY, {})["current"] == race
+    short, _ = threshold_observation(workout_row("Drempel 3 × 6 min", length=360), ZONE)
+    assert short["effort"] == "short_threshold_workout"
+    long, _ = threshold_observation(
+        steady_row(bins(4290, 3.55, 162), race=True, duration=4290), ZONE
+    )
+    assert long["effort"] == "long_race"
+    long |= {"activity_id": 4, "date": DATES[0]}
+    short |= {"activity_id": 5, "date": DATES[1]}
+    for evidence in ([short], [long], [short, short | {"date": DATES[0], "activity_id": 6}]):
+        assert estimate_lt2(evidence, TODAY, {})["status"] == "insufficient_data"
+    mixed = estimate_lt2([short, long], TODAY, {})
+    assert mixed["method"] == "long_race_and_threshold_workout"
+    assert mixed["status"] == "provisional" and mixed["confidence"] == "low"
+    assert mixed["current"]["pace_s_per_km"] == short["pace_s_per_km"]
+    assert mixed["supporting_activity_count"] == 2
+    assert estimate_lt2([race, short, long], TODAY, {})["confidence"] == "low"
     for row in (
         workout_row("Threshold 3 × 5 min", length=300),
         workout_row("Threshold 3 × 10 min", recovery=240),
@@ -390,25 +406,40 @@ def test_lt1_finds_a_later_steady_block_and_groups_nearby_heart_rates():
 def test_missing_local_estimates_report_coverage_and_exclusion_in_dashboard(tmp_path, monkeypatch):
     service, _ = setup(tmp_path)
     start = NOW - timedelta(days=1)
-    store_run(service.cfg, 91, start, Plan([(1200, 4, 170)], kind="road_running"))
+    store_run(service.cfg, 91, start, Plan([(6510, 3.2, 166)], kind="road_running"))
+    store_run(service.cfg, 92, start, Plan([(4290, 3.52, 163)], kind="road_running"))
+    store_run(service.cfg, 93, start, Plan([(2820, 2.85, 133)], kind="road_running"))
+    store_run(
+        service.cfg, 94, start - timedelta(days=1), Plan([(2820, 2.90, 138)], kind="road_running")
+    )
     with open_store(tmp_path, write=True) as store, store.db:
-        prior = store.training_analysis(91)
-        store.save_training_analysis(91, start.timestamp(), prior | {"race": True})
+        for identifier in (91, 92):
+            prior = store.training_analysis(identifier)
+            store.save_training_analysis(identifier, start.timestamp(), prior | {"race": True})
         refresh_local_thresholds(store, ZONE, TODAY)
     reports = RunReports(service.cfg, clock=lambda: NOW)
     selected = reports.get_performance_history("running", None, None, None)["fitness_indicators"]
     local = selected["local_thresholds"]
-    assert local["recent_runs"] == 1
-    assert local["lt1"]["eligible_effort_count"] == 0
-    assert local["lt2"]["excluded_activities"] == {"outside_sustained_test_duration": 1}
-    assert local["lt2"]["field_tests_outside_duration"][0]["timer_s"] == 1200
+    assert local["recent_runs"] == 4
+    assert local["lt1"]["eligible_effort_count"] == 2
+    assert local["lt1"]["steady_reference"]["observed_ranges"]["heart_rate_bpm"] == pytest.approx(
+        [133, 138], abs=0.1
+    )
+    assert local["lt2"]["excluded_activities"]["outside_sustained_test_duration"] == 1
+    assert local["lt2"]["field_tests_outside_duration"][0]["timer_s"] == 6510
+    assert local["lt2"]["race_reference"]["duration_s"] == 4290
+    assert local["lt2"]["race_reference"]["activity_id"] == 92
+    assert "current" not in local["lt1"] and "current" not in local["lt2"]
+    assert local["domains"] == {"status": "insufficient_data"}
     monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
     with configure(tmp_path, monkeypatch) as server:
         body = request(server, "/performance?lang=en")[2]
         assert "Runs reviewed in the last 90 days" in body
         assert "Usable 40-minute blocks for LT1" in body
-        assert "Race or time trial outside 28–65 minutes" in body
+        assert "Race or time trial outside the usable duration range" in body
         assert "Durations of excluded races and time trials" in body and "/runs/91" in body
+        assert "Aerobic endurance reference" in body and "133–138 bpm" in body
+        assert "Race reference" in body and "/runs/92" in body
 
 
 def seed_thresholds(config: Config) -> None:

@@ -3011,9 +3011,10 @@ LOCAL_THRESHOLD_LIMITATIONS = {
 LOCAL_THRESHOLD_EXCLUSIONS = {
     "unsuitable_terrain": "Ongeschikt terrein",
     "hilly_or_unknown_elevation": "Te heuvelachtig of hoogtegegevens ontbreken",
-    "outside_sustained_test_duration": "Wedstrijd of tijdrit buiten 28–65 minuten",
+    "outside_sustained_test_duration": "Wedstrijd of tijdrit buiten het bruikbare duurvenster",
     "interrupted_effort": "Onderbroken inspanning",
-    "insufficient_sustained_work": "Werkblok te kort",
+    "insufficient_sustained_work": "Werkblokken voldoen niet aan de duur- of herstelcriteria",
+    "workout_laps_unavailable": "Geen geregistreerde rondes aan workoutstappen gekoppeld",
     "missing_or_coarse_recording": "Opname ontbreekt of is te grof",
     "incomplete_or_unsteady_recording": "Onvolledige of onregelmatige opname",
 }
@@ -3308,6 +3309,30 @@ def threshold_comparison(report: dict[str, Any]) -> str:
         result = f'<div class="threshold-table">{comparison}</div>'
     if not recorded:
         result += '<p class="muted">Geen gedateerde Garmin Connect-schatting opgeslagen.</p>'
+    if steady := lt1.get("steady_reference"):
+        observed = steady["observed_ranges"]
+        values = " · ".join(
+            threshold_range(field, observed[field], unit)
+            for field, unit in LOCAL_THRESHOLD_KEYS.values()
+            if field in observed
+        )
+        result += (
+            "<p><strong>Aerobe duurloopreferentie</strong> · "
+            f"{values} · <span>Activiteiten</span> {steady['activity_count']}<br>"
+            '<span class="muted">Gemeten in gelijkmatige blokken van 40 minuten met weinig hartslagdrift.</span></p>'
+        )
+    if race := lt2.get("race_reference"):
+        values = " · ".join(
+            threshold_value(race[field], unit)
+            for field, unit in LOCAL_THRESHOLD_KEYS.values()
+            if field in race
+        )
+        result += (
+            "<p><strong>Wedstrijdreferentie</strong> · "
+            f"{values} · {duration(race['duration_s'])} · "
+            f'<a href="/runs/{race["activity_id"]}">{fitness_date(race["date"])}</a><br>'
+            '<span class="muted">Gemiddelden over de hele wedstrijd.</span></p>'
+        )
     if garmin.get("history_error"):
         result += '<p class="muted">De laatste synchronisatie van de Garmin-drempelhistorie is mislukt.</p>'
     elif garmin.get("history_fetched_at") and recorded:
@@ -3336,7 +3361,9 @@ def threshold_comparison(report: dict[str, Any]) -> str:
             )
         if not estimate:
             result += '<p class="muted">Voor LT2 is een geschikte veldtest of herhaalde, vergelijkbare drempeltraining nodig.</p>'
-    if lt2.get("status") == "provisional":
+    if lt2.get("method") == "long_race_and_threshold_workout":
+        result += '<p class="muted">Lokale LT2 is voorlopig. De metingen uit een drempeltraining komen overeen met die uit een langere wedstrijd.</p>'
+    elif lt2.get("status") == "provisional":
         result += '<p class="muted">Lokale LT2 is voorlopig en gebaseerd op uitgevoerde drempeltrainingen.</p>'
     if "higher_drift_has_only_one_observation" in lt1.get("limitations", []):
         result += '<p class="muted">Het voorlopige LT1-bereik steunt aan de bovenkant op één inspanning met meer hartslagdrift.</p>'
@@ -3395,6 +3422,7 @@ def threshold_comparison(report: dict[str, Any]) -> str:
 <p>LT2 gebruikt bij voorkeur een vlakke, gelijkmatige wedstrijd of tijdrit van 28 tot 65 minuten. De hartslag en het vermogen komen uit de laatste 20 minuten.</p>
 <p>Bij een gemarkeerde tijdrit kan een afzonderlijk werkblok worden gebruikt als de opname het van in- en uitlopen onderscheidt.</p>
 <p>Twee vergelijkbare drempeltrainingen op aparte dagen kunnen een voorlopige LT2 opleveren. Daarvoor telt één gelijkmatig blok van minstens 25 minuten of minstens 30 minuten aan werkblokken van 10 minuten of langer met korte herstelpauzes.</p>
+<p>Ook een vlakke, gelijkmatige wedstrijd van 65 tot 90 minuten kan een drempeltraining ondersteunen. Bij kortere werkblokken telt minstens 18 minuten totaal, in blokken van minimaal 6 minuten met korte herstelpauzes.</p>
 <p>Dit zijn schattingen op basis van prestaties. Een laboratoriumtest meet bloedlactaat.</p>
 {evidence}{notes}</details></section>"""
 

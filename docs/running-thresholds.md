@@ -14,6 +14,8 @@ The hub prioritizes the most recent qualifying race or explicitly marked time tr
 
 Without a qualifying field test, the hub can report a low-confidence LT2 training estimate from two comparable workouts on separate days within 35 days of each other. Their saved workout names must start with Threshold, Drempel, LT2, or a supported lactate threshold variant. Actual FIT data must contain either a steady matched work block of at least 25 minutes or at least 30 minutes of work in matched blocks of 10 minutes or longer, separated by no more than three minutes. The blocks and workouts must agree within 6 bpm and 5% in speed. The result uses the median of the observed workout readings. The name describes training intent. The observations cannot verify a maximal effort or a physiological threshold. The observed range gives the spread of the supporting efforts.
 
+A steady, flat marked race beyond 65 minutes and up to 90 minutes can corroborate an explicitly named threshold workout within 35 days. For this fallback, matched blocks of at least six minutes and at least 18 minutes in total with recoveries of up to three minutes are accepted. The blocks and the race must agree in heart rate and speed within the same 6 bpm and 5% tolerances. The low-confidence estimate uses measurements from the workout and shows both efforts. The 90-minute cutoff is a practical limit for this comparison. A race of that length or a short interval session by itself provides no LT2 estimate.
+
 The approach is informed by the 30-minute running field test. It is an estimate based on performance. Neither the wider race-duration window nor running power has been validated against blood lactate by this application. Device methods and conditions influence running power. W/kg requires a same-day saved weigh-in. [McGehee et al., 2005](https://pubmed.ncbi.nlm.nih.gov/16095403/)
 
 ## Local LT1
@@ -24,7 +26,7 @@ The first usable 40-minute block can begin later than the initial six-minute war
 
 If the low-drift effort is repeated on two days and a higher-intensity effort on a third day is the only one with greater drift, the hub can show a low-confidence LT1 range for comparison. Similar higher-intensity efforts with less drift block this fallback. This range includes heart rate and pace only. Repeated evidence at both intensities takes priority.
 
-When a local threshold is unavailable, the Performance page shows the recorded efforts and available coverage separately from any threshold estimate. For marked races and time trials that failed the duration check, it shows the recorded time and links to the activity.
+When LT1 is unavailable, the Performance page shows an aerobic endurance reference from 40-minute blocks with no more than 3% absolute decoupling on at least two days. The ranges describe the actual heart rate, pace, and available power across those efforts. When LT2 is unavailable, the page can show whole-activity averages from the most recent marked race beyond 65 minutes and up to 90 minutes. These observations describe recorded performance. They cannot establish a threshold or define training zones. The page also shows the recorded time and activity links for races and time trials that failed the duration check.
 
 ## History and intensity domains
 
