@@ -61,6 +61,31 @@ h2 { margin-bottom: 0.9rem; }
 .fitness-band-excellent { fill: #75b8ed; }
 .fitness-band-superior { fill: #b7a0ed; }
 .fitness-detail { display: block; margin-top: .2rem; font-size: .82rem; font-weight: normal; }
+button.vo2-profile-link {
+  display: block;
+  min-height: 0;
+  margin-top: .4rem;
+  padding: .2rem 0;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  font-size: .875rem;
+  text-decoration: underline;
+}
+.vo2-profile-dialog {
+  width: min(92vw, 26rem);
+  padding: 1.2rem;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+}
+.vo2-profile-dialog::backdrop { background: rgb(5 10 14 / 82%); }
+.vo2-profile-dialog label { display: grid; gap: .25rem; margin-top: .75rem; }
+.vo2-profile-dialog input[type="date"], .vo2-profile-dialog select {
+  width: 100%;
+  margin-inline-start: 0;
+}
 .mcp-report { margin-top: 0.55rem; }
 .latest .heading, .import-state .heading { margin-bottom: 0.65rem; }
 .latest .metrics { margin-top: 0.75rem; }

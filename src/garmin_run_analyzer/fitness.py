@@ -11,8 +11,9 @@ from .normalize import number, rounded
 from .planner_preferences import PREFERENCES_KEY
 from .sports import stored_sport
 from .store import Store
-from .util import iso_timestamp
+from .util import compact, iso_timestamp
 
+VO2_PROFILE_KEY = "vo2_profile"
 VO2_SPORTS = {"running": "generic", "cycling": "cycling", "rowing": "rowing"}
 VO2_CLASSES = ("poor", "fair", "good", "excellent", "superior")
 # Garmin fēnix 8 standard ratings, based on Cooper Institute data.
@@ -72,6 +73,20 @@ def vo2_rating(
 def primary_fitness_sport(store: Store) -> str:
     sport = json.loads(store.meta(PREFERENCES_KEY) or "{}").get("primary_sport")
     return sport or "running"
+
+
+def vo2_profile(config: Config, store: Store) -> tuple[date | None, str]:
+    if saved := store.meta(VO2_PROFILE_KEY):
+        profile = json.loads(saved)
+        return date.fromisoformat(profile["birth_date"]), profile["sex"]
+    return config.athlete.birth_date, config.athlete.vo2_reference_sex
+
+
+def save_vo2_profile(store: Store, birth: str, sex: str, today: date) -> None:
+    born = date.fromisoformat(birth)
+    if birth != born.isoformat() or not date(1900, 1, 1) <= born <= today or sex not in VO2_LIMITS:
+        raise ValueError("invalid_vo2_profile")
+    store.set_meta(VO2_PROFILE_KEY, compact({"birth_date": birth, "sex": sex}))
 
 
 def fitness_indicators(
@@ -194,15 +209,15 @@ def fitness_indicators(
         current[key] = latest | {"age_days": age_days}
     if "vo2_max" in current:
         vo2 = current["vo2_max"]
-        profile = config.athlete
+        birth, sex = vo2_profile(config, store)
         if sport == "rowing":
             vo2["rating_unavailable"] = "no_published_rowing_reference"
-        elif not profile.birth_date or profile.vo2_reference_sex not in VO2_LIMITS:
+        elif not birth or sex not in VO2_LIMITS:
             vo2["rating_unavailable"] = "athlete_profile_incomplete"
         elif rating := vo2_rating(
             vo2["value"],
-            profile.vo2_reference_sex,
-            profile.birth_date,
+            sex,
+            birth,
             date.fromisoformat(vo2["date"]),
         ):
             vo2["rating"] = rating

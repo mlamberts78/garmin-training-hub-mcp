@@ -11,6 +11,7 @@
 ### Performance and recovery
 
 - Show current fitness and selected-period development on the dashboard and Performance page. Include Garmin VO₂ max ratings when profile data supports them, dated threshold and FTP readings, and matching data in the existing MCP tools.
+- Explain missing VO₂ max zones and let the athlete set or edit the classification profile from the fitness card.
 - Compare training load with personal history and calculate a running distance range from prior weeks. Use threshold-based running zones and report the coverage behind intensity comparisons.
 - Show running, cycling, and rowing efficiency by environment, with observation counts and trend limitations. Include recorded cycling FTP, Garmin personal records through the optional Garmin Connect session, and best efforts calculated from stored activity data.
 - Browse daily and historical Garmin health data, including HRV, sleep, resting heart rate, stress, Body Battery, and body composition where available. Align weight, body fat, and muscle mass charts by date. Show which data was saved, missing, queued, or unavailable.

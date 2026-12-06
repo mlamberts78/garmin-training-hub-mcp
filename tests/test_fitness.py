@@ -10,7 +10,7 @@ from test_dashboard import configure, request
 from test_workouts import setup
 
 from garmin_run_analyzer.config import AthleteProfile, Config
-from garmin_run_analyzer.fitness import fitness_indicators, vo2_rating
+from garmin_run_analyzer.fitness import VO2_PROFILE_KEY, fitness_indicators, vo2_rating
 from garmin_run_analyzer.garmin import Activity, Run
 from garmin_run_analyzer.mcp_server import RunReports
 from garmin_run_analyzer.planner_preferences import PREFERENCES_KEY
@@ -205,3 +205,73 @@ def test_dashboard_performance_and_coaching_share_the_cached_fitness(tmp_path, m
         )
     assert fallback["current"]["vo2_max"]["value"] == 49.7
     assert fallback["current"]["vo2_max"]["rating_unavailable"] == "athlete_profile_incomplete"
+
+
+def test_vo2_popup_saves_profile_for_dashboard_and_mcp(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    route = "/performance?sport=cycling&period=month&date=2026-10-15&lang=en"
+    with configure(tmp_path, monkeypatch) as server:
+        seed_fitness(server.config)
+        status, _, page = request(server, route)
+        assert status == 200 and "Enter your date of birth and sex" in page
+        assert 'id="vo2-profile"' in page and 'class="fitness-gauge"' not in page
+        assert 'id="vo2-profile"' in request(server, "/")[2]
+        assert 'id="vo2-profile"' not in request(server, "/performance?sport=rowing")[2]
+
+        inputs = {
+            "csrf": server.csrf,
+            "return_to": route,
+            "birth_date": "1978-12-15",
+            "sex": "male",
+        }
+        status, headers, _ = request(
+            server,
+            "/fitness/profile",
+            body=inputs,
+            host="garmin.example.com",
+            origin="https://garmin.example.com",
+            peer="172.18.0.2",
+        )
+        assert status == 303 and f"Location: {route}#current-fitness" in headers
+        page = request(server, route)[2]
+        assert 'class="fitness-gauge"' in page and "Edit VO₂ max profile" in page
+        assert 'name="birth_date" value="1978-12-15"' in page
+        assert 'class="fitness-gauge"' in request(server, "/")[2]
+
+        fallback = replace(server.config, athlete=replace(PROFILE, vo2_reference_sex="female"))
+        result = RunReports(fallback, clock=lambda: NOW).get_performance_history(
+            "running",
+            None,
+            None,
+            None,
+        )
+        vo2 = result["fitness_indicators"]["current"]["vo2_max"]
+        assert vo2["rating"]["category"] == "excellent"
+        assert "birth_date" not in compact(result) and "1978-12-15" not in compact(result)
+
+        status, _, _ = request(server, "/fitness/profile", body=inputs | {"sex": "female"})
+        assert status == 303 and "Superieur" in request(server, "/")[2]
+
+
+def test_vo2_profile_rejects_invalid_and_cross_origin_forms(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    with configure(tmp_path, monkeypatch) as server:
+        seed_fitness(server.config)
+        inputs = {
+            "csrf": server.csrf,
+            "return_to": "/",
+            "birth_date": "1978-12-15",
+            "sex": "male",
+        }
+        path = "/fitness/profile"
+        assert request(server, path, body=inputs, origin="https://example.invalid")[0] == 403
+        assert request(server, path, body=inputs | {"csrf": "invalid"})[0] == 403
+        for invalid in (
+            {"return_to": "//example.invalid"},
+            {"birth_date": "2027-01-01"},
+            {"birth_date": "2026-02-30"},
+            {"sex": ""},
+        ):
+            assert request(server, path, body=inputs | invalid)[0] == 400
+        with open_store(tmp_path) as store:
+            assert store.meta(VO2_PROFILE_KEY) is None

@@ -16,7 +16,7 @@ from importlib.resources import files
 from ipaddress import IPv6Address, ip_address, ip_network
 from statistics import mean, median
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from . import workout_web
@@ -31,7 +31,13 @@ from .dashboard_language import (
     translate,
     translate_page,
 )
-from .fitness import VO2_SPORTS, fitness_indicators, primary_fitness_sport
+from .fitness import (
+    VO2_SPORTS,
+    fitness_indicators,
+    primary_fitness_sport,
+    save_vo2_profile,
+    vo2_profile,
+)
 from .health import Cache, calendar_days, needs_health_check, previous_date, read_health_cache
 from .health_data import (
     DATASETS,
@@ -2679,6 +2685,8 @@ def athlete_dashboard(
     queued: bool,
     today_view: str = "",
     progress: str = "",
+    *,
+    csrf: str,
 ) -> str:
     zone = ZoneInfo(config.timezone)
     now = utcnow().astimezone(zone)
@@ -2722,7 +2730,12 @@ def athlete_dashboard(
             primary = primary_fitness_sport(store)
             if primary in VO2_SPORTS:
                 fitness = current_fitness_panel(
-                    fitness_indicators(config, store, primary, today), primary, zone, dashboard=True
+                    fitness_indicators(config, store, primary, today),
+                    primary,
+                    zone,
+                    csrf=csrf,
+                    profile=vo2_profile(config, store),
+                    dashboard=True,
                 )
     current = [
         row for row in rows if windows.start.timestamp() <= row["started"] < windows.end.timestamp()
@@ -2966,8 +2979,36 @@ def fitness_date(day: str) -> str:
     return f'<time datetime="{text(day)}">{display_date(date.fromisoformat(day))}</time>'
 
 
+def vo2_profile_dialog(
+    csrf: str, profile: tuple[date | None, str], today: str, *, missing: bool
+) -> str:
+    birth, sex = profile
+    fields = select_options((("", "Kies geslacht"), ("male", "Man"), ("female", "Vrouw")), sex)
+    action = "Geboortedatum en geslacht invullen" if missing else "VO₂max-profiel aanpassen"
+    return f"""<button type="button" class="vo2-profile-link" data-vo2-profile-open
+aria-haspopup="dialog" aria-controls="vo2-profile">{action}</button>
+<dialog id="vo2-profile" class="vo2-profile-dialog" aria-labelledby="vo2-profile-title">
+<h2 id="vo2-profile-title">VO₂max-profiel</h2>
+<p class="muted">Garmin gebruikt je leeftijd op de meetdatum en je geslacht voor de VO₂max-zones.</p>
+<form action="/fitness/profile" method="post">
+<input type="hidden" name="csrf" value="{text(csrf)}">
+<input type="hidden" name="return_to" value="{text(request_path.get())}">
+<label>Geboortedatum <input type="date" name="birth_date" value="{birth.isoformat() if birth else ""}"
+min="1900-01-01" max="{text(today)}" required></label>
+<label>Geslacht <select name="sex" required>{fields}</select></label>
+<div class="form-actions"><button type="submit">Profiel opslaan</button>
+<button type="button" class="secondary" data-vo2-profile-close>Afbreken</button></div>
+</form></dialog>"""
+
+
 def current_fitness_panel(
-    report: dict[str, Any], sport: str, zone: ZoneInfo, *, dashboard: bool = False
+    report: dict[str, Any],
+    sport: str,
+    zone: ZoneInfo,
+    *,
+    csrf: str,
+    profile: tuple[date | None, str],
+    dashboard: bool = False,
 ) -> str:
     current = report.get("current", {})
     references = report.get("references", {})
@@ -3006,13 +3047,26 @@ def current_fitness_panel(
     gauge = ""
     if vo2 := current.get("vo2_max"):
         face = ""
+        hint = ""
         if rating := vo2.get("rating"):
             label = FITNESS_RATINGS[rating["category"]]
             face = vo2_gauge(vo2["value"], rating["thresholds"]) + f"<strong>{label}</strong> · "
+        elif vo2.get("rating_unavailable") == "athlete_profile_incomplete":
+            hint = '<p class="muted chart-note">Voor de VO₂max-zones zijn je geboortedatum en geslacht nodig.</p>'
+        elif vo2.get("rating_unavailable") == "age_outside_published_reference":
+            hint = '<p class="muted chart-note">Garmin geeft VO₂max-zones voor leeftijden van 20 tot en met 79 jaar.</p>'
+        edit = ""
+        if sport in {"running", "cycling"}:
+            edit = vo2_profile_dialog(
+                csrf,
+                profile,
+                report["as_of_date"],
+                missing=vo2.get("rating_unavailable") == "athlete_profile_incomplete",
+            )
         gauge = (
             '<div class="fitness-vo2"><h3>Garmin VO₂max-schatting</h3>'
             f'<p class="card-value">{measure(vo2["value"], vo2["unit"], 1)}</p>{face}'
-            f'<span class="muted chart-note">{fitness_date(vo2["date"])}</span></div>'
+            f'<span class="muted chart-note">{fitness_date(vo2["date"])}</span>{hint}{edit}</div>'
         )
     if not (gauge or metrics):
         return ""
@@ -3233,7 +3287,13 @@ def records_section(records: dict[str, Any]) -> str:
 
 
 def performance_view(
-    config: Config, period: str | int, selected: date, surface: str, sport: str = "running"
+    config: Config,
+    period: str | int,
+    selected: date,
+    surface: str,
+    sport: str = "running",
+    *,
+    csrf: str,
 ) -> str:
     zone = ZoneInfo(config.timezone)
     now = utcnow().astimezone(zone)
@@ -3248,6 +3308,7 @@ def performance_view(
     record_rows: list[sqlite3.Row] = []
     garmin: dict[str, Any] = {}
     fitness_report: dict[str, Any] = {}
+    profile: tuple[date | None, str] = (None, "")
     if (config.data / "analyzer.sqlite3").is_file():
         with open_store(config.data) as store:
             if sport == "running":
@@ -3256,6 +3317,7 @@ def performance_view(
             record_rows = store.record_rows()
             garmin = garmin_records(store)
             fitness_report = fitness_indicators(config, store, sport, today, start, end)
+            profile = vo2_profile(config, store)
     dates = list(calendar_days(start, end))
     records = personal_records(record_rows, zone, sport, surface, start, end, garmin)
     present = {record_sport(row) for row in record_rows} | {sport}
@@ -3277,9 +3339,9 @@ def performance_view(
         },
     )
     report = performance(aerobic_rows, zone, sport, surface)
-    fitness = current_fitness_panel(fitness_report, sport, zone) + fitness_history_panel(
-        fitness_report, dates
-    )
+    fitness = current_fitness_panel(
+        fitness_report, sport, zone, csrf=csrf, profile=profile
+    ) + fitness_history_panel(fitness_report, dates)
     if sport != "running":
         extra = ""
         if sport == "cycling":
@@ -4808,7 +4870,12 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self.reply(
                     performance_view(
-                        self.server.config, performance_period, performance_day, surface, sport
+                        self.server.config,
+                        performance_period,
+                        performance_day,
+                        surface,
+                        sport,
+                        csrf=self.server.csrf,
                     )
                 )
             elif route.path == "/compare":
@@ -4916,6 +4983,7 @@ class Handler(BaseHTTPRequestHandler):
                             query.get("sync") == ["queued"],
                             today_view + workout_web.next_event_panel(workouts),
                             progress,
+                            csrf=self.server.csrf,
                         )
                     )
                     return
@@ -5345,6 +5413,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/enrich",
                 "/history",
                 "/archive",
+                "/fitness/profile",
                 "/health/update",
                 "/health/sync",
                 "/summary/zones",
@@ -5388,7 +5457,7 @@ class Handler(BaseHTTPRequestHandler):
                 else 12
                 if planner
                 else 4
-                if self.path in {"/health/sync", "/summary/zones"}
+                if self.path in {"/fitness/profile", "/health/sync", "/summary/zones"}
                 else 3
                 if self.path.startswith("/summary/")
                 else 2,
@@ -5419,6 +5488,18 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if self.path == "/archive":
                 self.request_archive()
+                return
+            if self.path == "/fitness/profile":
+                route = urlsplit(form["return_to"][0])
+                if route.scheme or route.netloc or route.path not in {"/", "/performance"}:
+                    raise ValueError("invalid_fitness_return_url")
+                query = urlencode(parse_qsl(route.query, keep_blank_values=True))
+                destination = urlunsplit(("", "", route.path, query, "current-fitness"))
+                with open_store(self.server.config.data, write=True) as store, store.db:
+                    save_vo2_profile(
+                        store, form["birth_date"][0], form["sex"][0], self.summary_today()
+                    )
+                self.reply("", status=HTTPStatus.SEE_OTHER, headers={"Location": destination})
                 return
             if self.path == "/health/update":
                 self.request_health(self.summary_today().isoformat(), str(RECENT_HEALTH_DAYS), "")

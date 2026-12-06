@@ -66,7 +66,7 @@ These optional settings apply through `x-athlete` on the analyzer, dashboard, an
 | `GRA_EASY_MIN_PERCENT`, `GRA_EASY_MAX_PERCENT` | `75`, `85` | Guideline range for time in easy running zones. |
 | `GRA_ZONE_MIN_COVERAGE`, `GRA_ZONE_MIN_RUNS` | `70`, `2` | Minimum valid heart-rate coverage percentage and number of runs for the zone balance assessment. |
 | `GRA_LTHR_BPM`, `GRA_LTHR_FROM` | `0`, empty | Optional lactate-threshold override in bpm and local effective date (`YYYY-MM-DD`). Set both to enable the override. |
-| `GRA_BIRTH_DATE`, `GRA_VO2_REFERENCE_SEX` | Both empty | Optional date of birth (`YYYY-MM-DD`) and Garmin reference table (`male` or `female`). Keep these in the private configuration. They are used for VO₂ max classification only. Missing profile values leave the numerical estimate and date visible. |
+| `GRA_BIRTH_DATE`, `GRA_VO2_REFERENCE_SEX` | Both empty | Optional fallback date of birth (`YYYY-MM-DD`) and Garmin reference table (`male` or `female`). The VO₂ max profile saved on the dashboard takes precedence. The dashboard and MCP use it for classification. |
 
 ## MCP access and the OpenAI tunnel
 

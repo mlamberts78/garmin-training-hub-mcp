@@ -7,6 +7,12 @@ const ui = (dutch, englishLabel) => english ? englishLabel : dutch;
 const languageSwitch = document.querySelector(".language-switch");
 languageSwitch?.addEventListener("change", () => window.location.assign(languageSwitch.value));
 
+const vo2Profile = document.querySelector("#vo2-profile");
+if (vo2Profile) {
+  document.querySelector("[data-vo2-profile-open]").addEventListener("click", () => vo2Profile.showModal());
+  vo2Profile.querySelector("[data-vo2-profile-close]").addEventListener("click", () => vo2Profile.close());
+}
+
 for (const button of document.querySelectorAll("button[data-confirm]")) {
   button.form.addEventListener("submit", (event) => {
     if (event.submitter === button && !window.confirm(button.dataset.confirm)) event.preventDefault();
