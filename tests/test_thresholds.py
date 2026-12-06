@@ -200,6 +200,7 @@ def steady_row(readings, *, race=False, duration=2820, kind="road_running", elap
         "race": race,
         "workouts": None,
         "matched_laps": None,
+        "laps": None,
         "interval_workout": False,
         "metrics": compact(
             {
@@ -224,6 +225,12 @@ def test_effort_quality_rejects_short_intervals_terrain_pauses_and_missing_fit()
     assert sustained_effort(uninterrupted[1:], 60, 0, 1800, 1200) is None
     uninterrupted[0]["covered_s"]["heart_rate_bpm"] = 0
     assert sustained_effort(uninterrupted, 60, 0, 1800, 1200) is None
+    uninterrupted[20]["covered_s"]["heart_rate_bpm"] = 0
+    pace_only, _ = threshold_observation(steady_row(uninterrupted, race=True, duration=1800), ZONE)
+    estimated = estimate_lt2([pace_only], TODAY, {})
+    assert estimated["current"]["pace_s_per_km"] == 250
+    assert "heart_rate_bpm" not in estimated["current"]
+    assert "insufficient_heart_rate_coverage" in estimated["limitations"]
     for values, reason in (
         ({"kind": "trail_running"}, "unsuitable_terrain"),
         ({"elapsed": 1880}, "interrupted_effort"),
@@ -242,7 +249,7 @@ def test_effort_quality_rejects_short_intervals_terrain_pauses_and_missing_fit()
         ),
     }
     supporting, _ = threshold_observation(workout, ZONE)
-    assert supporting["effort"] == "long_work_intervals"
+    assert supporting["effort"] == "continuous_workout"
     assert estimate_lt2([supporting], TODAY, {})["status"] == "insufficient_data"
 
 
@@ -272,7 +279,64 @@ def test_lt2_uses_the_single_matched_work_block_of_a_marked_time_trial():
     assert observation["pace_s_per_km"] == 250
     assert observation["heart_rate_bpm"] == 170
     assert estimate_lt2([observation], TODAY, {})["confidence"] == "low"
-    assert threshold_observation(row | {"race": False}, ZONE)[0] is None
+    unmarked, _ = threshold_observation(row | {"race": False}, ZONE)
+    assert estimate_lt2([unmarked], TODAY, {})["status"] == "insufficient_data"
+
+
+def test_lt2_joins_auto_laps_and_confirms_a_tempo_block_without_workout_labels():
+    warmup = bins(600, 2.8, 131)
+    work = bins(1800, 3.6, 160)
+    cooldown = bins(600, 2.9, 144)
+    for offset, readings in ((600, work), (2400, cooldown)):
+        for item in readings:
+            item["offset_s"] += offset
+    auto_laps = [(0, 600, 2.8), (2400, 600, 2.9)]
+    auto_laps += [(600 + 280 * index, 280, 3.6) for index in range(6)]
+    auto_laps.append((2280, 120, 3.6))
+    laps = [
+        {
+            "offset_s": start,
+            "metrics": {"elapsed_s": duration, "timer_s": duration, "speed_mps": speed},
+        }
+        for start, duration, speed in auto_laps
+    ]
+    steps = [
+        {"index": 1, "intensity": "ACTIVE", "duration_type": "TIME"},
+        {"index": 2, "intensity": "ACTIVE", "duration_type": "REPEAT_UNTIL_STEPS_CMPLT"},
+    ]
+    matched = [
+        {"offset_s": start, "elapsed_s": duration, "timer_s": duration, "step": 1}
+        for start, duration, speed in auto_laps
+        if speed == 3.6
+    ]
+    row = steady_row(warmup + work + cooldown, duration=3000) | {
+        "laps": compact(laps),
+        "workouts": compact([{"steps": steps}]),
+        "matched_laps": compact(matched),
+    }
+    checked = {}
+    linked, _ = threshold_observation(row, ZONE, checked)
+    assert linked["duration_s"] == 1800 and linked["effort"] == "threshold_workout"
+    assert linked["heart_rate_bpm"] == 160 and checked["work_blocks_s"] == [1800]
+    assert not linked["threshold_intent"]
+    detected, _ = threshold_observation(row | {"matched_laps": compact(matched[2:4])}, ZONE)
+    assert detected["recognition"] == "fit_recorded_laps"
+    assert detected["duration_s"] == 1800
+    first = linked | {"activity_id": 1, "date": DATES[0]}
+    second = detected | {"activity_id": 2, "date": DATES[1]}
+    assert estimate_lt2([second, first], TODAY, {})["status"] == "insufficient_data"
+    race = linked | {
+        "activity_id": 3,
+        "date": DATES[2],
+        "effort": "long_race",
+        "heart_rate_bpm": 165,
+    }
+    result = estimate_lt2([race, second, first], TODAY, {})
+    assert result["current"]["heart_rate_bpm"] == 160
+    assert result["observed_ranges"]["heart_rate_bpm"] == [160, 160]
+    assert result["supporting_activity_count"] == 3 and result["confidence"] == "low"
+    broken = row | {"laps": None, "matched_laps": compact(matched[:2] + matched[3:])}
+    assert threshold_observation(broken, ZONE)[0] is None
 
 
 def test_lt2_provisional_estimate_uses_repeated_recorded_threshold_workouts():
@@ -287,8 +351,14 @@ def test_lt2_provisional_estimate_uses_repeated_recorded_threshold_workouts():
             for item in work:
                 item["offset_s"] += offset
             readings.extend(work)
-            laps.append({"step": 1, "offset_s": offset, "elapsed_s": length, "timer_s": length})
-        return steady_row(readings, duration=laps[-1]["offset_s"] + length) | {
+            split = length - 75
+            laps.extend(
+                [
+                    {"step": 1, "offset_s": offset, "elapsed_s": split, "timer_s": split},
+                    {"step": 1, "offset_s": offset + split, "elapsed_s": 75, "timer_s": 75},
+                ]
+            )
+        return steady_row(readings, duration=laps[-1]["offset_s"] + laps[-1]["elapsed_s"]) | {
             "workouts": compact([{"name": name, "steps": [{"index": 1, "intensity": "INTERVAL"}]}]),
             "matched_laps": compact(laps),
         }
@@ -335,9 +405,10 @@ def test_lt2_provisional_estimate_uses_repeated_recorded_threshold_workouts():
         workout_row("Threshold 3 × 5 min", length=300),
         workout_row("Threshold 3 × 10 min", recovery=240),
         workout_row("Threshold 3 × 10 min", last_hr=174),
-        workout_row("Easy aerobics"),
     ):
         assert threshold_observation(row, ZONE)[0] is None
+    easy, _ = threshold_observation(workout_row("Easy aerobics"), ZONE)
+    assert estimate_lt2([easy, long], TODAY, {})["status"] == "insufficient_data"
 
 
 def test_lt1_uses_repeated_intensities_and_accepts_progressive_steady_blocks():
@@ -431,6 +502,9 @@ def test_missing_local_estimates_report_coverage_and_exclusion_in_dashboard(tmp_
     assert local["lt2"]["race_reference"]["activity_id"] == 92
     assert "current" not in local["lt1"] and "current" not in local["lt2"]
     assert local["domains"] == {"status": "insufficient_data"}
+    row = next(item for item in local["activity_diagnostics"] if item["activity_id"] == 91)
+    assert row["lt2"]["reason"] == "outside_sustained_test_duration"
+    assert row["lt2"]["timer_s"] == 6510 and row["lt2"]["maximum_timer_s"] == 5400
     monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
     with configure(tmp_path, monkeypatch) as server:
         body = request(server, "/performance?lang=en")[2]
@@ -440,6 +514,7 @@ def test_missing_local_estimates_report_coverage_and_exclusion_in_dashboard(tmp_
         assert "Durations of excluded races and time trials" in body and "/runs/91" in body
         assert "Aerobic endurance reference" in body and "133–138 bpm" in body
         assert "Race reference" in body and "/runs/92" in body
+        assert "Activity diagnostics" in body and "1:30:00" in body
 
 
 def seed_thresholds(config: Config) -> None:

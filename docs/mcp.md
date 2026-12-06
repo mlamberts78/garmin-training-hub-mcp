@@ -84,6 +84,8 @@ In `get_performance_history`, `fitness_indicators.current` lists the latest stor
 
 For running, `fitness_indicators.garmin_threshold` contains separately dated Garmin Connect LT2 values. `fitness_indicators.local_thresholds` contains independent `lt1` and `lt2` estimates, with evidence, ranges, confidence and limitations. `candidate_efforts`, `steady_reference`, and `race_reference` describe observed performance and cannot define training zones. A provisional LT2 from a threshold workout and a corroborating race has low confidence, as does a provisional estimate from two threshold workouts. The `domains` entry distinguishes an indicative physiological reference from insufficient or inconsistent results. Both tools return selected-period historical changes and a separate current snapshot. Consider evidence alongside workout execution, recovery and race goals. [Running threshold methodology](running-thresholds.md)
 
+`local_thresholds.activity_diagnostics` lists up to 100 recent recorded runs with separate LT1 and LT2 outcomes. Work durations, recording offsets, and recovery limits are in seconds. Other observed values and criteria use the units in their field names.
+
 ## Saved activity analyses
 
 Ask your assistant to analyze the activity and save the result. `save_activity_analysis` stores Markdown against an imported activity ID. A new analysis replaces the current entry and keeps its original creation time. A live run must be imported locally before the hub can save an analysis. Open the activity or its **Analysis** link in the calendar to see the saved text. You can also download the run JSON and provide it directly to an assistant.

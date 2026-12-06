@@ -3005,6 +3005,7 @@ LOCAL_THRESHOLD_KEYS = {
 }
 LOCAL_THRESHOLD_LIMITATIONS = {
     "recent_field_tests_disagree": "Recente veldtests wijken van elkaar af.",
+    "insufficient_heart_rate_coverage": "Hartslag is niet voldoende opgenomen.",
     "insufficient_running_power_coverage": "Vermogen is niet voldoende opgenomen.",
     "no_same_day_weigh_in": "Er is geen weging op de datum van de inspanning.",
 }
@@ -3017,7 +3018,72 @@ LOCAL_THRESHOLD_EXCLUSIONS = {
     "workout_laps_unavailable": "Geen geregistreerde rondes aan workoutstappen gekoppeld",
     "missing_or_coarse_recording": "Opname ontbreekt of is te grof",
     "incomplete_or_unsteady_recording": "Onvolledige of onregelmatige opname",
+    "work_blocks_disagree": "Hartslag of tempo verschilt te veel tussen werkblokken",
 }
+THRESHOLD_ACTIVITY_RESULTS = LOCAL_THRESHOLD_EXCLUSIONS | {
+    "eligible": "Bruikbaar als trainingsbewijs",
+    "supporting_estimate": "Gebruikt voor de schatting",
+    "corroborating_race": "Wedstrijd ondersteunt de schatting",
+    "no_verified_hard_effort": "Geen afzonderlijk hard werkblok herkend",
+    "lt1_race_interval_or_surface": "Wedstrijd, intervaltraining of ongeschikt terrein voor LT1",
+    "lt1_duration": "Te weinig tijd na het inlopen",
+    "lt1_no_steady_block": "Geen gelijkmatig blok van 40 minuten",
+    "missing_run_duration": "Duur van de activiteit ontbreekt",
+}
+
+
+def threshold_activity_check(checks: dict[str, Any]) -> str:
+    reason = checks["reason"]
+    details = []
+    if blocks := checks.get("work_blocks_s"):
+        details.append(
+            "<span>Gemeten werkblokken</span> " + " + ".join(duration(value) for value in blocks)
+        )
+    if measurements := checks.get("measurements"):
+        details.append(
+            " · ".join(
+                threshold_value(measurements[field], unit)
+                for field, unit in LOCAL_THRESHOLD_KEYS.values()
+                if field in measurements
+            )
+        )
+    for label, observed, criterion, unit in (
+        ("Werktijd", "work_s", "minimum_work_s", "s"),
+        ("Kortste werkblok", "shortest_block_s", "minimum_block_s", "s"),
+        ("Langste herstel", "longest_recovery_s", "maximum_recovery_s", "s"),
+        ("Wedstrijdduur", "timer_s", "minimum_timer_s", "s"),
+        ("Pauze", "pause_s", "maximum_pause_s", "s"),
+        ("Meetinterval", "bin_s", "maximum_bin_s", "s"),
+        ("Hoogteverschil per kilometer", "terrain_m_per_km", "maximum_terrain_m_per_km", "m"),
+        ("Meetdekking", "coverage_pct", "minimum_coverage_pct", "%"),
+        ("Gelijkmatig tempo", "steady_speed_pct", "minimum_steady_speed_pct", "%"),
+        ("Hartslagverschil", "heart_rate_change_bpm", "maximum_heart_rate_change_bpm", "bpm"),
+        ("Hartslagverschil", "heart_rate_spread_bpm", "maximum_heart_rate_spread_bpm", "bpm"),
+        ("Snelheidsverschil", "speed_spread_pct", "maximum_speed_spread_pct", "%"),
+    ):
+        value, limit = checks.get(observed), checks.get(criterion)
+        if (
+            value is None
+            or limit is None
+            or reason in {"eligible", "supporting_estimate", "corroborating_race"}
+        ):
+            continue
+        if observed == "terrain_m_per_km" and reason != "hilly_or_unknown_elevation":
+            continue
+        if observed == "timer_s" and reason != "outside_sustained_test_duration":
+            continue
+        measured = duration(value) if unit == "s" else measure(value, unit, 1)
+        formatted_limit = duration(limit) if unit == "s" else measure(limit, unit, 1)
+        if observed == "timer_s":
+            target = f"{duration(limit)}–{duration(checks['maximum_timer_s'])}"
+        else:
+            op = "≥" if criterion.startswith("minimum") else "≤"
+            target = f"{op} {formatted_limit}"
+        details.append(f"<span>{label}</span> {measured} ({target})")
+    title = text(THRESHOLD_ACTIVITY_RESULTS.get(reason, "Onvoldoende gegevens"))
+    return f"<span>{title}</span>" + (
+        f'<span class="muted summary-note">{" · ".join(details)}</span>' if details else ""
+    )
 
 
 def fitness_date(day: str) -> str:
@@ -3384,7 +3450,7 @@ def threshold_comparison(report: dict[str, Any]) -> str:
         candidates = threshold.get("candidate_efforts", [])
         readings = "".join(
             f'<li><a href="/runs/{item["activity_id"]}">{display_date(date.fromisoformat(item["date"]))}</a>'
-            f" · {per_km(item['pace_s_per_km'])} · {measure(item['heart_rate_bpm'], 'bpm')}"
+            f" · {per_km(item['pace_s_per_km'])} · {measure(item.get('heart_rate_bpm'), 'bpm')}"
             f"{f' · {measure(item["decoupling_pct"], "%", 1)}' if 'decoupling_pct' in item else ''}</li>"
             for item in threshold.get("supporting_activities", []) or candidates
         )
@@ -3416,6 +3482,20 @@ def threshold_comparison(report: dict[str, Any]) -> str:
         )
         if races:
             notes += f"<h3>Duur van afgevallen wedstrijden en tijdritten</h3><ul>{races}</ul>"
+    diagnostics = ""
+    if local.get("activity_diagnostics"):
+        activities = table(
+            ("Activiteit", "Lokale LT1", "Lokale LT2"),
+            [
+                (
+                    f'<a href="/runs/{item["activity_id"]}">{fitness_date(item["date"])}</a>',
+                    threshold_activity_check(item["lt1"]),
+                    threshold_activity_check(item["lt2"]),
+                )
+                for item in local["activity_diagnostics"]
+            ],
+        )
+        diagnostics = f"<details><summary>Diagnose per activiteit</summary>{activities}</details>"
     return f"""<section class="panel" id="running-thresholds"><h2>Lactaatdrempels hardlopen</h2>{result}
 <details><summary>Methode en onderbouwing</summary>
 <p>LT1 is een voorlopig bereik tussen herhaalde, vlakke inspanningen van 40 minuten op verschillende intensiteiten. Warmte, vochtverlies en vermoeidheid kunnen de hartslagdrift beïnvloeden.</p>
@@ -3424,7 +3504,7 @@ def threshold_comparison(report: dict[str, Any]) -> str:
 <p>Twee vergelijkbare drempeltrainingen op aparte dagen kunnen een voorlopige LT2 opleveren. Daarvoor telt één gelijkmatig blok van minstens 25 minuten of minstens 30 minuten aan werkblokken van 10 minuten of langer met korte herstelpauzes.</p>
 <p>Ook een vlakke, gelijkmatige wedstrijd van 65 tot 90 minuten kan een drempeltraining ondersteunen. Bij kortere werkblokken telt minstens 18 minuten totaal, in blokken van minimaal 6 minuten met korte herstelpauzes.</p>
 <p>Dit zijn schattingen op basis van prestaties. Een laboratoriumtest meet bloedlactaat.</p>
-{evidence}{notes}</details></section>"""
+{evidence}{notes}</details>{diagnostics}</section>"""
 
 
 ENVIRONMENT_LABELS = {

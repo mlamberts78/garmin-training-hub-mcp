@@ -419,6 +419,7 @@ class Store:
             """SELECT a.id, a.kind, a.started, a.metrics,
                       json_extract(a.payload, '$.time_series.bins') AS bins,
                       json_extract(a.payload, '$.time_series.bin_s') AS bin_s,
+                      json_extract(a.payload, '$.laps') AS laps,
                       json_extract(a.payload, '$.trend') AS trend,
                       json_extract(t.payload, '$.friel') AS friel,
                       json_extract(t.payload, '$.workouts') AS workouts,
