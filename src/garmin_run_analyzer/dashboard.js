@@ -641,7 +641,8 @@ for (const [chart, data] of healthCharts) {
       });
     }
     const drawOverlays = () => overlays.forEach((values, index) =>
-      plot(values, index === 0 ? "#ffda8f" : "#7994a6", index !== 0 && !scatter, false));
+      plot(values, index === 0 ? "#ffda8f" : "#7994a6", index !== 0 && !scatter,
+        !scatter && values.filter((value) => value !== null).length === 1));
     if (!scatter) drawOverlays();
     if (stacks.length) {
       const barWidth = Math.max(2, Math.min(20, (right - left) / points.length * 0.7));

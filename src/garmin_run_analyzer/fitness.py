@@ -7,6 +7,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .config import Config
+from .garmin_threshold import saved_garmin_threshold
+from .local_threshold import saved_local_thresholds
 from .normalize import number, rounded
 from .planner_preferences import PREFERENCES_KEY
 from .sports import stored_sport
@@ -42,6 +44,8 @@ FITNESS_UNITS = {
     "threshold_hr": "bpm",
     "threshold_pace": "s/km",
     "threshold_power": "W",
+    "threshold_speed": "m/s",
+    "threshold_power_per_kg": "W/kg",
     "ftp": "W",
     "max_hr": "bpm",
     "fitness_age": "years",
@@ -262,6 +266,11 @@ def fitness_indicators(
         "as_of_date": today.isoformat(),
         "sports_with_vo2_max": sorted(available_sports),
     }
+    if sport == "running":
+        garmin = garmin_threshold_indicators(store, today, weights, start, end)
+        report["garmin_threshold"] = garmin
+        current.update(garmin["current"])
+        report["local_thresholds"] = saved_local_thresholds(store, today, start, end)
     if start is not None and end is not None:
         lower, upper = start.isoformat(), end.isoformat()
         report["history"] = {
@@ -270,3 +279,79 @@ def fitness_indicators(
             if (points := [point for point in series if lower <= point["date"] <= upper])
         }
     return report
+
+
+def garmin_threshold_indicators(
+    store: Store, today: date, weights: dict[str, float], start: date | None, end: date | None
+) -> dict[str, Any]:
+    saved = saved_garmin_threshold(store)
+    series: dict[str, list[dict[str, Any]]] = {}
+    for day, point in sorted(saved.get("points", {}).items()):
+        if day > today.isoformat():
+            continue
+        values = {key: value for key, value in point.items() if key != "weight_date"}
+        if speed := values.get("threshold_speed"):
+            values["threshold_pace"] = rounded(1000 / speed)
+        for key, value in values.items():
+            if key not in FITNESS_UNITS:
+                continue
+            item: dict[str, Any] = {
+                "value": value,
+                "unit": FITNESS_UNITS[key],
+                "date": day,
+                "sport": "running",
+                "source": "garmin_connect",
+                "kind": "garmin_estimate",
+            }
+            if key == "threshold_pace":
+                item.update(kind="derived", input_speed_mps=speed, input_source="garmin_connect")
+            if key == "threshold_power":
+                if ratio := values.get("threshold_power_per_kg"):
+                    item["relative_power"] = {
+                        "value": ratio,
+                        "unit": "W/kg",
+                        "source": "garmin_connect",
+                        "weight_date": point.get("weight_date"),
+                    }
+                elif day in weights:
+                    item["relative_power"] = {
+                        "value": rounded(value / weights[day]),
+                        "unit": "W/kg",
+                        "source": "local",
+                        "weight_kg": weights[day],
+                        "weight_date": day,
+                        "weight_source": "garmin_personal_api",
+                    }
+            if key == "threshold_power_per_kg":
+                item["weight_date"] = point.get("weight_date")
+            series.setdefault(key, []).append(item)
+    current = {
+        key: points[-1] | {"age_days": (today - date.fromisoformat(points[-1]["date"])).days}
+        for key, points in series.items()
+    }
+    return {
+        "status": "available" if current else "no_dated_estimates",
+        "source": "garmin_connect",
+        "confidence": "device_estimate" if current else None,
+        "limitations": [
+            "garmin_algorithm_not_independently_verified",
+            "only_metrics_with_an_independent_measurement_date_are_included",
+        ],
+        "current": current,
+        "history": {
+            key: points
+            for key, values in series.items()
+            if (
+                points := [
+                    item
+                    for item in values
+                    if start and end and start.isoformat() <= item["date"] <= end.isoformat()
+                ]
+            )
+        },
+        **{
+            field: iso_timestamp(saved[field])
+            for field in ("history_fetched_at", "latest_fetched_at")
+            if field in saved
+        },
+    }

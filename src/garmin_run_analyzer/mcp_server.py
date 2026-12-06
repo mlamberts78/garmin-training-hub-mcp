@@ -457,7 +457,10 @@ def create_mcp_app(
             "Garmin race goals, planned volume, recovery, concrete workouts and 90-day aerobic efficiency trends "
             "with observation counts and limitations, the same analysis as the website, plus cycling and rowing "
             "development and all-time personal records. Use get_performance_history for observations, "
-            "current and historical fitness indicators, "
+            "current and historical fitness indicators, including separately dated Garmin LT2 and "
+            "local LT1 and LT2 for running. Check each local estimate's supporting activities, "
+            "observed range, confidence and limitations. Use them with workout execution, recovery and "
+            "race goals. Never treat a provisional range or an inconsistent pair as a zone setting. "
             "selected-period records or another sport or period. Treat an insufficient trend as unknown and do "
             "not attribute changes to fitness alone. Garmin records are authoritative; calculated best efforts "
             "come from minute data of continuous efforts. Records are history, not proof of current fitness: "
@@ -552,7 +555,7 @@ def create_mcp_app(
         start_date: Day | None = None,
         end_date: Day | None = None,
     ) -> dict[str, Any]:
-        """Read current fitness and dated Garmin observations for one sport, including VO2 max and available threshold or FTP references. Fitness spans environments. Also includes environment-specific efficiency and personal records. The requested dates filter history only. Defaults to 90 days, up to three years."""
+        """Read current fitness and dated observations, including separate Garmin LT2, local LT1 and local LT2 for running, with confidence and evidence. Includes VO2 max, efficiency and records. Dates filter history only. Defaults to 90 days, up to three years."""
         return tool_result(
             reports.get_performance_history, sport, environment, start_date, end_date
         )

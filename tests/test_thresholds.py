@@ -1,0 +1,287 @@
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+from aerobic_data import Plan, store_run
+from test_dashboard import configure, request
+from test_workouts import NOW, setup
+
+from garmin_run_analyzer.config import AppError, Config
+from garmin_run_analyzer.garmin_threshold import (
+    THRESHOLD_META,
+    latest_threshold,
+    refresh_garmin_threshold,
+    saved_garmin_threshold,
+    threshold_history,
+)
+from garmin_run_analyzer.local_threshold import (
+    CACHE_KEY,
+    aerobic_observations,
+    estimate_lt1,
+    estimate_lt2,
+    intensity_domains,
+    refresh_local_thresholds,
+    sustained_effort,
+    threshold_observation,
+)
+from garmin_run_analyzer.mcp_server import RunReports
+from garmin_run_analyzer.planner_review import coaching_context
+from garmin_run_analyzer.store import open_store
+from garmin_run_analyzer.util import compact
+
+ZONE = ZoneInfo("Europe/Amsterdam")
+TODAY = NOW.date()
+DATES = ("2026-11-17", "2026-11-19", "2026-11-21")
+
+
+def test_garmin_threshold_shapes_keep_independent_dates_and_real_units():
+    raw = {
+        "heart_rate": [{"calendarDate": "2026-11-19", "value": 173, "secret": "ignored"}],
+        "speed": [{"calendarDate": "2026-11-17", "value": 0.4}],
+        "power": [
+            {"calendarDate": "2026-11-19", "value": 312},
+            {"calendarDate": "2027-01-01", "value": 1000},
+        ],
+    }
+    assert threshold_history(raw, date(2026, 11, 1), TODAY) == {
+        "2026-11-17": {"threshold_speed": 4},
+        "2026-11-19": {"threshold_hr": 173, "threshold_power": 312},
+    }
+    latest = {
+        "speed_and_heart_rate": {"calendarDate": "2026-11-17", "speed": 0.4, "heartRate": 179},
+        "power": {
+            "sport": "RUNNING",
+            "calendarDate": TODAY.isoformat(),
+            "ftpCreateTime": "2026-11-19T23:10:00Z",
+            "weightCreateTime": "2026-11-21T08:00:00Z",
+            "functionalThresholdPower": 312,
+            "powerToWeight": 4.2,
+        },
+    }
+    assert latest_threshold(latest, ZONE, TODAY) == {
+        "2026-11-17": {"threshold_speed": 4},
+        "2026-11-20": {
+            "threshold_power": 312,
+            "threshold_power_per_kg": 4.2,
+            "weight_date": "2026-11-21",
+        },
+    }
+    assert not latest_threshold(
+        {"power": {"calendarDate": TODAY.isoformat(), "powerToWeight": 4.2}}, ZONE, TODAY
+    )
+    with pytest.raises(AppError, match="garmin_threshold_invalid_response"):
+        threshold_history({"speed": "invalid"}, date(2026, 11, 1), TODAY)
+
+
+def test_sync_persists_history_incrementally_and_preserves_partial_success(tmp_path):
+    service, client = setup(tmp_path)
+    calls = []
+
+    def retrieve(**kwargs):
+        calls.append(kwargs)
+        if kwargs:
+            return {
+                "heart_rate": [{"calendarDate": "2026-11-19", "value": 173}],
+                "speed": [{"calendarDate": "2026-11-17", "value": 0.4}],
+                "power": [],
+            }
+        raise AppError("workout_garmin_unavailable", status=503)
+
+    client.get_lactate_threshold = retrieve
+    with pytest.raises(AppError):
+        refresh_garmin_threshold(service)
+    refresh_garmin_threshold(service)
+    assert len(calls) == 2 and calls[0]["start_date"] == TODAY - timedelta(days=364)
+    service.clock = lambda: NOW + timedelta(days=1, seconds=1)
+    with pytest.raises(AppError):
+        refresh_garmin_threshold(service)
+    assert calls[2]["start_date"] == TODAY - timedelta(days=14)
+    with open_store(tmp_path) as store:
+        assert saved_garmin_threshold(store)["points"]["2026-11-19"]["threshold_hr"] == 173
+
+
+def bins(duration, speed, bpm, *, drift=0, power=320):
+    readings = []
+    for offset in range(0, duration, 60):
+        metrics = {
+            "speed_mps": speed,
+            "heart_rate_bpm": bpm + (drift if offset >= duration // 2 else 0),
+        }
+        if power is not None:
+            metrics["power_w"] = power
+        readings.append(
+            {"offset_s": offset, "values": metrics, "covered_s": dict.fromkeys(metrics, 60)}
+        )
+    return readings
+
+
+def steady_row(readings, *, race=False, duration=2820, kind="road_running", elapsed=None):
+    return {
+        "id": 100,
+        "kind": kind,
+        "started": NOW.timestamp(),
+        "bin_s": 60,
+        "race": race,
+        "workouts": None,
+        "matched_laps": None,
+        "interval_workout": False,
+        "metrics": compact(
+            {
+                "timer_s": duration,
+                "elapsed_s": duration if elapsed is None else elapsed,
+                "distance_m": duration * 3,
+                "elevation_gain_m": 10,
+                "elevation_loss_m": 10,
+            }
+        ),
+        "bins": compact(readings),
+    }
+
+
+def test_effort_quality_rejects_short_intervals_terrain_pauses_and_missing_fit():
+    row = steady_row(bins(1800, 4, 170), race=True, duration=1800)
+    estimate, _ = threshold_observation(row, ZONE)
+    assert estimate["pace_s_per_km"] == 250 and estimate["power_w"] == 320
+    uninterrupted = bins(1800, 4, 170, power=None)
+    result, _ = threshold_observation(steady_row(uninterrupted, race=True, duration=1800), ZONE)
+    assert "power_w" not in result
+    assert sustained_effort(uninterrupted[1:], 60, 0, 1800, 1200) is None
+    uninterrupted[0]["covered_s"]["heart_rate_bpm"] = 0
+    assert sustained_effort(uninterrupted, 60, 0, 1800, 1200) is None
+    for values, reason in (
+        ({"kind": "trail_running"}, "unsuitable_terrain"),
+        ({"elapsed": 1880}, "interrupted_effort"),
+        ({"duration": 900}, "outside_sustained_test_duration"),
+    ):
+        args = {"race": True, "duration": 1800} | values
+        assert threshold_observation(steady_row(bins(1800, 4, 170), **args), ZONE) == (None, reason)
+    workout = row | {
+        "race": False,
+        "workouts": compact([{"steps": [{"index": 1, "intensity": "INTERVAL"}]}]),
+        "matched_laps": compact(
+            [
+                {"step": 1, "offset_s": 0, "elapsed_s": 900, "timer_s": 900},
+                {"step": 1, "offset_s": 900, "elapsed_s": 900, "timer_s": 900},
+            ]
+        ),
+    }
+    supporting, _ = threshold_observation(workout, ZONE)
+    assert supporting["effort"] == "long_work_intervals"
+    assert estimate_lt2([supporting], TODAY, {})["status"] == "insufficient_data"
+
+
+def test_lt1_uses_repeated_intensities_and_accepts_progressive_steady_blocks():
+    first = bins(2760, 3.2, 135)
+    second = bins(2400, 3.55, 144, drift=10)
+    for item in second:
+        item["offset_s"] += 2760
+    progressive = steady_row(first + second, duration=5160)
+    efforts = aerobic_observations(progressive, ZONE)
+    assert len(efforts) == 2 and efforts[0]["decoupling_pct"] == 0
+    assert efforts[1]["decoupling_pct"] >= 5
+    assert not aerobic_observations(steady_row(first, duration=2760, elapsed=2850), ZONE)
+    assert estimate_lt1(efforts, TODAY)["status"] == "insufficient_data"
+    copies = [
+        item | {"activity_id": identifier, "date": day}
+        for identifier, day in enumerate(DATES, 1)
+        for item in efforts
+    ]
+    assert (
+        estimate_lt1([item for item in copies if item["decoupling_pct"] == 0], TODAY)["status"]
+        == "insufficient_data"
+    )
+    lt1 = estimate_lt1(copies, TODAY)
+    assert lt1["confidence"] == "moderate" and lt1["status"] == "provisional"
+    assert lt1["observed_ranges"]["heart_rate_bpm"] == [135, 149]
+    assert "power_w" not in lt1["current"]  # Power did not meaningfully separate the intensities.
+    lt2 = {"confidence": "moderate", "current": {"heart_rate_bpm": 167, "pace_s_per_km": 250}}
+    assert intensity_domains(lt1, lt2)["status"] == "indicative"
+    lt2["current"]["heart_rate_bpm"] = 130
+    assert intensity_domains(lt1, lt2) == {"status": "inconsistent", "metrics": ["heart_rate_bpm"]}
+
+
+def seed_thresholds(config: Config) -> None:
+    for offset in range(6):
+        intensity = offset % 2
+        speed = 3.2 if intensity == 0 else 3.55
+        first_hr, second_hr = (135, 135) if intensity == 0 else (144, 154)
+        store_run(
+            config,
+            20 + offset,
+            datetime(2026, 11, 10 + offset, 9, tzinfo=UTC),
+            Plan([(1560, speed, first_hr), (1200, speed, second_hr)], kind="road_running"),
+        )
+    for identifier, day, speed in ((11, 17, 4), (12, 21, 4.03)):
+        start = datetime(2026, 11, day, 9, tzinfo=UTC)
+        store_run(config, identifier, start, Plan([(1800, speed, 170)], kind="road_running"))
+        with open_store(config.data, write=True) as store, store.db:
+            prior = store.training_analysis(identifier)
+            store.save_training_analysis(identifier, start.timestamp(), prior | {"race": True})
+    with open_store(config.data, write=True) as store, store.db:
+        store.set_meta(
+            f"workouts_{THRESHOLD_META}",
+            compact(
+                {
+                    "points": {
+                        "2026-11-20": {
+                            "threshold_hr": 182,
+                            "threshold_speed": 4.3,
+                            "threshold_power": 390,
+                        }
+                    }
+                }
+            ),
+        )
+        store.save_health(
+            [
+                (
+                    ZONE.key,
+                    "2026-11-21",
+                    "weight",
+                    NOW.timestamp(),
+                    compact({"values": {"weight_kg": 70}, "timestamps": {}, "series": {}}),
+                )
+            ]
+        )
+        refresh_local_thresholds(store, ZONE, TODAY)
+
+
+def test_history_is_cached_without_future_leakage_and_website_matches_mcp(tmp_path, monkeypatch):
+    service, _ = setup(tmp_path)
+    seed_thresholds(service.cfg)
+    reports = RunReports(service.cfg, clock=lambda: NOW)
+    older = reports.get_performance_history("running", None, "2026-11-01", "2026-11-19")[
+        "fitness_indicators"
+    ]
+    assert older["local_thresholds"]["lt2"]["history"] == []
+    early = reports.get_performance_history("running", None, "2026-11-01", "2026-11-13")[
+        "fitness_indicators"
+    ]
+    assert early["local_thresholds"]["lt1"]["history"] == []
+    selected = reports.get_performance_history("running", None, "2026-11-05", TODAY.isoformat())[
+        "fitness_indicators"
+    ]
+    lt2 = selected["local_thresholds"]["lt2"]
+    lt1 = selected["local_thresholds"]["lt1"]
+    assert lt2["current"]["heart_rate_bpm"] == pytest.approx(170, abs=0.2)
+    assert lt2["confidence"] == "moderate"
+    assert lt2["current"]["weight_date"] == "2026-11-21"
+    assert len(lt2["history"]) == 1 and lt2["history"][0]["date"] == "2026-11-21"
+    assert len(lt1["history"]) == 1 and lt1["history"][0]["date"] == "2026-11-15"
+    assert selected["local_thresholds"]["domains"]["status"] == "indicative"
+    assert selected["garmin_threshold"]["current"]["threshold_hr"]["value"] == 182
+    assert coaching_context(service, history_days=28)["fitness_indicators"]["running"] == selected
+    with open_store(tmp_path, write=True) as store:
+        before = store.meta(CACHE_KEY)
+        refresh_local_thresholds(store, ZONE, TODAY)
+        assert store.meta(CACHE_KEY) == before
+        assert store.training_analysis(11)["friel"]["lthr_bpm"] == 170
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    with configure(tmp_path, monkeypatch) as server:
+        body = request(server, "/performance?lang=en")[2]
+        assert "Local LT1" in body and "Local LT2" in body and "Garmin LT2" in body
+        assert "170 bpm" in body and "182 bpm" in body and "/runs/12" in body
+        home = request(server, "/?lang=en")[2]
+        assert "Garmin Connect estimate" in home and "Local LT1" in home

@@ -202,7 +202,7 @@ def register_workout_tools(server: FastMCP, service: WorkoutManager) -> None:
         detailed: bool = False,
         history_days: Annotated[int, Field(ge=7, le=90)] = 14,
     ) -> dict[str, Any]:
-        """Read cached preferences, events and plans, recent training and recovery, current and dated fitness indicators for each sport, 90-day aerobic efficiency and upcoming constraints."""
+        """Read cached preferences, events, recent training and recovery, current and historical fitness including separate Garmin LT2 and local running LT1 and LT2, aerobic efficiency and upcoming constraints."""
         return await result(
             coaching_context, service, date, detailed=detailed, history_days=history_days
         )

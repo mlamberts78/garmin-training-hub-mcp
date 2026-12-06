@@ -422,6 +422,7 @@ class Store:
                       json_extract(a.payload, '$.trend') AS trend,
                       json_extract(t.payload, '$.friel') AS friel,
                       json_extract(t.payload, '$.workouts') AS workouts,
+                      json_extract(t.payload, '$.matched_laps') AS matched_laps,
                       json_extract(t.payload, '$.interval_workout') AS interval_workout,
                       json_extract(t.payload, '$.race') AS race
                FROM activities AS a LEFT JOIN training_analysis AS t ON t.activity_id=a.id

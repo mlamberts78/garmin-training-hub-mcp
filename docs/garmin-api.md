@@ -3,7 +3,7 @@
 | Integration | Credentials and purpose |
 | --- | --- |
 | Official Garmin Connect Personal API | A Personal API key from Garmin Connect Web. The installed SDK exchanges it for a short-lived access token and caches it locally. The app reads activity summaries, details, FIT recordings, available health and fitness data, and recorded workout associations. This is the required integration. |
-| Optional Garmin Connect session | A separate interactive Garmin Connect sign-in, including MFA if requested. The pinned `garminconnect` library uses unofficial endpoints for the reusable workout library and schedule, Garmin events and race goals, and Garmin personal records. The app saves the session under `data/`. These features can change if Garmin changes the service. |
+| Optional Garmin Connect session | A separate interactive Garmin Connect sign-in, including MFA if requested. The pinned `garminconnect` library uses unofficial endpoints for workouts, Garmin events and goals, personal records, and dated running LT2 estimates. The app saves the session under `data/`. These features depend on Garmin's service. |
 | Optional published calendar feed | A private Garmin export URL. The feed carries dates and titles for published entries, including suggested workouts only when Garmin includes them. It offers no structured workout details or write access. |
 
 [Personal API access](runbook.md#prerequisites) · [Garmin Connect sign-in](workouts.md#enable-and-authenticate)
@@ -28,7 +28,7 @@ The hub does not retrieve Garmin Training Readiness, Training Status, acute trai
 
 VO₂ max ratings use the published Garmin and Cooper Institute reference boundaries for ages 20–79. The gauge uses a linear value scale through those boundaries and reports the category without estimating a percentile. The public reference supports the hub's running and cycling displays. Rowing remains unclassified. [Garmin VO₂ max estimates](https://www8.garmin.com/manuals/webhelp/GUID-EECCAC99-90D6-4AB1-9A3A-EC433D3365E2/EN-GB/GUID-3E971364-A756-4057-B22D-C41250B2A82B.html) · [Garmin standard ratings](https://www8.garmin.com/manuals/webhelp/GUID-EECCAC99-90D6-4AB1-9A3A-EC433D3365E2/EN-US/GUID-1FBCCD9E-19E1-4E4C-BD60-1793B5B97EB3.html)
 
-The official catalog does not provide a separate historical lactate-threshold or FTP feed, rowing threshold pace or power with verified rowing-specific semantics, Garmin race predictions, or the age and sex fields needed to classify VO₂ max. The pinned Garmin Connect wrapper includes undocumented running threshold, FTP history and race-prediction calls. Fitness sync stays on the official Personal API. Existing health sync and activity imports populate the fitness view. [Personal API endpoint catalog](https://developer.garmin.com/gc-developer-program/personal/swagger-docs) · [Garmin Connect wrapper](https://github.com/cyberjunky/python-garminconnect/tree/v0.3.21)
+The official catalog does not provide a separate historical lactate-threshold or FTP feed, rowing threshold pace or power with verified rowing-specific semantics, Garmin race predictions, or the age and sex fields needed to classify VO₂ max. The optional authenticated Garmin Connect session supplies the dated running LT2 feed. Other fitness readings stay on the Personal API and FIT. [Running threshold sources and methods](running-thresholds.md) · [Personal API endpoint catalog](https://developer.garmin.com/gc-developer-program/personal/swagger-docs) · [Garmin Connect wrapper](https://github.com/cyberjunky/python-garminconnect/tree/v0.3.21)
 
 ## Optional calendar feed
 
