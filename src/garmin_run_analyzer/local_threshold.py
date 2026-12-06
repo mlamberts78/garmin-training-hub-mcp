@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime, time, timedelta
-from itertools import combinations
+from itertools import combinations, pairwise
 from math import ceil
 from statistics import median
 from typing import Any
@@ -15,10 +16,14 @@ from .util import compact
 
 WINDOW_DAYS = 90
 METHOD = "sustained_running_field_test"
+WORKOUT_METHOD = "repeated_threshold_workouts"
 CACHE_KEY = "local_running_thresholds"
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 FIELD_TEST_TYPES = {"race", "running_race", "time_trial"}
 ROAD = {"running", "road_running", "track_running"} | FIELD_TEST_TYPES
+THRESHOLD_WORKOUT = re.compile(
+    r"^(?:(?:lactaat|lactate)[ -]?)?(?:drempel|threshold|lt2)\b", re.IGNORECASE
+)
 UNITS = {
     "heart_rate_bpm": "bpm",
     "speed_mps": "m/s",
@@ -91,8 +96,9 @@ def sustained_effort(
     return result
 
 
-def structured_efforts(row: Any, *, field_test: bool = False) -> list[tuple[float, float]]:
-    workouts = json.loads(row["workouts"] or "[]")
+def structured_efforts(
+    row: Any, workouts: list[dict[str, Any]], *, field_test: bool, threshold_workout: bool
+) -> list[tuple[float, float]]:
     if len(workouts) != 1:
         return []
     work = {
@@ -103,21 +109,41 @@ def structured_efforts(row: Any, *, field_test: bool = False) -> list[tuple[floa
     laps = [lap for lap in json.loads(row["matched_laps"] or "[]") if lap["step"] in work]
     if field_test and (len(work) != 1 or len(laps) != 1):
         return []
-    minimum, maximum = (28, 65) if field_test else (15, 35)
-    return [
+    minimum, maximum = (28, 65) if field_test else (10 if threshold_workout else 15, 35)
+    efforts = sorted(
         (lap["offset_s"], lap["offset_s"] + elapsed)
         for lap in laps
         if (elapsed := lap.get("elapsed_s")) is not None
         and minimum * 60 <= elapsed <= maximum * 60
         and 0 <= elapsed - (lap.get("timer_s") or 0) <= 10
-    ]
+    )
+    if threshold_workout:
+        if len(efforts) != len(laps) or {lap["step"] for lap in laps} != work:
+            return []
+        if len(efforts) > 1 and (
+            sum(end - start for start, end in efforts) < 30 * 60
+            or any(not 0 <= right[0] - left[1] <= 180 for left, right in pairwise(efforts))
+        ):
+            return []
+    return efforts
 
 
 def threshold_observation(row: Any, zone: ZoneInfo) -> tuple[dict[str, Any] | None, str]:
     hard = bool(row["race"]) or row["kind"] in FIELD_TEST_TYPES
-    efforts = structured_efforts(row, field_test=hard)
+    workouts = json.loads(row["workouts"] or "[]")
+    threshold_workout = (
+        not hard
+        and len(workouts) == 1
+        and bool(THRESHOLD_WORKOUT.match(workouts[0].get("name", "").strip()))
+    )
+    efforts = structured_efforts(
+        row, workouts, field_test=hard, threshold_workout=threshold_workout
+    )
     if not (hard or efforts):
-        return None, "no_verified_hard_effort"
+        return (
+            None,
+            "insufficient_sustained_work" if threshold_workout else "no_verified_hard_effort",
+        )
     if row["kind"] not in ROAD:
         return None, "unsuitable_terrain"
     metrics = json.loads(row["metrics"] or "{}")
@@ -148,21 +174,35 @@ def threshold_observation(row: Any, zone: ZoneInfo) -> tuple[dict[str, Any] | No
     ]
     if len(samples) != len(efforts):
         return None, "incomplete_or_unsteady_recording"
+    if threshold_workout and any(
+        not comparable_threshold_efforts(left, right) for left, right in combinations(samples, 2)
+    ):
+        return None, "incomplete_or_unsteady_recording"
     values = {
         key: rounded(median(sample[key] for sample in samples))
         for key in ("heart_rate_bpm", "speed_mps", "power_w")
         if all(key in sample for sample in samples)
     }
+    effort = "long_work_intervals" if len(efforts) > 1 else "continuous_workout"
+    if hard:
+        effort = "race_or_time_trial"
+    elif threshold_workout:
+        effort = "threshold_workout"
     return {
         "activity_id": row["id"],
         "date": datetime.fromtimestamp(row["started"], zone).date().isoformat(),
-        "effort": "race_or_time_trial"
-        if hard
-        else ("long_work_intervals" if len(efforts) > 1 else "continuous_workout"),
+        "effort": effort,
         "duration_s": rounded(sum(end - start for start, end in efforts)),
         **values,
         "pace_s_per_km": rounded(1000 / values["speed_mps"]),
     }, ""
+
+
+def comparable_threshold_efforts(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    speeds = left["speed_mps"], right["speed_mps"]
+    return abs(left["heart_rate_bpm"] - right["heart_rate_bpm"]) <= 6 and max(speeds) <= 1.05 * min(
+        speeds
+    )
 
 
 def estimate_lt2(
@@ -184,18 +224,48 @@ def estimate_lt2(
     anchor = next((row for row in recent if row["effort"] == "race_or_time_trial"), None)
     if anchor is None:
         result["limitations"].append("no_recent_qualifying_race_or_time_trial")
+        workouts = [row for row in recent if row["effort"] == "threshold_workout"]
+        supported = next(
+            (
+                [left, right]
+                for left, right in combinations(workouts, 2)
+                if 0
+                < abs((date.fromisoformat(left["date"]) - date.fromisoformat(right["date"])).days)
+                <= 35
+                and comparable_threshold_efforts(left, right)
+            ),
+            [],
+        )
+        if not supported:
+            result["candidate_efforts"] = workouts[:8]
+            return result
+        current = {"date": max(item["date"] for item in supported)} | {
+            key: rounded(median(item[key] for item in supported))
+            for key in ("heart_rate_bpm", "pace_s_per_km", "power_w", "power_w_kg")
+            if all(key in item for item in supported)
+        }
+        result.update(
+            status="provisional",
+            method=WORKOUT_METHOD,
+            confidence="low",
+            current=current,
+            supporting_activities=supported,
+            supporting_activity_count=len(supported),
+            observed_ranges={
+                key: sorted(item[key] for item in supported) for key in current if key != "date"
+            },
+        )
+        result["limitations"].append("workout_intent_does_not_confirm_physiological_threshold")
         return result
     corroborated = []
     disagreement = False
     for row in recent:
         if row["activity_id"] == anchor["activity_id"]:
             continue
-        bpm = abs(row["heart_rate_bpm"] - anchor["heart_rate_bpm"])
-        speed = abs(row["speed_mps"] / anchor["speed_mps"] - 1)
         days_apart = abs(
             (date.fromisoformat(row["date"]) - date.fromisoformat(anchor["date"])).days
         )
-        if bpm <= 6 and speed <= 0.05 and days_apart <= 35:
+        if comparable_threshold_efforts(row, anchor) and days_apart <= 35:
             corroborated.append(row)
         elif (
             row["effort"] == "race_or_time_trial"
@@ -307,8 +377,6 @@ def estimate_lt1(samples: list[dict[str, Any]], today: date) -> dict[str, Any]:
             if floor <= item["heart_rate_bpm"] <= floor + 5:
                 group.setdefault(item["activity_id"], item)
         observations = list(group.values())
-        if len({item["date"] for item in observations}) < 2:
-            continue
         groups.append(
             (
                 observations,
@@ -320,6 +388,7 @@ def estimate_lt1(samples: list[dict[str, Any]], today: date) -> dict[str, Any]:
             )
         )
     pairs = sorted(combinations(groups, 2), key=lambda pair: pair[1][2] - pair[0][2])
+    bracket = None
     for lower, upper in pairs:
         low, low_drift, low_hr, low_speed, _, low_max = lower
         high, high_drift, high_hr, high_speed, high_min, _ = upper
@@ -334,31 +403,54 @@ def estimate_lt1(samples: list[dict[str, Any]], today: date) -> dict[str, Any]:
             continue
         low_days = {item["date"] for item in low if abs(item["decoupling_pct"]) <= 3}
         high_days = {item["date"] for item in high if item["decoupling_pct"] >= 5}
-        matched_days = min(len(low_days), len(high_days))
-        if matched_days < 2:
+        if len(low_days) < 2 or not high_days:
             continue
-        support = low + high
-        ranges = {
-            "heart_rate_bpm": [rounded(low_hr), rounded(high_hr)],
-            "pace_s_per_km": [rounded(1000 / high_speed), rounded(1000 / low_speed)],
-        }
+        matched_days = min(len(low_days), len(high_days))
+        if matched_days >= 2:
+            bracket = lower, upper, matched_days
+            break
+        if (
+            bracket is None
+            and len(low_days | high_days) >= 3
+            and not any(
+                abs(item["heart_rate_bpm"] - high_hr) <= 5
+                and abs(item["speed_mps"] / high_speed - 1) <= 0.05
+                and item["decoupling_pct"] < 5
+                for item in samples
+            )
+        ):
+            bracket = lower, upper, matched_days
+    if bracket is None:
+        result["limitations"].append("insufficient_repeated_intensities_to_bracket_lt1")
+        result["candidate_efforts"] = samples[:8]
+        return result
+
+    lower, upper, matched_days = bracket
+    low, low_drift, low_hr, low_speed, _, _ = lower
+    high, high_drift, high_hr, high_speed, _, _ = upper
+    support = low + high
+    ranges = {
+        "heart_rate_bpm": [rounded(low_hr), rounded(high_hr)],
+        "pace_s_per_km": [rounded(1000 / high_speed), rounded(1000 / low_speed)],
+    }
+    if matched_days == 1:
+        result["limitations"].append("higher_drift_has_only_one_observation")
+    else:
         for field in ("power_w", "power_w_kg"):
             below = [item[field] for item in low if field in item]
             above = [item[field] for item in high if field in item]
             if len(below) >= 2 and len(above) >= 2 and median(below) < median(above):
                 ranges[field] = [rounded(median(below)), rounded(median(above))]
-        result.update(
-            status="provisional",
-            confidence="moderate" if matched_days >= 3 else "low",
-            current={key: rounded(sum(bounds) / 2) for key, bounds in ranges.items()}
-            | {"date": max(item["date"] for item in support)},
-            observed_ranges=ranges,
-            supporting_activities=support[:8],
-            supporting_activity_count=len(support),
-            band_median_decoupling_pct=[low_drift, high_drift],
-        )
-        return result
-    result["limitations"].append("insufficient_repeated_intensities_to_bracket_lt1")
+    result.update(
+        status="provisional",
+        confidence="moderate" if matched_days >= 3 else "low",
+        current={key: rounded(sum(bounds) / 2) for key, bounds in ranges.items()}
+        | {"date": max(item["date"] for item in support)},
+        observed_ranges=ranges,
+        supporting_activities=support[:8],
+        supporting_activity_count=len(support),
+        band_median_decoupling_pct=[low_drift, high_drift],
+    )
     return result
 
 
@@ -442,10 +534,12 @@ def refresh_local_thresholds(store: Store, zone: ZoneInfo, today: date) -> None:
     aerobic: list[dict[str, Any]] = []
     hard: list[dict[str, Any]] = []
     excluded: dict[str, int] = {}
+    field_tests_outside_window: list[dict[str, Any]] = []
     recent_runs = 0
     cutoff = today - timedelta(days=WINDOW_DAYS - 1)
     for row in store.aerobic_runs(start, end):
-        recent = datetime.fromtimestamp(row["started"], zone).date() >= cutoff
+        day = datetime.fromtimestamp(row["started"], zone).date()
+        recent = day >= cutoff
         recent_runs += recent
         aerobic.extend(
             reading_with_weight(item, weights) for item in aerobic_observations(row, zone)
@@ -455,6 +549,15 @@ def refresh_local_thresholds(store: Store, zone: ZoneInfo, today: date) -> None:
             hard.append(reading_with_weight(item, weights))
         elif recent:
             excluded[reason] = excluded.get(reason, 0) + 1
+            if reason == "outside_sustained_test_duration" and len(field_tests_outside_window) < 8:
+                metrics = json.loads(row["metrics"] or "{}")
+                field_tests_outside_window.append(
+                    {
+                        "activity_id": row["id"],
+                        "date": day.isoformat(),
+                        "timer_s": metrics.get("timer_s"),
+                    }
+                )
 
     def as_of(samples: list[dict[str, Any]], day: date) -> list[dict[str, Any]]:
         lower = (day - timedelta(days=WINDOW_DAYS - 1)).isoformat()
@@ -486,6 +589,8 @@ def refresh_local_thresholds(store: Store, zone: ZoneInfo, today: date) -> None:
                 history[key][day.isoformat()] = point
     lt1 = estimate_lt1(as_of(aerobic, today), today)
     lt2 = estimate_lt2(as_of(hard, today), today, excluded)
+    if field_tests_outside_window and lt2["status"] != "estimated":
+        lt2["field_tests_outside_duration"] = field_tests_outside_window
     with store.db:
         store.set_meta(
             CACHE_KEY,

@@ -3335,7 +3335,11 @@ def threshold_comparison(report: dict[str, Any]) -> str:
                 "<span>Voor LT1 zijn meer vergelijkbare inspanningen op verschillende intensiteiten nodig.</span></p>"
             )
         if not estimate:
-            result += '<p class="muted">Voor LT2 is een geschikte wedstrijd of tijdrit nodig.</p>'
+            result += '<p class="muted">Voor LT2 is een geschikte veldtest of herhaalde, vergelijkbare drempeltraining nodig.</p>'
+    if lt2.get("status") == "provisional":
+        result += '<p class="muted">Lokale LT2 is voorlopig en gebaseerd op uitgevoerde drempeltrainingen.</p>'
+    if "higher_drift_has_only_one_observation" in lt1.get("limitations", []):
+        result += '<p class="muted">Het voorlopige LT1-bereik steunt aan de bovenkant op één inspanning met meer hartslagdrift.</p>'
     domains = local["domains"]
     if domains["status"] == "inconsistent":
         result += '<p class="muted">De lokale schattingen voor LT1 en LT2 zijn onderling inconsistent.</p>'
@@ -3350,14 +3354,20 @@ def threshold_comparison(report: dict[str, Any]) -> str:
         )
     evidence = ""
     for title, threshold in (("Lokale LT1", lt1), ("Lokale LT2", lt2)):
+        candidates = threshold.get("candidate_efforts", [])
         readings = "".join(
             f'<li><a href="/runs/{item["activity_id"]}">{display_date(date.fromisoformat(item["date"]))}</a>'
             f" · {per_km(item['pace_s_per_km'])} · {measure(item['heart_rate_bpm'], 'bpm')}"
             f"{f' · {measure(item["decoupling_pct"], "%", 1)}' if 'decoupling_pct' in item else ''}</li>"
-            for item in threshold.get("supporting_activities", [])
+            for item in threshold.get("supporting_activities", []) or candidates
         )
         if readings:
-            evidence += f"<h3>{title}</h3><ul>{readings}</ul>"
+            note = (
+                "<p>Gemeten inspanningen. De beschikbare metingen laten nog geen drempelschatting toe.</p>"
+                if candidates
+                else ""
+            )
+            evidence += f"<h3>{title}</h3>{note}<ul>{readings}</ul>"
     notes = "".join(
         f"<p>{text(LOCAL_THRESHOLD_LIMITATIONS[key])}</p>"
         for key in lt2.get("limitations", [])
@@ -3372,11 +3382,19 @@ def threshold_comparison(report: dict[str, Any]) -> str:
         )
         if reasons:
             notes += f"<h3>Waarom LT2-inspanningen afvielen</h3><ul>{reasons}</ul>"
+        races = "".join(
+            f'<li><a href="/runs/{item["activity_id"]}">{fitness_date(item["date"])}</a>'
+            f" · {duration(item['timer_s'])}</li>"
+            for item in lt2.get("field_tests_outside_duration", [])
+        )
+        if races:
+            notes += f"<h3>Duur van afgevallen wedstrijden en tijdritten</h3><ul>{races}</ul>"
     return f"""<section class="panel" id="running-thresholds"><h2>Lactaatdrempels hardlopen</h2>{result}
 <details><summary>Methode en onderbouwing</summary>
 <p>LT1 is een voorlopig bereik tussen herhaalde, vlakke inspanningen van 40 minuten op verschillende intensiteiten. Warmte, vochtverlies en vermoeidheid kunnen de hartslagdrift beïnvloeden.</p>
-<p>LT2 gebruikt een vlakke, gelijkmatige wedstrijd of tijdrit van 28 tot 65 minuten uit de afgelopen 90 dagen. De hartslag en het vermogen komen uit de laatste 20 minuten. Lange trainingsblokken dienen alleen als ondersteuning.</p>
+<p>LT2 gebruikt bij voorkeur een vlakke, gelijkmatige wedstrijd of tijdrit van 28 tot 65 minuten. De hartslag en het vermogen komen uit de laatste 20 minuten.</p>
 <p>Bij een gemarkeerde tijdrit kan een afzonderlijk werkblok worden gebruikt als de opname het van in- en uitlopen onderscheidt.</p>
+<p>Twee vergelijkbare drempeltrainingen op aparte dagen kunnen een voorlopige LT2 opleveren. Daarvoor telt één gelijkmatig blok van minstens 25 minuten of minstens 30 minuten aan werkblokken van 10 minuten of langer met korte herstelpauzes.</p>
 <p>Dit zijn schattingen op basis van prestaties. Een laboratoriumtest meet bloedlactaat.</p>
 {evidence}{notes}</details></section>"""
 
