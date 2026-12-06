@@ -2,7 +2,7 @@
 
 Garmin Training Hub is a self-hosted Garmin MCP server and training dashboard for one athlete. It brings activities, health and recovery, performance trends, race goals, and workouts into one place. Use it alongside Garmin Connect to compare training over time, understand a session in the context of your recovery, and review what you planned against what you did.
 
-![Garmin Training Hub dashboard with today's training, a coaching update, recovery, and weekly progress](docs/screenshots/dashboard-en.png)
+![Garmin Training Hub dashboard with current fitness, recovery and weekly progress](docs/screenshots/dashboard-en.png)
 
 *Dashboard with synthetic activity and health data. The interface is available in English and Dutch.*
 
@@ -13,7 +13,7 @@ The **web dashboard** works on its own. The **MCP server** lets a compatible AI 
 | Area | Features |
 | --- | --- |
 | Activities and training | Sync Garmin activities across sports, inspect laps and recording charts, compare volume, training load and effects, and review recorded time in heart-rate zones. |
-| Performance and records | Compare running, cycling, and rowing efficiency over time. Review recorded cycling FTP, Garmin personal records when connected, and locally calculated best efforts. |
+| Performance and records | Review the latest Garmin VO₂ max, threshold and FTP values, then compare their history and sport-specific efficiency over time. See Garmin personal records when connected and locally calculated best efforts. |
 | Health and recovery | Review sleep, HRV, resting heart rate, stress, Body Battery, body composition, and other available Garmin metrics. Compare periods, open the measurements behind each chart, and revisit saved weekly health updates. |
 | Calendar and workouts | Track Garmin events and race goals, set training preferences and ambition, reuse structured workouts, and compare the plan with completed activities. The optional Garmin Connect integration publishes running and cycling workouts. Other supported sports can be planned locally. |
 | AI-assisted coaching | Ask a compatible client about an activity or training block, use recovery and race context to plan the next week, or ask it to assess and save the completed week's health and recovery trends. |
@@ -66,8 +66,8 @@ All examples use synthetic data. Select an image to open it at full size.
 
 | Training calendar | Performance |
 | --- | --- |
-| [![Weekly calendar with completed running, a scheduled threshold workout, local rowing, and a coaching update](docs/screenshots/calendar-en.png)](docs/screenshots/calendar-en.png) | [![Performance view with 90 days of aerobic efficiency, sample counts, and personal records](docs/screenshots/performance-en.png)](docs/screenshots/performance-en.png) |
-| See the training plan beside completed sessions. | Compare recorded efforts with coverage and trends. |
+| [![Weekly calendar with completed running, a scheduled threshold workout, local rowing, and a coaching update](docs/screenshots/calendar-en.png)](docs/screenshots/calendar-en.png) | [![Performance view with a VO₂ max gauge, dated threshold values and fitness trends](docs/screenshots/performance-en.png)](docs/screenshots/performance-en.png) |
+| See the training plan beside completed sessions. | Review the latest fitness readings and their development over the selected period. |
 
 | Activity details | Health and recovery |
 | --- | --- |

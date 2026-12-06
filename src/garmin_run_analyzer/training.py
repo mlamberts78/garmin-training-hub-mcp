@@ -20,11 +20,14 @@ DURATIONS = {"TIME", "DISTANCE", "REPS", "OPEN", "REPEAT_UNTIL_STEPS_CMPLT"}
 TARGETS = {"OPEN", "SPEED", "POWER", "HEART_RATE", "CADENCE", "SWIM_STROKE"}
 
 
-def zone_settings(raw: object) -> tuple[dict[str, list[int]], dict[str, float]]:
+type ZoneSettings = tuple[dict[str, list[int]], dict[str, dict[str, float]]]
+
+
+def zone_settings(raw: object) -> ZoneSettings:
     if not isinstance(raw, list) or len(raw) > 30:
         raise AppError("invalid_garmin_zones")
     profiles = {}
-    running_reference = {}
+    references = {}
     for row in raw:
         if not isinstance(row, dict) or row.get("sport") not in tuple(ZONE_SPORTS):
             continue
@@ -35,17 +38,16 @@ def zone_settings(raw: object) -> tuple[dict[str, list[int]], dict[str, float]]:
         ]
         if len(bounds) == 5 and all(left < right for left, right in pairwise(bounds)):
             profiles[row["sport"]] = bounds
-        if row["sport"] == "RUNNING":
-            running_reference = {
-                name: value
-                for name, key in (
-                    ("lthr_bpm", "lactateThresholdHeartRateUsed"),
-                    ("max_bpm", "maxHeartRateUsed"),
-                    ("resting_bpm", "restingHeartRateUsed"),
-                )
-                if (value := number(row.get(key), 1, 255)) is not None
-            }
-    return profiles, running_reference
+        references[row["sport"]] = {
+            name: value
+            for name, key in (
+                ("lthr_bpm", "lactateThresholdHeartRateUsed"),
+                ("max_bpm", "maxHeartRateUsed"),
+                ("resting_bpm", "restingHeartRateUsed"),
+            )
+            if (value := number(row.get(key), 1, 255)) is not None
+        }
+    return profiles, references
 
 
 def zone_sport(kind: str, running: bool, sport: str | None = None) -> str:

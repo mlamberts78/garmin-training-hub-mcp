@@ -1,0 +1,257 @@
+from __future__ import annotations
+
+import json
+from bisect import bisect_right
+from datetime import date, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from .config import Config
+from .normalize import number, rounded
+from .planner_preferences import PREFERENCES_KEY
+from .sports import stored_sport
+from .store import Store
+from .util import iso_timestamp
+
+VO2_SPORTS = {"running": "generic", "cycling": "cycling", "rowing": "rowing"}
+VO2_CLASSES = ("poor", "fair", "good", "excellent", "superior")
+# Garmin fēnix 8 standard ratings, based on Cooper Institute data.
+# Rows are ages 20–29 through 70–79. Columns are the lower bounds from fair to superior.
+VO2_LIMITS = {
+    "male": (
+        (41.7, 45.4, 51.1, 55.4),
+        (40.5, 44.0, 48.3, 54.0),
+        (38.5, 42.4, 46.4, 52.5),
+        (35.6, 39.2, 43.4, 48.9),
+        (32.3, 35.5, 39.5, 45.7),
+        (29.4, 32.3, 36.7, 42.1),
+    ),
+    "female": (
+        (36.1, 39.5, 43.9, 49.6),
+        (34.4, 37.8, 42.4, 47.4),
+        (33.0, 36.3, 39.7, 45.3),
+        (30.1, 33.0, 36.7, 41.1),
+        (27.5, 30.0, 33.0, 37.8),
+        (25.9, 28.1, 30.9, 36.7),
+    ),
+}
+
+FITNESS_UNITS = {
+    "vo2_max": "mL/kg/min",
+    "threshold_hr": "bpm",
+    "threshold_pace": "s/km",
+    "threshold_power": "W",
+    "ftp": "W",
+    "max_hr": "bpm",
+    "fitness_age": "years",
+}
+
+
+def vo2_rating(
+    value: float, sex: str, birth_date: date | None, observed: date
+) -> dict[str, Any] | None:
+    if birth_date is None or sex not in VO2_LIMITS:
+        return None
+    age = (
+        observed.year
+        - birth_date.year
+        - ((observed.month, observed.day) < (birth_date.month, birth_date.day))
+    )
+    if not 20 <= age < 80:
+        return None
+    decade = age // 10
+    thresholds = VO2_LIMITS[sex][decade - 2]
+    return {
+        "category": VO2_CLASSES[bisect_right(thresholds, value)],
+        "thresholds": thresholds,
+        "age_range": [decade * 10, decade * 10 + 9],
+        "source": "garmin_cooper_institute_standard",
+    }
+
+
+def primary_fitness_sport(store: Store) -> str:
+    sport = json.loads(store.meta(PREFERENCES_KEY) or "{}").get("primary_sport")
+    return sport or "running"
+
+
+def fitness_indicators(
+    config: Config,
+    store: Store,
+    sport: str,
+    today: date,
+    start: date | None = None,
+    end: date | None = None,
+) -> dict[str, Any]:
+    """Use cached Garmin observations for both current and selected-period fitness."""
+    zone = ZoneInfo(config.timezone)
+    collected: dict[str, dict[tuple[str, int], dict[str, Any]]] = {}
+    weights: dict[str, float] = {}
+    available_sports: set[str] = set()
+
+    def add(key: str, value: float, day: str, source: str, kind: str, **metadata: Any) -> None:
+        collected.setdefault(key, {})[day, metadata.get("activity_id", 0)] = {
+            "value": rounded(value),
+            "unit": FITNESS_UNITS[key],
+            "date": day,
+            "sport": sport,
+            "source": source,
+            "kind": kind,
+            **metadata,
+        }
+
+    for row in store.fitness_health(zone.key, today):
+        data = json.loads(row["payload"])
+        day = row["day"]
+        values = data["values"]
+        if row["dataset"] == "weight":
+            if (weight := number(values.get("weight_kg"), 1, 650)) is not None:
+                weights[day] = weight
+        elif row["dataset"] == "vo2_max":
+            available_sports.update(
+                name
+                for name, kind in VO2_SPORTS.items()
+                if number(values.get(f"vo2_max_{kind}"), 1, 150) is not None
+            )
+            value = number(values.get(f"vo2_max_{VO2_SPORTS.get(sport, '')}"), 1, 150)
+            if value is not None:
+                add(
+                    "vo2_max",
+                    value,
+                    day,
+                    "garmin_personal_api",
+                    "garmin_estimate",
+                    fetched_at=iso_timestamp(row["fetched"]),
+                    **({"scope": "running_or_walking"} if sport == "running" else {}),
+                )
+        elif sport == "running":
+            value = number(values.get("fitness_age"), 1, 125)
+            observed = data.get("measurement_date")
+            if value is not None and observed and observed <= today.isoformat():
+                add(
+                    "fitness_age",
+                    value,
+                    observed,
+                    "garmin_personal_api",
+                    "garmin_estimate",
+                    fetched_at=iso_timestamp(row["fetched"]),
+                    scope="athlete",
+                )
+
+    cutoff = datetime.combine(today + timedelta(days=1), time.min, zone)
+    for row in store.fitness_activities(cutoff.timestamp(), running=sport == "running"):
+        if stored_sport(row) != sport:
+            continue
+        observed = datetime.fromtimestamp(row["started"], zone)
+        day = observed.date().isoformat()
+        activity = {
+            "activity_id": row["id"],
+            "observed_at": observed.isoformat(),
+            "date_basis": "activity_date",
+        }
+        if (bpm := number(row["threshold_hr"], 60, 255)) is not None:
+            add("threshold_hr", bpm, day, "garmin_activity", "recorded_reference", **activity)
+        if sport == "running":
+            if (speed := number(row["threshold_speed"], 0.5, 12)) is not None:
+                add(
+                    "threshold_pace",
+                    1000 / speed,
+                    day,
+                    "local",
+                    "derived",
+                    **activity,
+                    input_source="garmin_activity",
+                    input_speed_mps=speed,
+                )
+            watts = number(row["threshold_power"], 1, 2000)
+            power_key = "threshold_power"
+        elif sport == "cycling":
+            watts = number(row["ftp"], 1, 1500)
+            power_key = "ftp"
+        else:
+            continue
+        if watts is None:
+            continue
+        relative = {}
+        if day in weights:
+            relative["relative_power"] = {
+                "value": rounded(watts / weights[day]),
+                "unit": "W/kg",
+                "source": "local",
+                "weight_kg": weights[day],
+                "weight_date": day,
+                "weight_source": "garmin_personal_api",
+            }
+        add(power_key, watts, day, "garmin_activity", "recorded_reference", **activity, **relative)
+
+    observations = {
+        key: sorted(series.values(), key=lambda item: item["date"])
+        for key, series in collected.items()
+    }
+    current: dict[str, Any] = {}
+    for key, points in observations.items():
+        latest = points[-1]
+        age_days = (today - date.fromisoformat(latest["date"])).days
+        current[key] = latest | {"age_days": age_days}
+    if "vo2_max" in current:
+        vo2 = current["vo2_max"]
+        profile = config.athlete
+        if sport == "rowing":
+            vo2["rating_unavailable"] = "no_published_rowing_reference"
+        elif not profile.birth_date or profile.vo2_reference_sex not in VO2_LIMITS:
+            vo2["rating_unavailable"] = "athlete_profile_incomplete"
+        elif rating := vo2_rating(
+            vo2["value"],
+            profile.vo2_reference_sex,
+            profile.birth_date,
+            date.fromisoformat(vo2["date"]),
+        ):
+            vo2["rating"] = rating
+        else:
+            vo2["rating_unavailable"] = "age_outside_published_reference"
+
+    references: dict[str, Any] = {}
+    snapshot = json.loads(store.meta("heart_rate_zones_snapshot") or "{}")
+    checked = snapshot.get("reference_fetched", snapshot.get("fetched"))
+    zones = snapshot.get("sport_references", {"RUNNING": snapshot.get("running_reference", {})})
+    for key, field in (("threshold_hr", "lthr_bpm"), ("max_hr", "max_bpm")):
+        value = number(zones.get(sport.upper(), {}).get(field), 60, 255)
+        if value is not None and isinstance(checked, (int, float)):
+            references[key] = {
+                "value": value,
+                "unit": FITNESS_UNITS[key],
+                "date": None,
+                "sport": sport,
+                "source": "garmin_hr_zones",
+                "kind": "configured_reference",
+                "checked_at": iso_timestamp(checked),
+            }
+    athlete = config.athlete
+    if (
+        sport == "running"
+        and athlete.threshold_bpm
+        and athlete.threshold_from
+        and athlete.threshold_from <= today
+    ):
+        references["threshold_override"] = {
+            "value": athlete.threshold_bpm,
+            "unit": "bpm",
+            "date": None,
+            "sport": sport,
+            "source": "athlete_profile",
+            "kind": "configured_reference",
+            "effective_date": athlete.threshold_from.isoformat(),
+        }
+    report: dict[str, Any] = {
+        "current": current,
+        "references": references,
+        "as_of_date": today.isoformat(),
+        "sports_with_vo2_max": sorted(available_sports),
+    }
+    if start is not None and end is not None:
+        lower, upper = start.isoformat(), end.isoformat()
+        report["history"] = {
+            key: points
+            for key, series in observations.items()
+            if (points := [point for point in series if lower <= point["date"] <= upper])
+        }
+    return report

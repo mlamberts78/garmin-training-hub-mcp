@@ -33,7 +33,7 @@ from .health_data import (
 )
 from .normalize import Metrics, activity_metrics, number, rest_metrics
 from .sports import activity_sport
-from .training import workout_steps, zone_settings
+from .training import ZoneSettings, workout_steps, zone_settings
 from .util import parse_time, utcnow
 
 PAGE_SIZE = 99
@@ -65,7 +65,7 @@ class Source(Protocol):
     def activity_lactate_threshold(self, activity_id: int) -> float | None: ...
     def download(self, activity_id: int) -> bytes: ...
     def health(self, dataset: str, start: date, end: date) -> dict[str, dict[str, Any]]: ...
-    def heart_rate_zones(self) -> tuple[dict[str, list[int]], dict[str, float]]: ...
+    def heart_rate_zones(self) -> ZoneSettings: ...
     def workouts(self, activity_id: int) -> list[dict[str, Any]]: ...
 
 
@@ -408,7 +408,7 @@ class Garmin:
                 raise errors[0]
         return reports
 
-    def heart_rate_zones(self) -> tuple[dict[str, list[int]], dict[str, float]]:
+    def heart_rate_zones(self) -> ZoneSettings:
         return zone_settings(self.call(self.client.get_heart_rate_zones))
 
     def workouts(self, activity_id: int) -> list[dict[str, Any]]:

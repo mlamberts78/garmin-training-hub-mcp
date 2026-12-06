@@ -92,7 +92,10 @@ def test_garmin_training_reference_reads_documented_running_threshold(synthetic_
     )
     profiles, reference = source.heart_rate_zones()
     assert profiles["RUNNING"] == [90, 110, 130, 145, 165]
-    assert reference == {"lthr_bpm": 160, "max_bpm": 181, "resting_bpm": 52}
+    assert reference == {
+        "RUNNING": {"lthr_bpm": 160, "max_bpm": 181, "resting_bpm": 52},
+        "CYCLING": {"lthr_bpm": 155},
+    }
     assert source.activity_lactate_threshold(7) == 163.5
     metrics, context = source.run_details(7)
     assert not metrics
@@ -103,6 +106,56 @@ def test_garmin_training_reference_reads_documented_running_threshold(synthetic_
         "threshold_power_w": 340,
     }
     assert urlsplit(calls[-1].url).path == "/activity-service/activity/7"
+
+
+def test_fitness_age_and_sport_thresholds_use_documented_personal_api_fields(
+    synthetic_key, monkeypatch
+):
+    day = START.date()
+    source, calls = fake_garmin(
+        synthetic_key.parent,
+        monkeypatch,
+        [
+            response(200, jwt(time() + 12000)),
+            response(
+                200,
+                json.dumps(
+                    [
+                        {
+                            "fitnessAge": 44.5,
+                            "lastUpdated": "2026-10-23T12:00:00Z",
+                            "components": {"personal": "excluded"},
+                        },
+                        {"fitnessAge": 43.5, "lastUpdated": "2026-10-24T12:00:00Z"},
+                        {"fitnessAge": 40.0, "lastUpdated": "2026-11-01"},
+                        {
+                            "fitnessAge": 20.0,
+                            "lastUpdated": "2026-10-25",
+                            "invalidReason": "USER_EMPTY_AGE",
+                        },
+                    ]
+                ),
+            ),
+            response(
+                200,
+                '{"activityId":7,"summaryDTO":{"lactateThresholdHeartRate":156,"functionalThresholdPower":231}}',
+            ),
+            response(
+                200,
+                '{"activityId":8,"summaryDTO":{"lactateThresholdHeartRate":152,"functionalThresholdPower":231}}',
+            ),
+        ],
+    )
+    readings = source.health("fitness_age", day, day)[day.isoformat()]
+    assert readings["values"] == {"fitness_age": 43.5}
+    assert readings["measurement_date"] == "2026-10-24"
+    assert "personal" not in json.dumps(readings)
+    assert urlsplit(calls[1].url).path == f"/fitnessage-service/fitnessage/v2/{day}"
+    assert source.details(7, activity_kind="cycling") == {
+        "lactate_threshold_hr_bpm": 156,
+        "ftp_w": 231,
+    }
+    assert source.details(8, activity_kind="rowing") == {"lactate_threshold_hr_bpm": 152}
 
 
 def test_token_expiry_and_401_retries_once(synthetic_key, monkeypatch):

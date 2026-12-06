@@ -30,6 +30,7 @@ from .aerobic import ENVIRONMENTS
 from .calendar_feed import CalendarFeed
 from .config import AppError, Config
 from .fit import FitRun, parse_activity
+from .fitness import fitness_indicators
 from .garmin import Run, garmin_source
 from .health import HealthReports, LiveSource
 from .normalize import TRAINING_EFFECTS, Metrics, pace
@@ -314,7 +315,7 @@ class RunReports:
         with self.stored() as store:
             if store is None:
                 raise AppError("no_report")
-            return performance_overview(
+            result = performance_overview(
                 store,
                 zone,
                 sport,
@@ -323,6 +324,10 @@ class RunReports:
                 last,
                 detailed=True,
             )
+            result["fitness_indicators"] = fitness_indicators(
+                self.config, store, sport, today, first, last
+            )
+            return result
 
     def save_coaching_update(
         self, period: CoachingPeriod, day: str, markdown: str
@@ -452,6 +457,7 @@ def create_mcp_app(
             "Garmin race goals, planned volume, recovery, concrete workouts and 90-day aerobic efficiency trends "
             "with observation counts and limitations, the same analysis as the website, plus cycling and rowing "
             "development and all-time personal records. Use get_performance_history for observations, "
+            "current and historical fitness indicators, "
             "selected-period records or another sport or period. Treat an insufficient trend as unknown and do "
             "not attribute changes to fitness alone. Garmin records are authoritative; calculated best efforts "
             "come from minute data of continuous efforts. Records are history, not proof of current fitness: "
@@ -546,7 +552,7 @@ def create_mcp_app(
         start_date: Day | None = None,
         end_date: Day | None = None,
     ) -> dict[str, Any]:
-        """Read the Performance page analysis for one sport and environment: efficiency trends with every observation, counts, exclusions and limitations, plus all-time and selected-period personal records with their source. Defaults to the last 90 days; ranges up to three years. Environments: running outdoor, indoor or trail; cycling outdoor, mountain or indoor; rowing indoor or outdoor. Records are historical references, not current fitness."""
+        """Read current fitness and dated Garmin observations for one sport, including VO2 max and available threshold or FTP references. Fitness spans environments. Also includes environment-specific efficiency and personal records. The requested dates filter history only. Defaults to 90 days, up to three years."""
         return tool_result(
             reports.get_performance_history, sport, environment, start_date, end_date
         )

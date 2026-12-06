@@ -886,6 +886,42 @@ class Store:
             (timezone, start, end),
         ).fetchall()
 
+    def fitness_health(self, timezone: str, end: date) -> list[sqlite3.Row]:
+        return self.db.execute(
+            """SELECT day, dataset, fetched, payload FROM health_cache
+               WHERE timezone=? AND day<=? AND dataset IN ('vo2_max','weight','fitness_age')
+                 AND payload IS NOT NULL ORDER BY day""",
+            (timezone, end.isoformat()),
+        ).fetchall()
+
+    def fitness_activities(self, end: float, *, running: bool) -> list[sqlite3.Row]:
+        if running:
+            return self.db.execute(
+                """SELECT a.id, a.kind, a.started, 'running' AS sport,
+                          COALESCE(json_extract(t.payload, '$.activity_lthr'),
+                                   CASE WHEN json_extract(t.payload, '$.friel.source')='garmin_activity'
+                                        THEN json_extract(t.payload, '$.friel.lthr_bpm') END) AS threshold_hr,
+                          json_extract(t.payload, '$.threshold_speed_mps') AS threshold_speed,
+                          json_extract(t.payload, '$.threshold_power_w') AS threshold_power
+                   FROM training_analysis AS t JOIN activities AS a ON a.id=t.activity_id
+                   WHERE a.kind!='pruned' AND a.started<? AND (
+                       threshold_hr IS NOT NULL OR threshold_speed IS NOT NULL
+                       OR threshold_power IS NOT NULL)
+                   ORDER BY a.started, a.id""",
+                (end,),
+            ).fetchall()
+        return self.db.execute(
+            """SELECT id, kind, started, sport,
+                      COALESCE(json_extract(payload, '$.metrics.lactate_threshold_hr_bpm'),
+                               json_extract(metrics, '$.lactate_threshold_hr_bpm')) AS threshold_hr,
+                      COALESCE(json_extract(payload, '$.metrics.ftp_w'),
+                               json_extract(metrics, '$.ftp_w')) AS ftp
+               FROM other_activities
+               WHERE started<? AND (threshold_hr IS NOT NULL OR ftp IS NOT NULL)
+               ORDER BY started, id""",
+            (end,),
+        ).fetchall()
+
     def health_values_between(self, timezone: str, start: str, end: str) -> list[sqlite3.Row]:
         return self.db.execute(
             """SELECT day, json_extract(payload, '$.values') AS metrics

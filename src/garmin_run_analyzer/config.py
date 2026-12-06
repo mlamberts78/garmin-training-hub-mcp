@@ -42,6 +42,8 @@ class AthleteProfile:
     threshold_bpm: int = 0
     threshold_from: date | None = None
     weekly_km_range: tuple[float, float] | None = None
+    birth_date: date | None = None
+    vo2_reference_sex: str = ""
 
     def distance_target(self) -> tuple[float, float] | None:
         """Return the preferred weekly running distance range in kilometres, if any."""
@@ -66,6 +68,16 @@ class AthleteProfile:
             or (effective is not None and threshold_from != effective.isoformat())
         ):
             raise AppError("invalid_lactate_threshold_override")
+        birth = os.environ.get("GRA_BIRTH_DATE", "")
+        try:
+            birth_date = date.fromisoformat(birth) if birth else None
+        except ValueError:
+            raise AppError("invalid_GRA_BIRTH_DATE") from None
+        if birth_date is not None and birth != birth_date.isoformat():
+            raise AppError("invalid_GRA_BIRTH_DATE")
+        reference_sex = os.environ.get("GRA_VO2_REFERENCE_SEX", "").lower()
+        if reference_sex not in ("", "male", "female"):
+            raise AppError("invalid_GRA_VO2_REFERENCE_SEX")
         return cls(
             weekly_km=integer("GRA_WEEKLY_KM", 0, 0, 500),
             volume_weeks=volume_weeks,
@@ -77,6 +89,8 @@ class AthleteProfile:
             min_zone_runs=integer("GRA_ZONE_MIN_RUNS", 2, 1, 20),
             threshold_bpm=threshold,
             threshold_from=effective,
+            birth_date=birth_date,
+            vo2_reference_sex=reference_sex,
         )
 
 

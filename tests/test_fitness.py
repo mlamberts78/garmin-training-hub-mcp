@@ -1,0 +1,207 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, date, datetime
+from itertools import pairwise
+from zoneinfo import ZoneInfo
+
+import pytest
+from test_dashboard import configure, request
+from test_workouts import setup
+
+from garmin_run_analyzer.config import AthleteProfile, Config
+from garmin_run_analyzer.fitness import fitness_indicators, vo2_rating
+from garmin_run_analyzer.garmin import Activity, Run
+from garmin_run_analyzer.mcp_server import RunReports
+from garmin_run_analyzer.planner_preferences import PREFERENCES_KEY
+from garmin_run_analyzer.planner_review import coaching_context
+from garmin_run_analyzer.store import open_store
+from garmin_run_analyzer.util import compact
+from garmin_run_analyzer.web_components import vo2_gauge_positions
+
+NOW = datetime(2026, 12, 2, 17, tzinfo=UTC)
+ZONE = ZoneInfo("Europe/Amsterdam")
+PROFILE = AthleteProfile(birth_date=date(1978, 12, 15), vo2_reference_sex="male")
+
+
+def seed_fitness(config: Config) -> None:
+    now = NOW.timestamp()
+    with open_store(config.data, write=True) as store, store.db:
+        store.save_health(
+            [
+                (
+                    config.timezone,
+                    day,
+                    dataset,
+                    now,
+                    compact(
+                        {
+                            "values": values,
+                            "timestamps": {},
+                            "series": {},
+                            **(
+                                {"measurement_date": "2026-11-27"}
+                                if dataset == "fitness_age"
+                                else {}
+                            ),
+                        }
+                    ),
+                )
+                for day, dataset, values in (
+                    ("2026-11-10", "vo2_max", {"vo2_max_generic": 48}),
+                    ("2026-11-27", "vo2_max", {"vo2_max_generic": 49.7, "vo2_max_cycling": 47.2}),
+                    ("2026-07-14", "vo2_max", {"vo2_max_rowing": 42.8}),
+                    ("2026-11-17", "weight", {"weight_kg": 70}),
+                    ("2026-11-29", "weight", {"weight_kg": 72}),
+                    ("2026-12-01", "weight", {"weight_kg": 71}),
+                    ("2026-12-02", "fitness_age", {"fitness_age": 43.5}),
+                )
+            ]
+        )
+        for identifier, day, details in (
+            (
+                100,
+                "2026-11-10",
+                {"activity_lthr": 164, "threshold_speed_mps": 3.8, "threshold_power_w": 310},
+            ),
+            (
+                101,
+                "2026-11-29",
+                {"activity_lthr": 167, "threshold_speed_mps": 4.0, "threshold_power_w": 324},
+            ),
+            (102, "2026-12-01", {"friel": {"lthr_bpm": 180, "source": "manual"}}),
+        ):
+            start = datetime.fromisoformat(day + "T08:30:00+00:00")
+            store.discover(Run(identifier, "running", start, {}), now)
+            store.save_training_analysis(identifier, now, details)
+        for identifier, kind, day, metrics in (
+            (103, "indoor_cycling", "2026-11-17", {"ftp_w": 231, "lactate_threshold_hr_bpm": 151}),
+            (104, "road_biking", "2026-12-01", {"ftp_w": 246}),
+            (105, "indoor_rowing", "2026-12-01", {"lactate_threshold_hr_bpm": 156}),
+        ):
+            start = datetime.fromisoformat(day + "T08:00:00+00:00")
+            store.discover_activity(Activity(identifier, kind, start, metrics), now)
+        store.set_meta(
+            "heart_rate_zones_snapshot",
+            compact(
+                {
+                    "fetched": now,
+                    "sport_references": {
+                        "RUNNING": {"lthr_bpm": 170, "max_bpm": 181},
+                        "CYCLING": {"lthr_bpm": 154},
+                        "DEFAULT": {"lthr_bpm": 172},
+                    },
+                }
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    ("sex", "born", "observed", "value", "category", "first"),
+    [
+        ("male", date(1976, 12, 2), date(2026, 12, 1), 46.4, "excellent", 38.5),
+        ("male", date(1976, 12, 2), date(2026, 12, 2), 46.4, "excellent", 35.6),
+        ("female", date(1976, 12, 2), date(2026, 12, 1), 45.3, "superior", 33.0),
+        ("female", date(1976, 12, 2), date(2026, 12, 1), 32.9, "poor", 33.0),
+    ],
+)
+def test_vo2_rating_uses_age_at_measurement_and_published_boundaries(
+    sex, born, observed, value, category, first
+):
+    rating = vo2_rating(value, sex, born, observed)
+    assert rating["category"] == category and rating["thresholds"][0] == first
+    assert "percentile" not in rating
+    assert vo2_rating(value, "", born, observed) is None
+    assert vo2_rating(value, sex, None, observed) is None
+    assert vo2_rating(value, sex, date(2008, 2, 1), observed) is None
+
+
+def test_gauge_positions_use_linear_value_scale():
+    limits = (38.5, 42.4, 46.4, 52.5)
+    boundaries, index = vo2_gauge_positions(46.4, limits)
+    assert index == boundaries[3]
+    widths = [b - a for a, b in pairwise(boundaries)]
+    assert widths[3] / widths[2] == pytest.approx((52.5 - 46.4) / (46.4 - 42.4))
+    assert vo2_gauge_positions(1.0, limits)[1] == 0
+    assert vo2_gauge_positions(100.0, limits)[1] == 1
+
+
+def test_indicators_preserve_provenance_sport_and_actual_observation_dates(tmp_path):
+    config = Config(data=tmp_path, athlete=PROFILE)
+    seed_fitness(config)
+    reports = RunReports(config, clock=lambda: NOW)
+    running = reports.get_performance_history("running", "indoor", "2026-11-01", "2026-11-20")
+    indicators = running["fitness_indicators"]
+    current = indicators["current"]
+    assert current["vo2_max"]["value"] == 49.7 and current["vo2_max"]["date"] == "2026-11-27"
+    assert current["vo2_max"]["rating"]["category"] == "excellent"
+    assert current["threshold_hr"]["value"] == 167
+    assert current["threshold_pace"]["value"] == 250
+    assert current["threshold_pace"]["unit"] == "s/km"
+    assert current["threshold_pace"]["input_speed_mps"] == 4.0
+    assert current["threshold_power"]["relative_power"]["value"] == 4.5
+    assert current["fitness_age"]["date"] == "2026-11-27"
+    assert indicators["references"]["threshold_hr"]["value"] == 170
+    assert indicators["references"]["threshold_hr"]["date"] is None
+    assert [point["value"] for point in indicators["history"]["threshold_hr"]] == [164]
+    assert "relative_power" not in indicators["history"]["threshold_power"][0]
+
+    cycling = reports.get_performance_history("cycling", "outdoor", None, None)[
+        "fitness_indicators"
+    ]
+    assert cycling["current"]["vo2_max"]["value"] == 47.2
+    assert cycling["current"]["ftp"]["value"] == 246
+    assert cycling["current"]["ftp"]["relative_power"]["weight_date"] == "2026-12-01"
+    assert [point["value"] for point in cycling["history"]["ftp"]] == [231, 246]
+    assert cycling["current"]["threshold_hr"]["value"] == 151
+    assert cycling["references"]["threshold_hr"]["value"] == 154
+    assert "threshold_pace" not in cycling["current"]
+
+    rowing = reports.get_performance_history("rowing", None, None, None)["fitness_indicators"]
+    assert rowing["current"]["vo2_max"]["date"] == "2026-07-14"
+    assert rowing["current"]["vo2_max"]["age_days"] > 90
+    assert rowing["current"]["vo2_max"]["rating_unavailable"] == "no_published_rowing_reference"
+    assert "vo2_max" not in rowing["history"]
+    assert rowing["current"]["threshold_hr"]["value"] == 156
+    assert rowing["references"] == {} and "ftp" not in rowing["current"]
+
+
+def test_dashboard_performance_and_coaching_share_the_cached_fitness(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    monkeypatch.setenv("GRA_BIRTH_DATE", "1978-12-15")
+    monkeypatch.setenv("GRA_VO2_REFERENCE_SEX", "male")
+    with configure(tmp_path, monkeypatch) as server:
+        server.config = replace(server.config, athlete=AthleteProfile.load())
+        assert 'id="current-fitness"' not in request(server, "/")[2]
+        seed_fitness(server.config)
+        home = request(server, "/?period=month&date=2026-10-15&lang=en")[2]
+        assert "Current Fitness" in home and "49.7 mL/kg/min" in home
+        assert "Excellent" in home and "27 November 2026" in home
+        assert '<a href="/performance?sport=running">Go to performance</a>' in home
+        page = request(server, "/performance?period=month&date=2026-10-15&lang=en")[2]
+        assert "49.7 mL/kg/min" in page and 'id="fitness-history"' not in page
+        assert "4:10 /km" in page and "4.50 W/kg" in page
+        row_page = request(server, "/performance?sport=rowing&lang=en")[2]
+        assert "42.8 mL/kg/min" in row_page and "14 July 2026" in row_page
+        assert 'class="fitness-gauge"' not in row_page
+        with open_store(tmp_path, write=True) as store, store.db:
+            store.set_meta(PREFERENCES_KEY, '{"primary_sport":"cycling"}')
+        bike_home = request(server, "/?lang=en")[2]
+        assert "47.2 mL/kg/min" in bike_home and "246 W" in bike_home
+        assert '<a href="/performance?sport=cycling">Go to performance</a>' in bike_home
+
+    service, _ = setup(tmp_path)
+    service.cfg = replace(service.cfg, athlete=PROFILE)
+    context = coaching_context(service, history_days=28)
+    reports = RunReports(service.cfg, clock=lambda: NOW)
+    running = reports.get_performance_history("running", None, "2026-11-05", "2026-12-02")
+    assert context["fitness_indicators"]["running"] == running["fitness_indicators"]
+    with open_store(tmp_path) as store:
+        fallback = fitness_indicators(
+            replace(service.cfg, athlete=AthleteProfile()),
+            store,
+            "running",
+            NOW.astimezone(ZONE).date(),
+        )
+    assert fallback["current"]["vo2_max"]["value"] == 49.7
+    assert fallback["current"]["vo2_max"]["rating_unavailable"] == "athlete_profile_incomplete"

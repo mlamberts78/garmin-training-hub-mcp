@@ -31,6 +31,7 @@ from .dashboard_language import (
     translate,
     translate_page,
 )
+from .fitness import VO2_SPORTS, fitness_indicators, primary_fitness_sport
 from .health import Cache, calendar_days, needs_health_check, previous_date, read_health_cache
 from .health_data import (
     DATASETS,
@@ -129,6 +130,7 @@ from .web_components import (
     table,
     text,
     verbatim,
+    vo2_gauge,
     weekday_name,
 )
 from .workout_completion import compare_period
@@ -261,6 +263,7 @@ HEALTH_SYNC_DATASETS = {
     "heart_rate": "Hartslag",
     "body_battery": "Body Battery",
     "pulse_ox": "SpO₂",
+    "fitness_age": "Fitnessleeftijd",
 }
 HEALTH_SECTIONS = {
     "Herstelmetingen": (
@@ -310,6 +313,7 @@ HEALTH_TRENDS = (
 )
 HEALTH_LABELS = {key: label for fields in HEALTH_SECTIONS.values() for key, label in fields}
 HEALTH_LABELS.update({"bmi": "BMI", "fat_mass_kg": "Berekende vetmassa"})
+HEALTH_PAGE_DATASETS = tuple(dataset for dataset in DATASETS if dataset != "fitness_age")
 HEALTH_LABELS.update(
     {
         "hrv_baseline_low_upper": "Bovengrens lage HRV",
@@ -1191,7 +1195,7 @@ def health_overview(
     for (day, _dataset), (_, recorded) in cache.items():
         if recorded:
             history[day].update(recorded["values"])
-    definitions = metric_definitions(tuple(DATASETS))
+    definitions = metric_definitions(HEALTH_PAGE_DATASETS)
     has_day_details = (
         ready
         and (period == "day" or legacy)
@@ -2693,6 +2697,7 @@ def athlete_dashboard(
     analysed = False
     update, relation = None, ""
     health_update = None
+    fitness = ""
     profile = config.athlete
     if (config.data / "analyzer.sqlite3").is_file():
         with open_store(config.data) as store:
@@ -2714,6 +2719,11 @@ def athlete_dashboard(
                 analysed = bool(store.activity_analysis_ids({latest["id"]}))
             update, relation = store.applicable_coaching_update(today)
             health_update = next(iter(store.health_updates(1)), None)
+            primary = primary_fitness_sport(store)
+            if primary in VO2_SPORTS:
+                fitness = current_fitness_panel(
+                    fitness_indicators(config, store, primary, today), primary, zone, dashboard=True
+                )
     current = [
         row for row in rows if windows.start.timestamp() <= row["started"] < windows.end.timestamp()
     ]
@@ -2776,6 +2786,7 @@ def athlete_dashboard(
 {coaching_update_panel(update, zone, calendar_link=True, relation=relation, compact=True)}
 <div class="current-grid"><section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today)}</section>
 {latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}</div>
+{fitness}
 {health_update_panel(health_update, zone, compact=True)}
 <h2 class="group-label">Gekozen periode</h2>
 {picker}{progress}
@@ -2934,6 +2945,104 @@ def aerobic_section(report: dict[str, Any], dates: list[date]) -> str:
 
 
 PERFORMANCE_SPORTS = {"running": "Hardlopen", "cycling": "Fietsen", "rowing": "Roeien"}
+FITNESS_LABELS = {
+    "vo2_max": "Garmin VO₂max-schatting",
+    "threshold_hr": "Lactaatdrempelhartslag",
+    "threshold_pace": "Garmin-drempeltempo",
+    "threshold_power": "Garmin-drempelvermogen",
+    "ftp": "Vastgelegde FTP",
+    "fitness_age": "Fitnessleeftijd",
+}
+FITNESS_RATINGS = {
+    "poor": "Zwak",
+    "fair": "Redelijk",
+    "good": "Goed",
+    "excellent": "Uitstekend",
+    "superior": "Superieur",
+}
+
+
+def fitness_date(day: str) -> str:
+    return f'<time datetime="{text(day)}">{display_date(date.fromisoformat(day))}</time>'
+
+
+def current_fitness_panel(
+    report: dict[str, Any], sport: str, zone: ZoneInfo, *, dashboard: bool = False
+) -> str:
+    current = report.get("current", {})
+    references = report.get("references", {})
+    metrics = []
+    for key, label in FITNESS_LABELS.items():
+        if key == "vo2_max" or key not in current or (dashboard and key == "fitness_age"):
+            continue
+        item = current[key]
+        value = (
+            per_km(item["value"])
+            if key == "threshold_pace"
+            else measure(
+                item["value"],
+                "jaar" if key == "fitness_age" else item["unit"],
+                int(key == "fitness_age"),
+            )
+        )
+        if relative := item.get("relative_power"):
+            value += f" · {measure(relative['value'], 'W/kg', 2)}"
+        detail = "Garmin-schatting" if key == "fitness_age" else "Uit Garmin-activiteit"
+        metrics.append((label, value, f"<span>{detail}</span> · {fitness_date(item['date'])}"))
+    for key, label in (
+        ("threshold_hr", "Lactaatdrempel volgens Garmin-zoneprofiel"),
+        ("max_hr", "Maximale hartslag volgens Garmin-zoneprofiel"),
+        ("threshold_override", "Zelf ingestelde lactaatdrempel"),
+    ):
+        if key not in references or (dashboard and (key != "threshold_hr" or key in current)):
+            continue
+        item = references[key]
+        if checked := item.get("checked_at"):
+            day = datetime.fromisoformat(checked).astimezone(zone).date().isoformat()
+            note = f"<span>Gecontroleerd op</span> {fitness_date(day)}"
+        else:
+            note = f"<span>Geldig vanaf</span> {fitness_date(item['effective_date'])}"
+        metrics.append((label, measure(item["value"], item["unit"]), note))
+    gauge = ""
+    if vo2 := current.get("vo2_max"):
+        face = ""
+        if rating := vo2.get("rating"):
+            label = FITNESS_RATINGS[rating["category"]]
+            face = vo2_gauge(vo2["value"], rating["thresholds"]) + f"<strong>{label}</strong> · "
+        gauge = (
+            '<div class="fitness-vo2"><h3>Garmin VO₂max-schatting</h3>'
+            f'<p class="card-value">{measure(vo2["value"], vo2["unit"], 1)}</p>{face}'
+            f'<span class="muted chart-note">{fitness_date(vo2["date"])}</span></div>'
+        )
+    if not (gauge or metrics):
+        return ""
+    link = f'<a href="/performance?sport={sport}">Naar prestaties</a>' if dashboard else ""
+    readings = "".join(
+        f'<div><dt>{label}</dt><dd>{value}<span class="muted fitness-detail">{detail}</span></dd></div>'
+        for label, value, detail in metrics
+    )
+    return f"""<section class="panel fitness-current" id="current-fitness">
+<div class="heading"><div><h2>Actuele conditie</h2><p class="muted">{PERFORMANCE_SPORTS[sport]}</p></div>{link}</div>
+<div class="fitness-grid">{gauge}{f'<dl class="metrics">{readings}</dl>' if readings else ""}</div></section>"""
+
+
+def fitness_history_panel(report: dict[str, Any], dates: list[date]) -> str:
+    charts = []
+    history = report.get("history", {})
+    for key, label in FITNESS_LABELS.items():
+        if key == "fitness_age" or not (observations := history.get(key)):
+            continue
+        points = {point["date"]: point["value"] for point in observations}
+        unit = "min/km" if key == "threshold_pace" else observations[0]["unit"]
+        charts.append(
+            chart_series(label, unit, dates, [points.get(day.isoformat()) for day in dates])
+        )
+    if not charts:
+        return ""
+    return f"""<section class="panel" id="fitness-history"><h2>Conditieontwikkeling in gekozen periode</h2>
+<div class="health-charts">{"".join(charts)}</div></section>"""
+
+
 ENVIRONMENT_LABELS = {
     "running": (("outdoor", "Buiten"), ("indoor", "Indoor en virtueel"), ("trail", "Trail")),
     "cycling": (
@@ -3138,18 +3247,19 @@ def performance_view(
     aerobic_rows: list[sqlite3.Row] = []
     record_rows: list[sqlite3.Row] = []
     garmin: dict[str, Any] = {}
-    daily: dict[date, dict[str, Any]] = {}
+    fitness_report: dict[str, Any] = {}
     if (config.data / "analyzer.sqlite3").is_file():
         with open_store(config.data) as store:
             if sport == "running":
                 rows = store.activities_between(local_start.timestamp(), cutoff.timestamp())
-                daily = health_days(read_health_cache(store, config.timezone, start, end))
             aerobic_rows = period_rows(store, zone, start, end, sport)
             record_rows = store.record_rows()
             garmin = garmin_records(store)
+            fitness_report = fitness_indicators(config, store, sport, today, start, end)
     dates = list(calendar_days(start, end))
     records = personal_records(record_rows, zone, sport, surface, start, end, garmin)
     present = {record_sport(row) for row in record_rows} | {sport}
+    present.update(fitness_report.get("sports_with_vo2_max", []))
     sports = select_options(
         ((key, label) for key, label in PERFORMANCE_SPORTS.items() if key in present), sport
     )
@@ -3167,15 +3277,12 @@ def performance_view(
         },
     )
     report = performance(aerobic_rows, zone, sport, surface)
+    fitness = current_fitness_panel(fitness_report, sport, zone) + fitness_history_panel(
+        fitness_report, dates
+    )
     if sport != "running":
         extra = ""
         if sport == "cycling":
-            ftp: dict[date, float] = {}
-            for row in reversed(aerobic_rows):
-                if environment("cycling", row["kind"]) != surface:
-                    continue
-                if (value := json.loads(row["metrics"] or "{}").get("ftp_w")) is not None:
-                    ftp[datetime.fromtimestamp(row["started"], zone).date()] = value
             best: dict[date, float] = {}
             for row in record_rows:
                 day = datetime.fromtimestamp(row["started"], zone).date()
@@ -3187,16 +3294,6 @@ def performance_view(
                     and (watts := json.loads(row["efforts"]).get("power_w", {}).get("1200"))
                 ):
                     best[day] = max(watts, best.get(day, 0))
-            if ftp:
-                values = list(ftp.values())
-                chart = chart_series(
-                    "Vastgelegde FTP", "W", dates, [ftp.get(day) for day in dates], scatter=True
-                )
-                extra += (
-                    f'<div>{chart}<p class="muted chart-note"><span>{len(ftp)} ritten</span> · '
-                    f"<span>{measure(values[0], 'W')} → {measure(values[-1], 'W')}</span> · "
-                    "<span>FTP zoals Garmin die bij de rit vastlegde</span></p></div>"
-                )
             if best:
                 chart = chart_series(
                     "Beste 20 minuten vermogen per rit",
@@ -3213,27 +3310,15 @@ def performance_view(
         return layout(
             "Prestaties",
             f"""<div class="heading page-intro"><div><h1>Prestaties</h1><p class="muted"><span>{text(PERFORMANCE_SPORTS[sport])}</span> · <span>{text(period_title(period, start, stop))}</span></p></div></div>{controls}
-{sport_section(report, dates, sport, extra)}{records_section(records)}""",
+{fitness}{sport_section(report, dates, sport, extra)}{records_section(records)}""",
         )
     runs = [row for row in rows if row["is_run"] and running_surface(row["kind"]) == surface]
     efficiency_view = aerobic_section(report, dates) + records_section(records)
-    thresholds: dict[date, float] = {}
-    threshold_pace: dict[date, float] = {}
-    threshold_power: dict[date, float] = {}
     distances: dict[date, float] = {}
     race_rows = []
     for row in reversed(runs):
         when = datetime.fromtimestamp(row["started"], zone)
         metrics = json.loads(row["metrics"] or "{}")
-        if (threshold := saved_friel(row)) and (
-            threshold.get("confidence") in {"recorded", "configured"}
-            or threshold.get("source") == "garmin_activity"
-        ):
-            thresholds[when.date()] = threshold["lthr_bpm"]
-        if threshold_speed := row["threshold_speed_mps"]:
-            threshold_pace[when.date()] = 1000 / threshold_speed
-        if threshold_watts := row["threshold_power_w"]:
-            threshold_power[when.date()] = threshold_watts
         if value := metrics.get("distance_m"):
             distances[when.date()] = max(value / 1000, distances.get(when.date(), 0))
         if classify(row["kind"], metrics, row_run_analysis(row)).kind == "race":
@@ -3244,27 +3329,8 @@ def performance_view(
                     duration(metrics.get("timer_s")),
                 )
             )
-    fitness = "".join(
-        (
-            chart_series(
-                "Garmin VO₂max-schatting",
-                "mL/kg/min",
-                dates,
-                [daily.get(day, {}).get("vo2_max_generic") for day in dates],
-            ),
-            chart_series(
-                "Lactaatdrempelhartslag", "bpm", dates, [thresholds.get(day) for day in dates]
-            ),
-            chart_series(
-                "Garmin-drempeltempo", "min/km", dates, [threshold_pace.get(day) for day in dates]
-            ),
-            chart_series(
-                "Garmin-drempelvermogen", "W", dates, [threshold_power.get(day) for day in dates]
-            ),
-            chart_series(
-                "Langste loop per dag", "km", dates, [distances.get(day) for day in dates]
-            ),
-        )
+    distance_chart = chart_series(
+        "Langste loop per dag", "km", dates, [distances.get(day) for day in dates]
     )
     trends = weekly_charts(
         runs, min(now, period_end - timedelta(microseconds=1)), start, ongoing=stop > today
@@ -3275,8 +3341,8 @@ def performance_view(
     return layout(
         "Prestaties",
         f"""<div class="heading page-intro"><div><h1>Prestaties</h1><p class="muted">{text(period_title(period, start, stop))}</p></div></div>{controls}
-{efficiency_view}
-<section class="panel"><h2>Conditie en afstand</h2><div class="health-charts">{fitness}</div>{'<p class="muted">Nog geen prestatiemetingen in deze periode.</p>' if not fitness else ""}
+{fitness}{efficiency_view}
+<section class="panel"><h2>Afstand en wedstrijden</h2><div class="health-charts">{distance_chart}</div>
 <details><summary>Wedstrijden</summary>{races}</details></section>
 <details class="panel"><summary>Loopvolume en regelmaat</summary>{trends}</details>""",
     )
@@ -3386,7 +3452,7 @@ def summary_health(
     for (day, _), (_, saved) in sorted(cache.items()):
         if saved:
             daily.setdefault(day, {}).update(saved["values"])
-    definitions = metric_definitions(tuple(DATASETS))
+    definitions = metric_definitions(HEALTH_PAGE_DATASETS)
     featured = (
         "hrv_nightly_average",
         "resting_heart_rate",

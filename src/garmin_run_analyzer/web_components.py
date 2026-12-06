@@ -666,6 +666,30 @@ def chart_series(
     )
 
 
+def vo2_gauge_positions(value: float, thresholds: Sequence[float]) -> tuple[list[float], float]:
+    """Keep the rendered scale linear across all four classification boundaries."""
+    low = thresholds[0] - (thresholds[1] - thresholds[0])
+    high = thresholds[-1] + (thresholds[-1] - thresholds[-2])
+    boundaries = [0.0, *((point - low) / (high - low) for point in thresholds), 1.0]
+    return boundaries, max(0.0, min(1.0, (value - low) / (high - low)))
+
+
+def vo2_gauge(value: float, thresholds: Sequence[float]) -> str:
+    boundaries, marker = vo2_gauge_positions(value, thresholds)
+    colors = ("poor", "fair", "good", "excellent", "superior")
+    bands = "".join(
+        f'<rect class="fitness-band-{category}" x="{start * 1000:.3f}" y="9" '
+        f'width="{(stop - start) * 1000:.3f}" height="12"/>'
+        for category, start, stop in zip(colors, boundaries[:-1], boundaries[1:], strict=True)
+    )
+    x = marker * 1000
+    return (
+        '<svg class="fitness-gauge" viewBox="-8 0 1016 30" preserveAspectRatio="none" '
+        f'aria-hidden="true">{bands}'
+        f'<line x1="{x:.3f}" x2="{x:.3f}" y1="3" y2="27"/></svg>'
+    )
+
+
 def kpi_strip(items: Iterable[tuple[str, str, str | Sequence[str]]]) -> str:
     """Render labelled values; a sequence of notes keeps each note separately translatable."""
 

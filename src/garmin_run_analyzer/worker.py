@@ -24,6 +24,7 @@ from .records import EFFORTS_VERSION, efforts, refresh_garmin_records
 from .sports import INDOOR_TYPES, activity_sport, stored_sport
 from .store import Store
 from .training import (
+    ZoneSettings,
     elevation_bins,
     heart_rate_time,
     select_threshold,
@@ -335,7 +336,7 @@ class Worker:
     def zone_snapshot(
         self,
         now: datetime,
-        fetch: Callable[[], tuple[dict[str, list[int]], dict[str, float]] | None],
+        fetch: Callable[[], ZoneSettings | None],
     ) -> dict[str, Any] | None:
         snapshot = json.loads(self.store.meta("heart_rate_zones_snapshot") or "null")
         max_age = 900 if snapshot and snapshot.get("error") else 86400
@@ -347,11 +348,13 @@ class Worker:
             return snapshot
         if (settings := fetch()) is None:
             return None
-        profiles, reference = settings
+        profiles, references = settings
         snapshot = {
             "fetched": now.timestamp(),
             "profiles": profiles,
-            "running_reference": reference,
+            "running_reference": references.get("RUNNING", {}),
+            "sport_references": references,
+            "reference_fetched": now.timestamp(),
         }
         with self.store.db:
             self.store.set_meta("heart_rate_zones_snapshot", compact(snapshot))
@@ -394,11 +397,19 @@ class Worker:
                     errors[label] = exc.code
                 return None
 
-        def zones() -> tuple[dict[str, list[int]], dict[str, float]] | None:
+        def zones() -> ZoneSettings | None:
             settings = fetch("zones", self.source.heart_rate_zones)
             if settings is None and "zones" in errors:
                 # Reuse the failed lookup briefly instead of repeating it for every activity.
-                failed = {"profiles": {}, "running_reference": {}, "error": errors.pop("zones")}
+                last = json.loads(self.store.meta("heart_rate_zones_snapshot") or "{}")
+                failed = {
+                    "profiles": {},
+                    "running_reference": {},
+                    "sport_references": last.get("sport_references")
+                    or {"RUNNING": last.get("running_reference", {})},
+                    "reference_fetched": last.get("reference_fetched", last.get("fetched")),
+                    "error": errors.pop("zones"),
+                }
                 with self.store.db:
                     self.store.set_meta(
                         "heart_rate_zones_snapshot", compact({"fetched": now.timestamp(), **failed})

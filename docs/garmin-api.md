@@ -16,6 +16,20 @@ The weight endpoint can supply BMI alongside scale measurements. The hub calcula
 
 The hub does not retrieve Garmin Training Readiness, Training Status, acute training load, Load Focus, recovery time, or manually entered blood pressure. Its training load totals use available per-activity Garmin scores. Local baselines, efficiency trends and best efforts are calculations. Garmin personal records have their own source labels. [Official endpoint catalog](https://developer.garmin.com/gc-developer-program/personal/swagger-docs)
 
+## Current fitness indicators
+
+| Indicator | Available Garmin source and meaning |
+| --- | --- |
+| VO₂ max | Personal API daily `MaxMetDTO` history. The `generic` estimate can come from running or walking. Cycling and rowing have separate fields where a device supplies them. The hub uses the precise value when present. |
+| Running lactate threshold heart rate and pace | Activity detail `lactateThresholdHeartRate` (bpm) and `lactateThresholdSpeed` (m/s). The hub converts pace to seconds per kilometre. Both fields are optional and may be absent from actual responses. |
+| Running threshold power and cycling FTP | Running activity detail `directFunctionalThresholdPower`. Cycling uses the stored activity's REST FTP or FIT session threshold power. These are Garmin activity references. The date identifies the activity that reported the value. |
+| Cycling or rowing threshold heart rate | The activity detail threshold field where supplied for that sport. The sport-specific zone profile can separately report the heart rate used for zone calculation and the configured maximum heart rate. Zone settings carry a check date and do not provide observation history. |
+| Fitness age | `FitnessAgeDTO.fitnessAge` and `lastUpdated`, when available during a health sync. The Garmin estimate is athlete-wide and shown with the running indicators. |
+
+VO₂ max ratings use the published Garmin and Cooper Institute reference boundaries for ages 20–79. The gauge uses a linear value scale through those boundaries and reports the category without estimating a percentile. The public reference supports the hub's running and cycling displays. Rowing remains unclassified. [Garmin VO₂ max estimates](https://www8.garmin.com/manuals/webhelp/GUID-EECCAC99-90D6-4AB1-9A3A-EC433D3365E2/EN-GB/GUID-3E971364-A756-4057-B22D-C41250B2A82B.html) · [Garmin standard ratings](https://www8.garmin.com/manuals/webhelp/GUID-EECCAC99-90D6-4AB1-9A3A-EC433D3365E2/EN-US/GUID-1FBCCD9E-19E1-4E4C-BD60-1793B5B97EB3.html)
+
+The official catalog does not provide a separate historical lactate-threshold or FTP feed, rowing threshold pace or power with verified rowing-specific semantics, Garmin race predictions, or the age and sex fields needed to classify VO₂ max. The pinned Garmin Connect wrapper includes undocumented running threshold, FTP history and race-prediction calls. Fitness sync stays on the official Personal API. Existing health sync and activity imports populate the fitness view. [Personal API endpoint catalog](https://developer.garmin.com/gc-developer-program/personal/swagger-docs) · [Garmin Connect wrapper](https://github.com/cyberjunky/python-garminconnect/tree/v0.3.21)
+
 ## Optional calendar feed
 
 1. In Garmin Connect Web, open **Calendar → ⋯ → Publish Calendar**. Copy the export URL and treat it as a secret because anyone holding it can read the published entries. [Garmin calendar sharing](https://support.garmin.com/en-CA/?faq=UVAoDoRAgl1d75WQc4aGEA)

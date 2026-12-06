@@ -5,9 +5,11 @@ import sqlite3
 from dataclasses import asdict
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 from .aerobic import aerobic_efficiency, period_rows
 from .config import AppError
+from .fitness import VO2_SPORTS, fitness_indicators
 from .health import comparison, read_health_cache, statistics
 from .intelligence import aerobic_sample, classify, distribution, running_surface, weekly_volume
 from .planner_events import event_context
@@ -485,12 +487,25 @@ def coaching_context(
     reference = None
     efficiency: dict[str, Any] = {}
     multisport: dict[str, Any] = {}
+    fitness: dict[str, Any] = {}
     if (service.cfg.data / "analyzer.sqlite3").is_file():
         with open_store(service.cfg.data) as store:
             efficiency = aerobic_summary(
                 period_rows(store, service.zone, when - timedelta(days=89), when), service.zone
             )
             multisport = compact_overview(store, service.zone, when - timedelta(days=89), when)
+            fitness_today = service.clock().astimezone(ZoneInfo(service.cfg.timezone)).date()
+            for sport in VO2_SPORTS:
+                indicators = fitness_indicators(
+                    service.cfg,
+                    store,
+                    sport,
+                    fitness_today,
+                    when - timedelta(days=history_days - 1),
+                    when,
+                )
+                if indicators["current"] or indicators["references"]:
+                    fitness[sport] = indicators
             first = monday - timedelta(weeks=service.cfg.athlete.volume_weeks)
             runs = store.completed_metrics(
                 datetime.combine(first, time.min, service.zone).timestamp(),
@@ -622,6 +637,7 @@ def coaching_context(
         # Cycling and rowing development and all-time records per sport; details are available
         # with get_performance_history.
         "performance_and_records": multisport,
+        "fitness_indicators": fitness,
         "recent": recent,
         "recent_history_days": history_days,
         "calendar": calendar,

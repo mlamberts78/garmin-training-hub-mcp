@@ -348,7 +348,7 @@ def test_website_and_mcp_show_the_same_multisport_results(tmp_path, monkeypatch)
         )[2]
         assert "Personal records" in english and "Pace at similar stroke rate" in english
         running = request(server, "/performance?period=rolling90&date=2026-11-01")[2]
-        assert "Aerobe efficiëntie" in running and "Conditie en afstand" in running
+        assert "Aerobe efficiëntie" in running and "Afstand en wedstrijden" in running
 
 
 def test_coaching_context_includes_compact_records_and_multisport_trends(tmp_path):

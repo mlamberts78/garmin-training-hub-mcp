@@ -15,6 +15,8 @@ x-athlete: &athlete
   GRA_ZONE_MIN_RUNS: ${GRA_ZONE_MIN_RUNS:-2}
   GRA_LTHR_BPM: ${GRA_LTHR_BPM:-0}
   GRA_LTHR_FROM: ${GRA_LTHR_FROM:-}
+  GRA_BIRTH_DATE: ${GRA_BIRTH_DATE:-}
+  GRA_VO2_REFERENCE_SEX: ${GRA_VO2_REFERENCE_SEX:-}
 
 x-workouts: &workouts
   GRA_WORKOUTS_ENABLED: ${GRA_WORKOUTS_ENABLED:-0}
@@ -82,7 +84,7 @@ services:
     depends_on: [analyzer]
     command: [mcp, --container]
     environment:
-      <<: [*settings, *workouts]
+      <<: [*settings, *athlete, *workouts]
       GARMIN_API_KEY: *garmin-api-key
       MCP_ACCESS_TOKEN: ${MCP_ACCESS_TOKEN:-}
       GARMIN_CALENDAR_URL: ${GARMIN_CALENDAR_URL:-}

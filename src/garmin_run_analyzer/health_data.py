@@ -27,8 +27,9 @@ DATASETS = {
     "heart_rate": Dataset("get_daily_heart_rate", 1),
     "body_battery": Dataset("get_daily_body_battery", 1),
     "pulse_ox": Dataset("get_daily_spo2", 1),
+    "fitness_age": Dataset("get_fitness_age", 1),
 }
-SINGLE_DATE_METHODS = {"hrv_night", "heart_rate", "pulse_ox"}
+SINGLE_DATE_METHODS = {"hrv_night", "heart_rate", "pulse_ox", "fitness_age"}
 HISTORY_DATASETS = ("daily_summary", "hrv", "sleep", "vo2_max", "weight")
 DETAIL_DATASETS = tuple(dataset for dataset in DATASETS if dataset not in HISTORY_DATASETS)
 UNSUPPORTED_METRICS = dict.fromkeys(
@@ -177,6 +178,12 @@ def metric_definitions(datasets: tuple[str, ...]) -> dict[str, dict[str, str]]:
             "dataset": "weight",
             "source": "local",
             "calculation": "weight_kg * body_fat_pct / 100 from the same weigh-in",
+        }
+    if "fitness_age" in datasets:
+        definitions["fitness_age"] = {
+            "unit": "years",
+            "dataset": "fitness_age",
+            "source": "garmin_rest",
         }
     if "hrv" in datasets:
         definitions["hrv_status"] = {"unit": "category", "dataset": "hrv", "source": "garmin_rest"}
@@ -431,6 +438,33 @@ def normalize_health(
 ) -> dict[str, dict[str, Any]]:
     if dataset == "weight":
         return normalize_weights(raw, start, end, zone)
+    if dataset == "fitness_age":
+        readings: list[tuple[date, float]] = []
+        for row in rows_for(dataset, raw):
+            if not isinstance(row, dict):
+                raise AppError("invalid_health_response")
+            value = number(row.get("fitnessAge"), 1, 125)
+            updated = row.get("lastUpdated")
+            if value is None or row.get("invalidReason") or not isinstance(updated, str):
+                continue
+            at = timestamp(updated)
+            try:
+                day = at.astimezone(zone).date() if at else date.fromisoformat(updated)
+            except ValueError:
+                continue
+            if day <= end:
+                readings.append((day, value))
+        if not readings:
+            return {}
+        day, value = max(readings, key=lambda reading: reading[0])
+        return {
+            end.isoformat(): {
+                "values": {"fitness_age": value},
+                "timestamps": {},
+                "series": {},
+                "measurement_date": day.isoformat(),
+            }
+        }
     if dataset == "hrv_night":
         day = field(raw, "hrvSummary.calendarDate")
         if day == start.isoformat() and (end_time := timestamp(field(raw, "sleepEndTimestampGMT"))):

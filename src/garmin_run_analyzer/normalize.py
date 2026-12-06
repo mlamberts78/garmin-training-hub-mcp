@@ -44,6 +44,7 @@ ACTIVITY_LIMITS: dict[str, tuple[float, float]] = {
     "distance_per_stroke_m": (0, 30),
     "normalized_power_w": (0, 5000),
     "ftp_w": (1, 1500),
+    "lactate_threshold_hr_bpm": (60, 255),
     "intensity_factor": (0, 5),
     "training_stress_score": (0, 100000),
     "total_work_kj": (0, 100000),
@@ -175,6 +176,8 @@ def activity_metrics(values: dict[str, Any], *, sport: str, details: bool = Fals
     mapping = {key: rest[key] for key in (*COMMON_REST, "power_w", "aerobic_training_effect")}
     mapping.update(max_speed_mps="maxSpeed", calories_kcal="calories")
     factors = {}
+    if details and sport in {"cycling", "rowing"}:
+        mapping["lactate_threshold_hr_bpm"] = "lactateThresholdHeartRate"
     if sport == "cycling":
         mapping.update(
             cycling_cadence_rpm="averageBikeCadence"

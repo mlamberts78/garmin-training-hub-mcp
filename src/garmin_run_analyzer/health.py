@@ -336,6 +336,8 @@ class HealthReports:
                     if data:
                         row["values"].update(data["values"])
                         row["timestamps"].update(data["timestamps"])
+                        if dataset == "fitness_age":
+                            status["measurement_date"] = data["measurement_date"]
                         if dataset == "weight":
                             for key, stamp in WEIGH_IN_TIMESTAMPS.items():
                                 if key in data["values"] and (when := weigh_in_time(data, key)):
