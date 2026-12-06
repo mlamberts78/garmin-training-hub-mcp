@@ -333,6 +333,7 @@ def garmin_threshold_indicators(
         "status": "available" if current else "no_dated_estimates",
         "source": "garmin_connect",
         "confidence": "device_estimate" if current else None,
+        "history_error": saved.get("history_error"),
         "limitations": [
             "garmin_algorithm_not_independently_verified",
             "only_metrics_with_an_independent_measurement_date_are_included",

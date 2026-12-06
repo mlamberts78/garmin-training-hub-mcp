@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 THRESHOLD_META = "running_threshold"
 THRESHOLD_SYNC_SECONDS = 86400
+THRESHOLD_HISTORY_VERSION = 2
 LIMITS = {
     "threshold_hr": (60, 255),
     "threshold_speed": (1.1, 8.5),
@@ -43,6 +44,20 @@ def threshold_value(metric: str, raw: object) -> float | None:
     return rounded(value) if value is not None else None
 
 
+def change_day(row: dict[str, Any]) -> date | None:
+    # Daily Connect history reports change dates, distinct from the latest snapshot's date.
+    for key in ("from", "updatedDate", "calendarDate"):
+        value = row.get(key)
+        if (day := measurement_day(value)) is not None:
+            return day
+        if isinstance(value, str) and value[10:11] in {"T", " "}:
+            try:
+                return datetime.fromisoformat(value).date()
+            except ValueError:
+                continue
+    return None
+
+
 def threshold_history(raw: object, start: date, end: date) -> dict[str, dict[str, float]]:
     if not isinstance(raw, dict):
         raise AppError("garmin_threshold_invalid_response")
@@ -56,9 +71,13 @@ def threshold_history(raw: object, start: date, end: date) -> dict[str, dict[str
         if not isinstance(rows, list) or len(rows) > 400:
             raise AppError("garmin_threshold_invalid_response")
         for item in rows:
+            if item is None:
+                continue
             if not isinstance(item, dict):
                 raise AppError("garmin_threshold_invalid_response")
-            day = measurement_day(item.get("calendarDate"))
+            if str(item.get("series") or "running").lower() != "running":
+                continue
+            day = change_day(item)
             value = threshold_value(metric, item.get("value"))
             if day is not None and start <= day <= end and value is not None:
                 history.setdefault(day.isoformat(), {})[metric] = value
@@ -106,9 +125,10 @@ def refresh_garmin_threshold(service: WorkoutManager) -> None:
     """Keep dated estimates when Garmin is empty, temporarily unavailable, or changes shape."""
     with service.exclusive():
         now = service.now()
-        if now - float(service.meta(f"{THRESHOLD_META}_attempt") or 0) < THRESHOLD_SYNC_SECONDS:
+        attempt = f"{THRESHOLD_META}_attempt_v{THRESHOLD_HISTORY_VERSION}"
+        if now - float(service.meta(attempt) or 0) < THRESHOLD_SYNC_SECONDS:
             return
-        service.meta(f"{THRESHOLD_META}_attempt", str(now))
+        service.meta(attempt, str(now))
         client = service.connect()
         retrieve = getattr(client, "get_lactate_threshold", None)
         if retrieve is None:
@@ -118,16 +138,27 @@ def refresh_garmin_threshold(service: WorkoutManager) -> None:
         saved = json.loads(service.meta(THRESHOLD_META) or "{}")
         previous = measurement_day(saved.get("history_through"))
         first = today - timedelta(days=364)
-        if previous is not None and previous <= today:
+        if (
+            previous is not None
+            and previous <= today
+            and saved.get("history_version") == THRESHOLD_HISTORY_VERSION
+        ):
             first = max(first, previous - timedelta(days=14))
         points = saved.setdefault("points", {})
         try:
             raw = service.execute(partial(retrieve, latest=False, start_date=first, end_date=today))
             for day, values in threshold_history(raw, first, today).items():
                 points.setdefault(day, {}).update(values)
-            saved.update(history_through=today.isoformat(), history_fetched_at=now)
+            saved.update(
+                history_through=today.isoformat(),
+                history_fetched_at=now,
+                history_version=THRESHOLD_HISTORY_VERSION,
+            )
+            saved.pop("history_error", None)
             service.meta(THRESHOLD_META, compact(saved))
         except AppError as exc:
+            saved["history_error"] = exc.code
+            service.meta(THRESHOLD_META, compact(saved))
             if exc.status in {401, 403, 429}:
                 raise
         # A successful history request stays saved if the separate latest request fails.

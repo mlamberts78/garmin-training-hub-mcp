@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, time, timedelta
-from itertools import pairwise
+from itertools import combinations
 from math import ceil
 from statistics import median
 from typing import Any
@@ -16,7 +16,9 @@ from .util import compact
 WINDOW_DAYS = 90
 METHOD = "sustained_running_field_test"
 CACHE_KEY = "local_running_thresholds"
-ROAD = {"running", "road_running", "track_running", "race", "running_race", "time_trial"}
+CACHE_VERSION = 2
+FIELD_TEST_TYPES = {"race", "running_race", "time_trial"}
+ROAD = {"running", "road_running", "track_running"} | FIELD_TEST_TYPES
 UNITS = {
     "heart_rate_bpm": "bpm",
     "speed_mps": "m/s",
@@ -89,7 +91,7 @@ def sustained_effort(
     return result
 
 
-def structured_efforts(row: Any) -> list[tuple[float, float]]:
+def structured_efforts(row: Any, *, field_test: bool = False) -> list[tuple[float, float]]:
     workouts = json.loads(row["workouts"] or "[]")
     if len(workouts) != 1:
         return []
@@ -98,19 +100,22 @@ def structured_efforts(row: Any) -> list[tuple[float, float]]:
         for step in workouts[0].get("steps", [])
         if step["intensity"] in {"ACTIVE", "INTERVAL"}
     }
+    laps = [lap for lap in json.loads(row["matched_laps"] or "[]") if lap["step"] in work]
+    if field_test and (len(work) != 1 or len(laps) != 1):
+        return []
+    minimum, maximum = (28, 65) if field_test else (15, 35)
     return [
         (lap["offset_s"], lap["offset_s"] + elapsed)
-        for lap in json.loads(row["matched_laps"] or "[]")
-        if lap["step"] in work
-        and (elapsed := lap.get("elapsed_s")) is not None
-        and 15 * 60 <= elapsed <= 35 * 60
-        and abs(elapsed - (lap.get("timer_s") or 0)) <= 10
+        for lap in laps
+        if (elapsed := lap.get("elapsed_s")) is not None
+        and minimum * 60 <= elapsed <= maximum * 60
+        and 0 <= elapsed - (lap.get("timer_s") or 0) <= 10
     ]
 
 
 def threshold_observation(row: Any, zone: ZoneInfo) -> tuple[dict[str, Any] | None, str]:
-    hard = bool(row["race"]) or row["kind"] in {"race", "running_race", "time_trial"}
-    efforts = [] if hard else structured_efforts(row)
+    hard = bool(row["race"]) or row["kind"] in FIELD_TEST_TYPES
+    efforts = structured_efforts(row, field_test=hard)
     if not (hard or efforts):
         return None, "no_verified_hard_effort"
     if row["kind"] not in ROAD:
@@ -122,18 +127,20 @@ def threshold_observation(row: Any, zone: ZoneInfo) -> tuple[dict[str, Any] | No
         return None, "hilly_or_unknown_elevation"
     timer = metrics.get("timer_s")
     elapsed = metrics.get("elapsed_s")
-    if hard:
+    if hard and not efforts:
         if timer is None or elapsed is None or not 28 * 60 <= timer <= 65 * 60:
             return None, "outside_sustained_test_duration"
         if not 0 <= elapsed - timer <= 10:
             return None, "interrupted_effort"
         efforts = [(0, elapsed)]
-    elif len(efforts) == 1 and efforts[0][1] - efforts[0][0] < 25 * 60:
+    elif not hard and len(efforts) == 1 and efforts[0][1] - efforts[0][0] < 25 * 60:
         return None, "insufficient_sustained_work"
     bins = json.loads(row["bins"] or "[]")
     bin_s = row["bin_s"]
     if type(bin_s) is not int or not 1 <= bin_s <= 120:
         return None, "missing_or_coarse_recording"
+    if any(start < 0 or elapsed is None or end > elapsed for start, end in efforts):
+        return None, "incomplete_or_unsteady_recording"
     samples = [
         sample
         for start, end in efforts
@@ -219,7 +226,7 @@ def estimate_lt2(
 
 def aerobic_observations(row: Any, zone: ZoneInfo) -> list[dict[str, Any]]:
     """Compare equal forty-minute portions of flat steady or genuinely progressive runs."""
-    if row["kind"] not in ROAD or row["race"] or row["interval_workout"]:
+    if row["kind"] not in ROAD - FIELD_TEST_TYPES or row["race"] or row["interval_workout"]:
         return []
     metrics = json.loads(row["metrics"] or "{}")
     distance = metrics.get("distance_m", 0)
@@ -239,17 +246,19 @@ def aerobic_observations(row: Any, zone: ZoneInfo) -> list[dict[str, Any]]:
     ):
         return []
     span = ceil(2400 / bin_s) * bin_s
-    start = ceil(SKIP_S / bin_s) * bin_s
-    bins = json.loads(row["bins"] or "[]")
+    offset = ceil(SKIP_S / bin_s) * bin_s
+    bins = {item["offset_s"]: item for item in json.loads(row["bins"] or "[]")}
     result = []
-    for offset in range(start, int(elapsed) - span + 1, span):
-        block = [item for item in bins if offset <= item["offset_s"] < offset + span]
+    while offset + span <= elapsed:
+        start = offset
+        offset += bin_s
+        block = [bins[key] for key in range(start, start + span, bin_s) if key in bins]
         if not (
             sample := sustained_effort(
                 block,
                 bin_s,
-                offset,
-                offset + span,
+                start,
+                start + span,
                 span,
                 max_hr_change=15,
             )
@@ -261,12 +270,13 @@ def aerobic_observations(row: Any, zone: ZoneInfo) -> list[dict[str, Any]]:
             continue
         drift = bin_decoupling(block, bin_s, "speed_mps", 0.10, 1.8)
         if drift is not None:
+            offset = start + span
             result.append(
                 {
                     **sample,
                     "activity_id": row["id"],
                     "date": datetime.fromtimestamp(row["started"], zone).date().isoformat(),
-                    "offset_s": offset,
+                    "offset_s": start,
                     "duration_s": span,
                     "decoupling_pct": drift,
                     "pace_s_per_km": rounded(1000 / sample["speed_mps"]),
@@ -290,36 +300,42 @@ def estimate_lt1(samples: list[dict[str, Any]], today: date) -> dict[str, Any]:
         "supporting_activities": [],
         "eligible_effort_count": len(samples),
     }
-    bands: dict[int, dict[int, dict[str, Any]]] = {}
-    for sample in samples:
-        key = int(sample["heart_rate_bpm"] // 5) * 5
-        bands.setdefault(key, {}).setdefault(sample["activity_id"], sample)
     groups = []
-    for band, group in sorted(bands.items()):
+    for floor in sorted({item["heart_rate_bpm"] for item in samples}):
+        group: dict[int, dict[str, Any]] = {}
+        for item in samples:
+            if floor <= item["heart_rate_bpm"] <= floor + 5:
+                group.setdefault(item["activity_id"], item)
         observations = list(group.values())
         if len({item["date"] for item in observations}) < 2:
             continue
         groups.append(
             (
-                band,
                 observations,
                 median(item["decoupling_pct"] for item in observations),
                 median(item["heart_rate_bpm"] for item in observations),
                 median(item["speed_mps"] for item in observations),
+                min(item["heart_rate_bpm"] for item in observations),
+                max(item["heart_rate_bpm"] for item in observations),
             )
         )
-    for lower, upper in pairwise(groups):
-        _, low, low_drift, low_hr, low_speed = lower
-        _, high, high_drift, high_hr, high_speed = upper
+    pairs = sorted(combinations(groups, 2), key=lambda pair: pair[1][2] - pair[0][2])
+    for lower, upper in pairs:
+        low, low_drift, low_hr, low_speed, _, low_max = lower
+        high, high_drift, high_hr, high_speed, high_min, _ = upper
         if (
-            abs(low_drift) > 3
+            low_max >= high_min
+            or abs(low_drift) > 3
             or high_drift < 5
             or high_drift - low_drift < 3
             or not 3 <= high_hr - low_hr <= 15
             or high_speed <= low_speed
-            or sum(abs(item["decoupling_pct"]) <= 3 for item in low) < 2
-            or sum(item["decoupling_pct"] >= 5 for item in high) < 2
         ):
+            continue
+        low_days = {item["date"] for item in low if abs(item["decoupling_pct"]) <= 3}
+        high_days = {item["date"] for item in high if item["decoupling_pct"] >= 5}
+        matched_days = min(len(low_days), len(high_days))
+        if matched_days < 2:
             continue
         support = low + high
         ranges = {
@@ -331,10 +347,9 @@ def estimate_lt1(samples: list[dict[str, Any]], today: date) -> dict[str, Any]:
             above = [item[field] for item in high if field in item]
             if len(below) >= 2 and len(above) >= 2 and median(below) < median(above):
                 ranges[field] = [rounded(median(below)), rounded(median(above))]
-        counts = [len({item["date"] for item in evidence}) for evidence in (low, high)]
         result.update(
             status="provisional",
-            confidence="moderate" if min(counts) >= 3 else "low",
+            confidence="moderate" if matched_days >= 3 else "low",
             current={key: rounded(sum(bounds) / 2) for key, bounds in ranges.items()}
             | {"date": max(item["date"] for item in support)},
             observed_ranges=ranges,
@@ -415,7 +430,8 @@ def refresh_local_thresholds(store: Store, zone: ZoneInfo, today: date) -> None:
         ).fetchone()
     )
     saved = json.loads(store.meta(CACHE_KEY) or "{}")
-    if saved.get("revision") == [today.isoformat(), zone.key, *revision]:
+    revision = [CACHE_VERSION, today.isoformat(), zone.key, *revision]
+    if saved.get("revision") == revision:
         return
     weights = {
         row["day"]: weight
@@ -426,15 +442,18 @@ def refresh_local_thresholds(store: Store, zone: ZoneInfo, today: date) -> None:
     aerobic: list[dict[str, Any]] = []
     hard: list[dict[str, Any]] = []
     excluded: dict[str, int] = {}
+    recent_runs = 0
     cutoff = today - timedelta(days=WINDOW_DAYS - 1)
     for row in store.aerobic_runs(start, end):
+        recent = datetime.fromtimestamp(row["started"], zone).date() >= cutoff
+        recent_runs += recent
         aerobic.extend(
             reading_with_weight(item, weights) for item in aerobic_observations(row, zone)
         )
         item, reason = threshold_observation(row, zone)
         if item:
             hard.append(reading_with_weight(item, weights))
-        elif datetime.fromtimestamp(row["started"], zone).date() >= cutoff:
+        elif recent:
             excluded[reason] = excluded.get(reason, 0) + 1
 
     def as_of(samples: list[dict[str, Any]], day: date) -> list[dict[str, Any]]:
@@ -472,7 +491,8 @@ def refresh_local_thresholds(store: Store, zone: ZoneInfo, today: date) -> None:
             CACHE_KEY,
             compact(
                 {
-                    "revision": [today.isoformat(), zone.key, *revision],
+                    "revision": revision,
+                    "recent_runs": recent_runs,
                     "lt1": lt1,
                     "lt2": lt2,
                     "domains": intensity_domains(lt1, lt2),
@@ -493,6 +513,7 @@ def saved_local_thresholds(
         "lt1": saved.get("lt1", estimate_lt1([], today)).copy(),
         "lt2": saved.get("lt2", estimate_lt2([], today, {})).copy(),
         "domains": saved.get("domains", {"status": "insufficient_data"}),
+        "recent_runs": saved.get("recent_runs"),
     }
     for key in ("lt1", "lt2"):
         points = saved.get("history", {}).get(key, {})

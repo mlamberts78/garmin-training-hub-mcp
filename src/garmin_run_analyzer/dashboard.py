@@ -3008,6 +3008,15 @@ LOCAL_THRESHOLD_LIMITATIONS = {
     "insufficient_running_power_coverage": "Vermogen is niet voldoende opgenomen.",
     "no_same_day_weigh_in": "Er is geen weging op de datum van de inspanning.",
 }
+LOCAL_THRESHOLD_EXCLUSIONS = {
+    "unsuitable_terrain": "Ongeschikt terrein",
+    "hilly_or_unknown_elevation": "Te heuvelachtig of hoogtegegevens ontbreken",
+    "outside_sustained_test_duration": "Wedstrijd of tijdrit buiten 28–65 minuten",
+    "interrupted_effort": "Onderbroken inspanning",
+    "insufficient_sustained_work": "Werkblok te kort",
+    "missing_or_coarse_recording": "Opname ontbreekt of is te grof",
+    "incomplete_or_unsteady_recording": "Onvolledige of onregelmatige opname",
+}
 
 
 def fitness_date(day: str) -> str:
@@ -3234,7 +3243,8 @@ def threshold_comparison(report: dict[str, Any]) -> str:
     local = report.get("local_thresholds", {})
     if not local:
         return ""
-    recorded = report["garmin_threshold"]["current"]
+    garmin = report["garmin_threshold"]
+    recorded = garmin["current"]
     lt1, lt2 = local["lt1"], local["lt2"]
     estimate = lt2.get("current", {})
     confidence = {"low": "Laag", "moderate": "Matig"}
@@ -3298,10 +3308,34 @@ def threshold_comparison(report: dict[str, Any]) -> str:
         result = f'<div class="threshold-table">{comparison}</div>'
     if not recorded:
         result += '<p class="muted">Geen gedateerde Garmin Connect-schatting opgeslagen.</p>'
-    if not lt1.get("current"):
-        result += '<p class="muted">Voor LT1 zijn meer vergelijkbare inspanningen op verschillende intensiteiten nodig.</p>'
-    if not estimate:
-        result += '<p class="muted">Voor LT2 is een geschikte wedstrijd of tijdrit nodig.</p>'
+    if garmin.get("history_error"):
+        result += '<p class="muted">De laatste synchronisatie van de Garmin-drempelhistorie is mislukt.</p>'
+    elif garmin.get("history_fetched_at") and recorded:
+        missing = [
+            f"<span>{FITNESS_LABELS[key]}</span>"
+            for key in ("threshold_hr", "threshold_pace")
+            if key not in recorded
+        ]
+        if missing:
+            result += (
+                '<p class="muted"><span>Garmin Connect leverde geen gedateerde waarde voor</span> '
+                f"{', '.join(missing)}.</p>"
+            )
+    if local.get("recent_runs") is None:
+        result += '<p class="muted">De analyzer heeft de lokale drempels nog niet beoordeeld.</p>'
+    elif not lt1.get("current") or not estimate:
+        result += (
+            '<p class="muted"><span>Beoordeelde runs in de afgelopen 90 dagen</span> '
+            f"<strong>{local['recent_runs']}</strong></p>"
+        )
+        if not lt1.get("current"):
+            result += (
+                '<p class="muted"><span>Bruikbare blokken van 40 minuten voor LT1</span> '
+                f"<strong>{lt1['eligible_effort_count']}</strong>. "
+                "<span>Voor LT1 zijn meer vergelijkbare inspanningen op verschillende intensiteiten nodig.</span></p>"
+            )
+        if not estimate:
+            result += '<p class="muted">Voor LT2 is een geschikte wedstrijd of tijdrit nodig.</p>'
     domains = local["domains"]
     if domains["status"] == "inconsistent":
         result += '<p class="muted">De lokale schattingen voor LT1 en LT2 zijn onderling inconsistent.</p>'
@@ -3329,10 +3363,20 @@ def threshold_comparison(report: dict[str, Any]) -> str:
         for key in lt2.get("limitations", [])
         if key in LOCAL_THRESHOLD_LIMITATIONS
     )
+    if not estimate:
+        excluded = lt2.get("excluded_activities", {})
+        reasons = "".join(
+            f"<li><span>{text(label)}</span> · {excluded[reason]}</li>"
+            for reason, label in LOCAL_THRESHOLD_EXCLUSIONS.items()
+            if excluded.get(reason)
+        )
+        if reasons:
+            notes += f"<h3>Waarom LT2-inspanningen afvielen</h3><ul>{reasons}</ul>"
     return f"""<section class="panel" id="running-thresholds"><h2>Lactaatdrempels hardlopen</h2>{result}
 <details><summary>Methode en onderbouwing</summary>
 <p>LT1 is een voorlopig bereik tussen herhaalde, vlakke inspanningen van 40 minuten op verschillende intensiteiten. Warmte, vochtverlies en vermoeidheid kunnen de hartslagdrift beïnvloeden.</p>
 <p>LT2 gebruikt een vlakke, gelijkmatige wedstrijd of tijdrit van 28 tot 65 minuten uit de afgelopen 90 dagen. De hartslag en het vermogen komen uit de laatste 20 minuten. Lange trainingsblokken dienen alleen als ondersteuning.</p>
+<p>Bij een gemarkeerde tijdrit kan een afzonderlijk werkblok worden gebruikt als de opname het van in- en uitlopen onderscheidt.</p>
 <p>Dit zijn schattingen op basis van prestaties. Een laboratoriumtest meet bloedlactaat.</p>
 {evidence}{notes}</details></section>"""
 
