@@ -322,7 +322,15 @@ def today_panel(service: WorkoutManager) -> str:
     )
 
 
-STATUS_MARKS = {"completed": "✓", "partial": "◐", "missed": "✕", "problem": "!", "event": "⚑"}
+STATUS_MARKS = {
+    "completed": "✓",
+    "partial": "◐",
+    "missed": "✕",
+    "problem": "!",
+    "event": "⚑",
+    "optional": "○",
+    "local": "◇",
+}
 
 
 def status_label(status: str, label: str) -> str:
@@ -739,9 +747,7 @@ def calendar_html(
                 label,
                 (actual_summary(activity_id) if activity_id is not None else "")
                 or planned_summary(entry["planned"]),
-                sport_label
-                if compact
-                else f"{sport_label} · {translate(CLASSIFICATIONS[classification])}",
+                f"{sport_label} · {translate(CLASSIFICATIONS[classification])}",
                 completion_links(activity_id) if activity_id is not None else "",
                 compact=compact,
                 classes=f"workout-{classification}",
@@ -768,9 +774,7 @@ def calendar_html(
                 label,
                 (actual_summary(activity_id) if activity_id is not None else "")
                 or planned_summary(workout_summary(workout)),
-                sport_label
-                if compact
-                else f"{sport_label} · {translate(CLASSIFICATIONS[workout.classification])}",
+                f"{sport_label} · {translate(CLASSIFICATIONS[workout.classification])}",
                 completion_links(activity_id) if activity_id is not None else "",
                 compact=compact,
                 classes=f"workout-{workout.classification}",
@@ -806,9 +810,8 @@ def calendar_html(
             calendar_entry(
                 "completed",
                 f'<a href="{path}">{text(activity_name(activity["type"]))}</a>',
-                "Uitgevoerd",
+                "Uitgevoerd · extra activiteit",
                 actual_summary(activity_id),
-                "" if compact else "Extra activiteit",
                 links=analysis_link(path).strip() if activity_id in analysis_ids else "",
                 compact=compact,
                 classes="entry-additional",
@@ -967,10 +970,37 @@ def planned_amount(value: dict[str, Any], formatter: Callable[[float | None], st
     return formatter(value["value"])
 
 
+def progress_bar(
+    label: str, value: float, target: float, reading: str, description: str, *, kind: str
+) -> str:
+    """A compact labelled bar; amounts beyond the target fill it and stay visible as text."""
+    return (
+        f'<div class="progress-row progress-{kind}"><span>{label}</span><meter min="0" max="{max(value, target):g}" '
+        f'value="{value:g}" aria-label="{text(description)}"></meter><small>{reading}</small></div>'
+    )
+
+
+def volume_bar(done: float | None, committed: dict[str, Any] | None, key: str) -> str:
+    """All recorded volume against the planned required volume, only for a known target."""
+    target = committed[key]["value"] if committed else None
+    if done is None or not target:
+        return ""
+    share = round(100 * done / target)
+    return progress_bar(
+        "Volume",
+        done,
+        target,
+        f"{share}%",
+        f"{share}% van het verplicht geplande volume",
+        kind="volume",
+    )
+
+
 def progress_summary(report: dict[str, Any], *, title: str = "Voortgang", link: str = "") -> str:
     """Planned-versus-completed totals per sport, kept apart from workout adherence."""
     planned, actual = report["planned"], report["actual"]
     items: list[tuple[str, str, list[str]]] = []
+    bars: dict[str, str] = {}
     adherence = report.get("adherence", {}).get("by_sport", {})
     for sport in SPORT_TARGETS:
         committed = planned["committed"]["by_sport"].get(sport)
@@ -1004,6 +1034,19 @@ def progress_summary(report: dict[str, Any], *, title: str = "Voortgang", link: 
             )
         if not state and not committed and recorded:
             notes.append(f"{recorded['sessions']} uitgevoerd")
+        bar = volume_bar(done, committed, key)
+        if required.get("planned"):
+            done_count, planned_count = required["completed"], required["planned"]
+            bar += progress_bar(
+                "Workouts",
+                done_count,
+                planned_count,
+                f"{done_count}/{planned_count}",
+                f"{done_count} van {planned_count} verplichte workouts uitgevoerd",
+                kind="workouts",
+            )
+        if bar:
+            bars[SPORT_LABELS[sport]] = f'<div class="progress-bars">{bar}</div>'
         items.append((SPORT_LABELS[sport], value, notes))
     heading = f'<div class="heading"><h2>{title}</h2>{link}</div>'
     if not items:
@@ -1019,10 +1062,12 @@ def progress_summary(report: dict[str, Any], *, title: str = "Voortgang", link: 
     items.append(
         ("Totale trainingstijd", duration(total) if total is not None else "—", total_notes)
     )
+    if bar := volume_bar(total, planned["committed"], "total_duration_s"):
+        bars["Totale trainingstijd"] = f'<div class="progress-bars">{bar}</div>'
     return (
-        f'<section class="panel planner-progress">{heading}{kpi_strip(items)}'
-        '<p class="muted chart-note">De hoofdwaarden tonen alle uitgevoerde activiteiten. '
-        "Alleen gekoppelde activiteiten tellen als uitgevoerde workout.</p></section>"
+        f'<section class="panel planner-progress">{heading}{kpi_strip(items, trends=bars)}'
+        '<p class="muted chart-note">De hoofdwaarden en volumebalken tonen alle uitgevoerde activiteiten, '
+        "ook extra activiteiten. Alleen gekoppelde activiteiten tellen als uitgevoerde workout.</p></section>"
     )
 
 

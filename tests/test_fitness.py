@@ -55,11 +55,52 @@ def test_current_fitness_distinguishes_dated_and_configured_thresholds(dated_hr,
     assert primary.count("162 bpm") == 1 and "165 bpm" not in primary
     assert ("165 bpm" in secondary) == (dated_hr == 162 and configured_hr == 165)
     assert ("Volgens Garmin-zoneprofiel" in primary) == (dated_hr is None)
-    assert "<dt>Relatief drempelvermogen</dt>" not in primary
-    assert '352 W<span class="fitness-relative">4,77 W/kg' in primary
+    # The W/kg estimate of 23 November does not belong to the 352 W measured on 20 November.
+    assert "352 W" in primary and '352 W<span class="fitness-relative">' not in primary
+    relative = primary.split("<dt>Relatief drempelvermogen</dt>", 1)[1].split("</div>", 1)[0]
+    assert "4,77 W/kg" in relative and 'datetime="2026-11-23"' in relative
+    assert 'datetime="2026-11-21"' in relative and "Garmin Connect-schatting" in relative
     assert all(f'datetime="2026-11-{day}"' in primary for day in (20, 21, 23))
     assert 'role="status"' in primary and "meer dan twee dagen niet bijgewerkt" in primary
     assert "laatst gesynchroniseerd" in secondary
+
+
+@pytest.mark.parametrize(
+    ("relative_date", "own_ratio", "expected"),
+    [
+        # Same-day Garmin W/kg belongs to the absolute value.
+        ("2026-11-20", None, '352 W<span class="fitness-relative">4,77 W/kg'),
+        # A ratio derived with that day's weighing wins over a later independent estimate.
+        ("2026-11-23", 4.86, '352 W<span class="fitness-relative">4,86 W/kg'),
+    ],
+)
+def test_threshold_power_shows_only_a_matching_relative_value(relative_date, own_ratio, expected):
+    power = {"value": 352, "unit": "W", "date": "2026-11-20", "source": "garmin_connect"}
+    if own_ratio:
+        power["relative_power"] = {
+            "value": own_ratio,
+            "unit": "W/kg",
+            "source": "local",
+            "weight_date": "2026-11-20",
+        }
+    report = {
+        "as_of_date": "2026-11-24",
+        "current": {
+            "threshold_power": power,
+            "threshold_power_per_kg": {
+                "value": 4.77,
+                "unit": "W/kg",
+                "date": relative_date,
+                "source": "garmin_connect",
+            },
+        },
+        "references": {},
+    }
+    page = current_fitness_panel(report, "running", ZONE, csrf="", profile=(None, ""))
+    assert expected in page
+    # The independent estimate stays visible with its own date when it is not the matching one.
+    assert ("<dt>Relatief drempelvermogen</dt>" in page) == (relative_date != "2026-11-20")
+    assert page.count("4,77 W/kg") == 1
 
 
 def test_mini_trend_uses_only_recorded_values_and_marks_gaps():
@@ -83,6 +124,49 @@ def test_dashboard_composition_shows_latest_available_measurements_and_trends():
     assert "<dt>Vetpercentage</dt><dd>18,5 %</dd>" in card
     assert "<dt>Spiermassa</dt><dd>32,6 kg</dd>" in card
     assert "metric=body_composition" in card and card.count('class="mini-trend"') == 3
+
+
+def test_composition_change_compares_medians_of_recent_and_earlier_weigh_ins():
+    day = NOW.date()
+    history = {}
+    for offset, weight, fat in ((0, 72.0, 18.0), (5, 73.4, 18.6), (10, 72.2, 18.2)):
+        history[day - timedelta(days=offset)] = {"weight_kg": weight, "body_fat_pct": fat}
+    for offset, weight, fat in ((30, 73.0, 18.9), (36, 73.6, 19.1)):
+        history[day - timedelta(days=offset)] = {"weight_kg": weight, "body_fat_pct": fat}
+    card = recent_composition(history, day)
+    # Medians 72.2 vs 73.3 kg; a single outlier (73.4) does not define the change.
+    assert '<small class="kpi-change">−1,1 kg t.o.v. 4 weken eerder</small>' in card
+    assert "−0,8 procentpunt t.o.v. 4 weken eerder" in card
+    assert "Spiermassa" not in card and "mediaan van de laatste 14 dagen" in card
+    sparse = {day: {"weight_kg": 72.0}, day - timedelta(days=30): {"weight_kg": 73.0}}
+    assert "kpi-change" not in recent_composition(sparse, day)
+
+
+def test_dashboard_vo2_change_uses_an_earlier_dated_estimate():
+    report = {
+        "as_of_date": "2026-12-02",
+        "current": {
+            "vo2_max": {"value": 53.0, "unit": "mL/kg/min", "date": "2026-11-29"},
+        },
+        "references": {},
+        "history": {
+            "vo2_max": [
+                {"date": "2026-10-25", "value": 51.0},
+                {"date": "2026-11-10", "value": 52.0},
+                {"date": "2026-11-29", "value": 53.0},
+            ]
+        },
+    }
+    page = current_fitness_panel(
+        report, "rowing", ZONE, csrf="", profile=(None, ""), dashboard=True
+    )
+    assert "<span>+2,0</span> <span>t.o.v. meting van</span>" in page
+    assert 'datetime="2026-10-25"' in page
+    report["history"]["vo2_max"] = report["history"]["vo2_max"][1:]
+    page = current_fitness_panel(
+        report, "rowing", ZONE, csrf="", profile=(None, ""), dashboard=True
+    )
+    assert "t.o.v. meting van" not in page
 
 
 def seed_fitness(config: Config) -> None:

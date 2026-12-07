@@ -366,7 +366,7 @@ def test_progress_separates_required_optional_and_additional_training(tmp_path, 
         assert "<span>optioneel 0 van 1</span>" in progress
         grid = week.split('<div class="planner-calendar">', 1)[1]
         extra = grid.split('href="/runs/62"', 1)[1].split("</li>", 1)[0]
-        assert "Extra activiteit" in extra and "Geen gekoppelde workout" not in extra
+        assert "Uitgevoerd · extra activiteit" in extra and "Geen gekoppelde workout" not in extra
         monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
         home = request(server, "/")[2]
         dashboard = home.split('class="panel planner-progress"', 1)[1].split("</section>", 1)[0]
@@ -490,8 +490,57 @@ def test_health_overview_omits_empty_cards_and_keeps_detail_links(tmp_path, monk
                 ]
             )
         page = request(server, "/health?period=week&date=2026-12-02")[2]
-        assert "<h2>Herstelmetingen</h2>" in page and "49 bpm" not in page
+        assert "<h2>Rusthartslag</h2>" in page and "49 bpm" not in page
         assert '<details class="health-missing"><summary>Ontbrekende metingen</summary>' in page
-        assert 'metric=hrv_nightly_average">Nachtelijke HRV</a>' in page
+        assert 'metric=resting_or_min_heart_rate">Rusthartslag of laagste hartslag</a>' in page
+        assert 'metric=hrv_nightly_average">HRV</a>' in page
         assert "Rubrieken zonder metingen" in page and "<h2>Slaap</h2>" not in page
+        assert page.index("Herstel rond de gekozen datum") < page.index("Gekozen periode")
         assert page.count("<h2>Herstel rond de gekozen datum</h2>") == 1
+
+
+# Presentation refinements
+
+
+def test_progress_bars_keep_volume_apart_from_workout_completion():
+    from garmin_run_analyzer.workout_web import volume_bar
+
+    def planned(value, quality="exact"):
+        return {"distance_m": {"value": value, "quality": quality}}
+
+    over = volume_bar(41000, planned(34000), "distance_m")
+    # Beyond the plan the bar is full and the actual share stays visible, without a verdict.
+    assert 'max="41000" value="41000"' in over and "<small>121%</small>" in over
+    assert "121% van het verplicht geplande volume" in over and "load-" not in over
+    assert volume_bar(9000, planned(None, "unavailable"), "distance_m") == ""
+    assert volume_bar(9000, None, "distance_m") == ""
+    assert volume_bar(None, planned(34000), "distance_m") == ""
+
+
+def test_dashboard_progress_and_current_updates_layout(tmp_path, monkeypatch):
+    service, _ = setup(tmp_path)
+    monday = date(2026, 11, 30)
+    done = service.submit_workout("create_schedule", run("Easy 10 km", monday, 10000))
+    service.submit_workout("create_schedule", run("Long 18 km", monday + timedelta(days=6), 18000))
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.discover(Run(61, "running", local(monday), {"distance_m": 11000, "timer_s": 3600}), 0)
+        store.discover(Run(62, "running", local(TODAY), {"distance_m": 30000, "timer_s": 9000}), 0)
+    service.associate(done["occurrence_id"], 61)
+    save_update(service.cfg, "week", "2026-11-30", "Current week.", NOW)
+    RunReports(service.cfg, clock=lambda: NOW).save_health_update("2026-11-25", "Stable week.")
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    with configure(tmp_path, monkeypatch, workouts=True) as server:
+        server.workouts = service
+        home = request(server, "/")[2]
+        progress = home.split('class="panel planner-progress"', 1)[1].split("</section>", 1)[0]
+        # 41 km recorded (including the unlinked run) against 28 km planned: 146%.
+        assert "<dd>41,00 km</dd>" in progress and "<small>146%</small>" in progress
+        assert "<small>1/2</small>" in progress and "1 van 2 verplichte workouts" in progress
+        assert "extra 30,00 km" in progress
+        # Current updates sit in the current section, before the historical period selector.
+        assert home.index("<h2>Herstel</h2>") < home.index('class="updates-grid"')
+        assert home.index('class="updates-grid"') < home.index("Gekozen periode")
+        assert "Recente updates" not in home
+        english = request(server, "/?lang=en")[2]
+        assert "1 of 2 required workouts completed" in english
+        assert "146% of the planned required volume" in english

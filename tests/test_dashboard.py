@@ -339,7 +339,18 @@ def test_health_update_is_safe_and_follows_health_week_navigation(tmp_path, monk
         assert "&lt;script&gt;unsafe()&lt;/script&gt;" in overview
         assert "<script>unsafe()" not in overview and "<img" not in overview
         assert "Previous week's sleep improved." not in overview
-        assert 'id="health-update"' not in request(server, "/health?period=week&date=2026-12-08")[2]
+        # The current week has no update yet: show the latest saved week with its own dates.
+        current = request(server, "/health?period=week&date=2026-12-08")[2]
+        assert 'id="health-update"' in current and "<strong>Week 49</strong>" in current
+        assert "30 november – 6 december 2026" in current
+        month = request(server, "/health?period=month&date=2026-12-08")[2]
+        assert "<strong>Sleep</strong> was steady." in month
+        # A historical month only shows a week that lies completely within it.
+        november = request(server, "/health?period=month&date=2026-11-15")[2]
+        assert "Previous week's sleep improved." in november and "Week 48" in november
+        october = request(server, "/health?period=month&date=2026-10-15")[2]
+        assert 'id="health-update"' not in october
+        assert 'id="health-update"' not in request(server, "/health?period=week&date=2026-11-16")[2]
 
         week = request(server, "/health?period=week&date=2026-11-30")[2]
         assert "<h2>Gezondheidsupdate</h2>" in week and "<strong>Sleep</strong> was steady." in week
@@ -909,7 +920,9 @@ def test_health_dashboard_queues_private_sync_and_reads_shared_health_cache(tmp_
             assert f"metric={key}" in page
             metric_page = request(server, f"/health?metric={key}")[2]
             assert f"{label} door de tijd" in metric_page and "data-health-chart" in metric_page
-        assert "data-health-chart" in page and "Dagelijkse metingen" in page
+        # One day has one reading per metric: values, no single-point charts.
+        assert "data-health-chart" not in page and "Dagelijkse metingen" in page
+        assert "data-health-chart" in coverage
         assert len(source.calls) == len(
             DATASETS
         )  # Rendering reads SQLite and makes no Garmin calls.
@@ -1161,9 +1174,16 @@ def test_sparse_health_chart_keeps_missing_dates_and_links(tmp_path, monkeypatch
         assert "Stippellijnen verbinden meetpunten over dagen zonder meting." in page
         assert 'tabindex="0"' in page and 'aria-live="polite"' in page
         performance = request(server, "/performance?date=2026-12-02&period=rolling7")[2]
-        data = json.loads(unescape(re.search(r'data-health-chart="([^"]+)"', performance)[1]))
-        assert data["start"] == "2026-11-26" and data["end"] == "2026-12-02"
-        assert data["points"][-2:] == [49.6, None]
+        history = performance.split('id="fitness-history"', 1)[1].split("</section>", 1)[0]
+        # A single observation is a compact dated value instead of a chart.
+        assert "data-health-chart" not in history and "<dd>49,6 mL/kg/min</dd>" in history
+        assert 'datetime="2026-12-01"' in history and "Te weinig metingen" in history
+        assert "Twee metingen" not in history
+        both = request(server, "/performance?date=2026-12-03&period=rolling7")[2]
+        history = both.split('id="fitness-history"', 1)[1].split("</section>", 1)[0]
+        assert "data-health-chart" not in history and "<dd>49,7 mL/kg/min</dd>" in history
+        assert "<span>49,6 mL/kg/min</span> <span>op</span>" in history
+        assert "<span>Verschil</span> <span>+0,1 mL/kg/min</span>" in history
 
 
 def test_summary_respects_calendar_periods_and_queues_only_missing_zone_time(tmp_path, monkeypatch):

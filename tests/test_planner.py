@@ -1314,7 +1314,9 @@ def test_calendar_shows_stored_metrics_status_and_compact_month_entries(tmp_path
         assert "25:00 · 6,00 km · 2:05 /500 m" in row and "bpm" not in row
         assert 'href="/activities/4322#chatgpt-analysis"' in row
         walk = grid.split('href="/activities/4323">Wandelen</a>', 1)[1].split("</li>", 1)[0]
-        assert "0,00 km" not in walk and "0:00" not in walk and "Extra activiteit" in walk
+        assert (
+            "0,00 km" not in walk and "0:00" not in walk and "Uitgevoerd · extra activiteit" in walk
+        )
         assert "<strong>Week 49</strong>" in week and "30 november 2026 t/m 6 december 2026" in week
         progress = week.split('class="panel planner-progress"', 1)[1].split("</section>", 1)[0]
         assert "<dd>10,00 km</dd>" in progress and "Verplicht gepland ca." in progress
@@ -1328,7 +1330,8 @@ def test_calendar_shows_stored_metrics_status_and_compact_month_entries(tmp_path
         assert 'class="panel planner-month"' in month and "<strong>December 2026</strong>" in month
         linked = grid.split("entry-completed workout-threshold", 1)[1].split("</li>", 1)[0]
         assert 'title="Threshold 3 × 6"' in linked and "<small>10,00 km</small>" in linked
-        assert "Hardlopen · Drempel" not in linked and "150 bpm" not in linked
+        # The workout type stays readable in the compact month view, not only as a color.
+        assert "Hardlopen · Drempel" in linked and "150 bpm" not in linked
         assert 'href="/runs/4321">Activiteit</a>' in linked
         assert 'action="/planner/remove-occurrence"' not in month
 

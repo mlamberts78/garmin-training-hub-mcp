@@ -582,6 +582,15 @@ class Store:
         ).fetchone()
         return row
 
+    def latest_health_update(self, until: date) -> sqlite3.Row | None:
+        """Return the most recent weekly health update whose week starts on or before a date."""
+        row: sqlite3.Row | None = self.db.execute(
+            """SELECT *, 'week' AS period FROM health_updates WHERE period_start<=?
+               ORDER BY period_start DESC LIMIT 1""",
+            (until.isoformat(),),
+        ).fetchone()
+        return row
+
     def health_updates(self, limit: int) -> list[sqlite3.Row]:
         return self.db.execute(
             "SELECT *, 'week' AS period FROM health_updates ORDER BY period_start DESC LIMIT ?",

@@ -275,15 +275,19 @@ HEALTH_SYNC_DATASETS = {
 }
 HEALTH_SECTIONS = {
     BODY_COMPOSITION_LABEL: tuple(WEIGH_IN_LABELS.items()),
-    "Herstelmetingen": (
+    "HRV": (
         ("hrv_nightly_average", "Nachtelijke HRV"),
+        ("hrv_status", "Garmin HRV-status"),
         ("hrv_7_day_average", "7-daagse HRV"),
         ("hrv_baseline_balanced_low", "Ondergrens Garmin HRV"),
         ("hrv_baseline_balanced_high", "Bovengrens Garmin HRV"),
-        ("hrv_status", "Garmin HRV-status"),
+    ),
+    "Rusthartslag": (
         ("resting_heart_rate", "Rusthartslag"),
         ("resting_or_min_heart_rate", "Rusthartslag of laagste hartslag"),
         ("resting_heart_rate_7_day_average", "7-daags gemiddelde rusthartslag"),
+    ),
+    "Body Battery en stress": (
         ("body_battery_latest", "Laatste Body Battery"),
         ("stress_average", "Gemiddelde stress"),
     ),
@@ -313,6 +317,20 @@ HEALTH_SECTIONS = {
         ("vo2_max_rowing", "VO₂max voor roeien"),
     ),
 }
+# The most relevant value(s) per section stay visible; the rest is in an expandable list.
+PRIMARY_HEALTH_METRICS = frozenset(
+    {
+        *WEIGH_IN_LABELS,
+        "hrv_nightly_average",
+        "hrv_status",
+        "resting_heart_rate",
+        "sleep_duration",
+        "sleep_score",
+        "body_battery_latest",
+        "stress_average",
+        "steps",
+    }
+)
 HEALTH_TRENDS = (
     ("hrv_nightly_average", "Nachtelijke HRV", "ms", 1),
     ("resting_or_min_heart_rate", "Rusthartslag of laagste hartslag", "bpm", 1),
@@ -1127,19 +1145,32 @@ def health_measurements(
     panels = []
     unmeasured = []
     for title, fields in HEALTH_SECTIONS.items():
-        items = []
-        missing = []
+        primary: list[str] = []
+        secondary: list[str] = []
+        missing: list[str] = []
         for key, label in fields:
             link = f'<a href="{text(health_url(selected, period, key))}">{text(label)}</a>'
             if key not in available:
                 missing.append(link)
                 continue
             value, note = summary(key)
-            items.append(f"<div><dt>{link}</dt><dd>{value}{note}</dd></div>")
+            item = f"<div><dt>{link}</dt><dd>{value}{note}</dd></div>"
+            (primary if key in PRIMARY_HEALTH_METRICS else secondary).append(item)
         heading = composition_link if title == BODY_COMPOSITION_LABEL else text(title)
-        if not items:
-            unmeasured.append(f"<span>{heading}</span>")
+        if not primary and not secondary:
+            first = text(health_url(selected, period, fields[0][0]))
+            unmeasured.append(
+                heading if title == BODY_COMPOSITION_LABEL else f'<a href="{first}">{heading}</a>'
+            )
             continue
+        if not primary:
+            primary, secondary = secondary, []
+        details = (
+            '<details class="health-secondary"><summary>Meer details en referentiewaarden</summary>'
+            f'<dl class="metrics health-metric-grid">{"".join(secondary)}</dl></details>'
+            if secondary
+            else ""
+        )
         absent = (
             '<details class="health-missing"><summary>Ontbrekende metingen</summary>'
             f'<p class="muted chart-note">{" · ".join(missing)}</p></details>'
@@ -1147,8 +1178,9 @@ def health_measurements(
             else ""
         )
         panels.append(
-            f'<section class="panel"><h2>{heading}</h2><dl class="metrics health-metric-grid">{"".join(items)}</dl>{absent}</section>'
+            f'<section class="panel"><h2>{heading}</h2><dl class="metrics health-metric-grid">{"".join(primary)}</dl>{details}{absent}</section>'
         )
+    panels = [f'<div class="health-sections">{"".join(panels)}</div>'] if panels else []
     if unmeasured:
         panels.append(
             '<details class="panel health-missing"><summary>Rubrieken zonder metingen</summary>'
@@ -1170,6 +1202,24 @@ def health_measurements(
             f'<details class="panel"><summary>Meer opgeslagen metingen</summary>{table(("Meting", "Waarde"), other)}</details>'
         )
     return "".join(panels)
+
+
+def applicable_health_update(
+    store: Store, period: str | int, start: date, stop: date, today: date
+) -> sqlite3.Row | None:
+    """Select the weekly health update that belongs to the selected period.
+
+    Current periods show the latest saved week. A historical day or week shows its own week.
+    Broader historical periods only show a week that lies completely within the period.
+    """
+    if start <= today < stop:
+        return store.latest_health_update(today)
+    if period in {"day", "week"}:
+        return store.health_update(calendar_period_start(start, "week"))
+    update = store.latest_health_update(previous_date(stop, 7))
+    if update is None or date.fromisoformat(update["period_start"]) < start:
+        return None
+    return update
 
 
 def health_overview(
@@ -1215,8 +1265,8 @@ def health_overview(
             )
             if metric in ("", "weight_kg"):
                 latest_weight = store.latest_weight(config.timezone, end.isoformat())
-            if not (metric or view) and period in {"day", "week"}:
-                update = store.health_update(calendar_period_start(selected_date, "week"))
+            if not (metric or view):
+                update = applicable_health_update(store, period, start, stop, today)
             summary = json.loads(store.meta("health_sync_result") or "{}")
             backoff = retry_time(store.garmin_retry_at(), zone)
             if metric and not composition and (period == "day" or legacy):
@@ -1317,7 +1367,8 @@ def health_overview(
     has_gaps = False
     for key, label, unit, divisor in HEALTH_TRENDS:
         points = [round(row[key] / divisor, 2) if key in row else None for row in history.values()]
-        if any(value is not None for value in points):
+        # A single reading is already shown as a value; a chart adds nothing.
+        if sum(value is not None for value in points) >= 2:
             has_gaps |= reading_gap(points)
             charts += health_chart(
                 label,
@@ -1406,6 +1457,12 @@ def health_overview(
     )
     context_days = health_days(context)
     recovery = f'<section class="panel athlete-recovery"><h2>Herstel rond de gekozen datum</h2>{recovery_overview(context_days, end, expanded=view == "recovery", show_trends=True)}</section>'
+    if panels:
+        # Separate the current readings above from the values of the selected period.
+        panels = (
+            f'<h2 class="group-label"><span>Gekozen periode</span> · <span class="muted">{text(title)}</span></h2>'
+            + panels
+        )
     content = f"{recovery}{weight}{panels}{trends}"
     if view == "recovery":
         content = recovery + health_group_charts(
@@ -2301,6 +2358,68 @@ def metric_trend(daily: dict[date, dict[str, Any]], key: str, until: date) -> Pe
     return personal_trend({day: row[key] for day, row in daily.items() if key in row}, until)
 
 
+CHANGE_WINDOW_DAYS = 14
+CHANGE_GAP_DAYS = 28
+CHANGE_NOTE = (
+    "Verschillen vergelijken de mediaan van de laatste 14 dagen met 14 dagen vier weken eerder."
+)
+
+
+def signed(value: float, unit: str, decimals: int) -> str:
+    """Format a change with an explicit sign and without implying good or bad."""
+    rounded = round(value, decimals)
+    sign = "+" if rounded > 0 else "−" if rounded < 0 else ""
+    return sign + measure(abs(rounded), unit, decimals)
+
+
+def change_line(change: str) -> str:
+    return f'<small class="kpi-change">{text(change)}</small>' if change else ""
+
+
+def median_change(
+    daily: dict[date, dict[str, Any]], key: str, today: date, minimum: int
+) -> float | None:
+    """Compare recent and earlier medians so single noisy readings do not define a trend."""
+
+    def window(end: date) -> list[float]:
+        first = previous_date(end, CHANGE_WINDOW_DAYS - 1)
+        return [
+            row[key]
+            for day, row in daily.items()
+            if first <= day <= end and isinstance(row.get(key), int | float)
+        ]
+
+    recent, earlier = window(today), window(previous_date(today, CHANGE_GAP_DAYS))
+    if len(recent) < minimum or len(earlier) < minimum:
+        return None
+    return median(recent) - median(earlier)
+
+
+def change_note(
+    daily: dict[date, dict[str, Any]],
+    key: str,
+    today: date,
+    unit: str,
+    *,
+    decimals: int,
+    minimum: int,
+) -> str:
+    change = median_change(daily, key, today, minimum)
+    return "" if change is None else f"{signed(change, unit, decimals)} t.o.v. 4 weken eerder"
+
+
+def observed_change(points: dict[str, float], latest: str, value: float, decimals: int) -> str:
+    """Difference with the latest dated estimate at least four weeks before the current one."""
+    cutoff = (date.fromisoformat(latest) - timedelta(days=CHANGE_GAP_DAYS)).isoformat()
+    earlier = max((day for day in points if day <= cutoff), default=None)
+    if earlier is None:
+        return ""
+    return (
+        f'<p class="muted chart-note"><span>{signed(value - points[earlier], "", decimals)}</span> '
+        f"<span>t.o.v. meting van</span> {fitness_date(earlier)}</p>"
+    )
+
+
 RECOVERY_METRICS = (
     ("hrv_nightly_average", "Nachtelijke HRV", "ms"),
     ("resting_heart_rate", "Rusthartslag", "bpm"),
@@ -2317,6 +2436,7 @@ def recovery_overview(
 ) -> str:
     cards = []
     trends = {}
+    changed = False
     signals = 0
     flags = []
     selected: tuple[tuple[str, str, str], ...] = (
@@ -2356,12 +2476,14 @@ def recovery_overview(
                     context += " · wijkt af"
         cards.append((label, value, context))
         if show_trends and key in {"hrv_nightly_average", "resting_heart_rate"}:
+            change = change_note(daily, key, today, unit, decimals=0, minimum=5)
+            changed |= bool(change)
             trends[label] = mini_trend(
                 [
                     daily.get(day, {}).get(key)
                     for day in calendar_days(previous_date(today, 20), today)
                 ]
-            )
+            ) + change_line(change)
     if flags:
         verdict = f"Afwijkende signalen bij {', '.join(flags).lower()}. Neem die samen met je eigen herstelgevoel mee in je trainingskeuze."
     elif signals >= 2:
@@ -2370,22 +2492,30 @@ def recovery_overview(
         verdict = (
             "Er zijn te weinig recente metingen of eerdere meetdagen om herstel te beoordelen."
         )
-    return f'<p class="insight">{text(verdict)}</p>{kpi_strip(cards, trends=trends)}'
+    footnote = f'<p class="muted chart-note">{CHANGE_NOTE}</p>' if changed else ""
+    return f'<p class="insight">{text(verdict)}</p>{kpi_strip(cards, trends=trends)}{footnote}'
 
 
 def recent_composition(daily: dict[date, dict[str, Any]], today: date) -> str:
     days = list(calendar_days(previous_date(today, 41), today))
     cards = []
     trends = {}
+    changed = False
     for key, label in WEIGH_IN_LABELS.items():
         if reading := metric_trend(daily, key, today):
             unit = WEIGH_IN_METRICS[key].unit
+            # Body fat changes are differences between percentages: percentage points.
+            change_unit = "procentpunt" if unit == "%" else unit
+            change = change_note(daily, key, today, change_unit, decimals=1, minimum=2)
+            changed |= bool(change)
             cards.append((label, health_value(reading.latest, unit), display_date(reading.day)))
             trends[label] = mini_trend([daily.get(day, {}).get(key) for day in days])
+            trends[label] += change_line(change)
     if not cards:
         return ""
     link = health_url(today, "month", BODY_COMPOSITION_VIEW)
-    return f'<section class="panel dashboard-composition"><h2><a href="{text(link)}">{BODY_COMPOSITION_LABEL}</a></h2>{kpi_strip(cards, trends=trends)}</section>'
+    footnote = f'<p class="muted chart-note">{CHANGE_NOTE}</p>' if changed else ""
+    return f'<section class="panel dashboard-composition"><h2><a href="{text(link)}">{BODY_COMPOSITION_LABEL}</a></h2>{kpi_strip(cards, trends=trends)}{footnote}</section>'
 
 
 def running_totals(
@@ -2781,7 +2911,7 @@ def athlete_dashboard(
                     run_state = store.run_state(latest["id"])
                 analysed = bool(store.activity_analysis_ids({latest["id"]}))
             update, relation = store.applicable_coaching_update(today)
-            health_update = next(iter(store.health_updates(1)), None)
+            health_update = store.latest_health_update(today)
             primary = primary_fitness_sport(store)
             if primary in VO2_SPORTS:
                 fitness = current_fitness_panel(
@@ -2846,9 +2976,7 @@ def athlete_dashboard(
     )
     updates += health_update_panel(health_update, zone, compact=True)
     if updates:
-        updates = (
-            f'<h2 class="group-label">Recente updates</h2><div class="updates-grid">{updates}</div>'
-        )
+        updates = f'<div class="updates-grid">{updates}</div>'
     queued = queued or any((config.data / name).is_file() for name in (SYNC_REQUEST, SYNC_CLAIM))
     feedback = (
         '<p class="message" role="status">Garmin-synchronisatie staat in de wachtrij.</p>'
@@ -2866,12 +2994,12 @@ def athlete_dashboard(
 {f'<div class="today-grid">{today_view}</div>' if today_view else ""}
 <div class="current-grid"><section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today, show_trends=True)}</section>
 {latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}</div>
-{fitness_row}
+{fitness_row}{updates}
 <h2 class="group-label">Gekozen periode</h2>
 {picker}{progress}
 <section class="panel athlete-training"><div class="heading"><h2>Hardlopen</h2><a href="{summary_url(period, anchor)}">Naar training</a></div>
 <div class="athlete-training-grid"><div>{volume}{targets}</div><div><h3>Trainingsintensiteit</h3>{intensity}</div></div></section>
-{updates}<section class="panel"><div class="heading"><div><h2>Trainingsontwikkeling</h2><p class="muted">Afgelopen 12 weken</p></div><a href="/performance">Naar prestaties</a></div>{weekly_charts(rows, now)}</section>{upcoming}''',
+<section class="panel"><div class="heading"><div><h2>Trainingsontwikkeling</h2><p class="muted">Afgelopen 12 weken</p></div><a href="/performance">Naar prestaties</a></div>{weekly_charts(rows, now)}</section>{upcoming}''',
     )
 
 
@@ -3107,6 +3235,9 @@ def current_fitness_panel(
     if zone_threshold and "threshold_hr" not in performance:
         performance["threshold_hr"] = zone_threshold
     relative = current.get("threshold_power_per_kg")
+    power = performance.get("threshold_power")
+    # An independent W/kg estimate only belongs to the absolute power of the same day.
+    relative_matches = bool(relative and power and relative.get("date") == power.get("date"))
     common_sources = {item.get("input_source", item["source"]) for item in performance.values()}
     common_source = next(iter(common_sources)) if len(common_sources) == 1 else None
     measurements = []
@@ -3131,7 +3262,9 @@ def current_fitness_panel(
         elif checked := item.get("checked_at"):
             details.append(f"<span>Gecontroleerd op</span> {text(clock_time(checked, zone))}")
         ratio_value = ""
-        ratio = (relative if key == "threshold_power" else None) or item.get("relative_power")
+        ratio = item.get("relative_power") or (
+            relative if key == "threshold_power" and relative_matches else None
+        )
         if ratio:
             ratio_value = (
                 f'<span class="fitness-relative">{measure(ratio["value"], "W/kg", 2)}</span>'
@@ -3149,7 +3282,7 @@ def current_fitness_panel(
         if ratio and ratio_note:
             note += f'<span class="fitness-detail">{" · ".join(ratio_note)}</span>'
         measurements.append(f"<div><dt>{label}</dt><dd>{value}{ratio_value}{note}</dd></div>")
-    if relative and "threshold_power" not in performance:
+    if relative and not relative_matches:
         note = fitness_date(relative["date"])
         if weighed := relative.get("weight_date"):
             note += f" · <span>Weging</span> {fitness_date(weighed)}"
@@ -3163,7 +3296,8 @@ def current_fitness_panel(
         provenance = (
             f'<p class="muted fitness-source">{sources[common_source]}</p>' if common_source else ""
         )
-        count = min(3, len(measurements))
+        # Four values fit two balanced rows instead of a row of three and a lone tile.
+        count = 2 if len(measurements) == 4 else min(3, len(measurements))
         performance_view = (
             f'<div class="fitness-performance"><h3>{label}</h3>{provenance}'
             f'<dl class="fitness-kpis fitness-cols-{count}">{"".join(measurements)}</dl></div>'
@@ -3229,6 +3363,7 @@ def current_fitness_panel(
             vo2_view += mini_trend(
                 [points.get(day.isoformat()) for day in calendar_days(previous_date(end, 41), end)]
             )
+            vo2_view += observed_change(points, vo2["date"], vo2["value"], 1)
         vo2_view += "</div>"
 
     threshold = report.get("garmin_threshold", {})
@@ -3271,7 +3406,10 @@ def current_fitness_panel(
 
 
 def fitness_history_panel(report: dict[str, Any], dates: list[date]) -> str:
+    """Charts for enough observations; one or two dated readings stay compact values."""
     charts = []
+    readings = []
+    paired = False
     history = report.get("history", {})
     garmin = report.get("garmin_threshold", {}).get("history", {})
     for key, label in FITNESS_LABELS.items():
@@ -3283,24 +3421,55 @@ def fitness_history_panel(report: dict[str, Any], dates: list[date]) -> str:
         points = {point["date"]: point["value"] for point in observations}
         unit = "min/km" if key == "threshold_pace" else observations[0]["unit"]
         values = [points.get(day.isoformat()) for day in dates]
-        if not any(value is not None for value in values):
+        observed = [(day, points[day.isoformat()]) for day in dates if day.isoformat() in points]
+        if not observed:
             continue
-        latest_day, latest_value = next(
-            (day, points[day.isoformat()]) for day in reversed(dates) if day.isoformat() in points
-        )
-        reading = (
-            per_km(latest_value)
-            if unit == "min/km"
-            else measure(latest_value, unit, 2 if unit == "W/kg" else 1 if key == "vo2_max" else 0)
-        )
-        context = f'<p class="muted chart-reading"><span>Laatste in deze periode</span> · <strong>{reading}</strong> · {display_date(latest_day)}</p>'
+        digits = 2 if unit == "W/kg" else 1 if key == "vo2_max" else 0
+
+        def reading(value: float, unit: str = unit, digits: int = digits) -> str:
+            return per_km(value) if unit == "min/km" else measure(value, unit, digits)
+
+        latest_day, latest_value = observed[-1]
         identifier = ' id="threshold-pace-history"' if key == "threshold_pace" else ""
+        if len(observed) < 3:
+            notes = [fitness_date(latest_day.isoformat())]
+            if len(observed) == 2:
+                paired = True
+                first_day, first_value = observed[0]
+                change = (
+                    signed(latest_value - first_value, "s/km", 0)
+                    if unit == "min/km"
+                    else signed(latest_value - first_value, unit, digits)
+                )
+                notes = [
+                    f"<span>{reading(first_value)}</span> <span>op</span> "
+                    + fitness_date(first_day.isoformat()),
+                    f"<span>Verschil</span> <span>{change}</span>",
+                    *notes,
+                ]
+            readings.append(
+                f"<div{identifier}><dt>{text(label)}</dt><dd>{reading(latest_value)}</dd>"
+                f"<small>{' · '.join(notes)}</small></div>"
+            )
+            continue
+        context = f'<p class="muted chart-reading"><span>Laatste in deze periode</span> · <strong>{reading(latest_value)}</strong> · {display_date(latest_day)}</p>'
         chart = chart_series(label, unit, dates, values, reading=context)
         charts.append(f"<div{identifier}>{chart}</div>")
-    if not charts:
+    if not charts and not readings:
         return ""
+    sparse = (
+        f'<dl class="kpi-strip fitness-readings">{"".join(readings)}</dl>'
+        '<p class="muted chart-note">Te weinig metingen in deze periode voor een grafiek.'
+        + (" Twee metingen tonen alleen het waargenomen verschil, geen trend." if paired else "")
+        + "</p>"
+        if readings
+        else ""
+    )
+    graphs = (
+        f'<div class="health-charts performance-charts">{"".join(charts)}</div>' if charts else ""
+    )
     return f"""<section class="panel" id="fitness-history"><h2>Conditieontwikkeling in gekozen periode</h2>
-<div class="health-charts performance-charts">{"".join(charts)}</div></section>"""
+{graphs}{sparse}</section>"""
 
 
 ENVIRONMENT_LABELS = {

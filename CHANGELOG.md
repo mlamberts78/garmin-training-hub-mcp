@@ -7,6 +7,7 @@
 - Present Garmin Training Hub in English and Dutch, with a shared day, week, month, year, and rolling-period picker. Show today's plan, completed activities, upcoming events, and the applicable coaching update on the dashboard.
 - Import Garmin activities across sports and automatically enrich recent and historical summaries with available FIT data. Show sport-specific charts, laps, training effects, zone time, and data coverage. Add on-demand sync and retry controls with import status.
 - Compare volume, time, load, and health across periods. Keep running variants and other sports filterable, and show planned and completed training alongside optional sessions.
+- Group current coaching and health updates with the other current dashboard cards, align adjacent cards, and add progress bars that separate recorded volume from completed required workouts.
 
 ### Performance and recovery
 
@@ -19,6 +20,8 @@
 - Show running, cycling, and rowing efficiency by environment, with observation counts and trend limitations. Include recorded cycling FTP, Garmin personal records through the optional Garmin Connect session, and best efforts calculated from stored activity data.
 - Browse daily and historical Garmin health data, including HRV, sleep, resting heart rate, stress, Body Battery, and body composition where available. Align weight, body fat, and muscle mass charts by date. Show which data was saved, missing, queued, or unavailable.
 - Include Garmin BMI, fat mass calculated from the same weigh-in, and recorded training volume and load by sport in MCP health history.
+- Show median-based changes for body composition, HRV and resting heart rate, and dated VO₂ max changes. Show sparse fitness history as dated values instead of single-point charts, and keep W/kg tied to the threshold power of the same date.
+- Group health measurements by HRV, resting heart rate, sleep, Body Battery and body composition, and show the applicable weekly health update for current and historical periods.
 
 ### Workouts and calendar
 
