@@ -10,7 +10,7 @@ from test_dashboard import configure, request
 from test_workouts import setup
 
 from garmin_run_analyzer.config import AthleteProfile, Config
-from garmin_run_analyzer.dashboard import current_fitness_panel
+from garmin_run_analyzer.dashboard import current_fitness_panel, recent_composition
 from garmin_run_analyzer.fitness import VO2_PROFILE_KEY, fitness_indicators, vo2_rating
 from garmin_run_analyzer.garmin import Activity, Run
 from garmin_run_analyzer.mcp_server import RunReports
@@ -68,6 +68,21 @@ def test_mini_trend_uses_only_recorded_values_and_marks_gaps():
     assert svg.count("<circle") == 3
     assert svg.count('class="trend-gap"') == 1
     assert 'aria-hidden="true"' in svg
+
+
+def test_dashboard_composition_shows_latest_available_measurements_and_trends():
+    values = {"weight_kg": 73.4, "body_fat_pct": 18.5, "muscle_mass_kg": 32.6}
+    day = NOW.date()
+    history = {
+        day - timedelta(days=2): values | {"muscle_mass_kg": 32.1},
+        day - timedelta(days=1): values | {"muscle_mass_kg": 32.3},
+        day: values,
+    }
+    card = recent_composition(history, day)
+    assert "<dt>Gewicht</dt><dd>73,4 kg</dd>" in card
+    assert "<dt>Vetpercentage</dt><dd>18,5 %</dd>" in card
+    assert "<dt>Spiermassa</dt><dd>32,6 kg</dd>" in card
+    assert "metric=body_composition" in card and card.count('class="mini-trend"') == 3
 
 
 def seed_fitness(config: Config) -> None:
@@ -218,12 +233,24 @@ def test_dashboard_performance_and_coaching_share_the_cached_fitness(tmp_path, m
     monkeypatch.setenv("GRA_VO2_REFERENCE_SEX", "male")
     with configure(tmp_path, monkeypatch) as server:
         server.config = replace(server.config, athlete=AthleteProfile.load())
-        assert 'id="current-fitness"' not in request(server, "/")[2]
+        empty = request(server, "/")[2]
+        assert 'id="current-fitness"' not in empty and 'class="dashboard-fitness-grid"' not in empty
         seed_fitness(server.config)
         home = request(server, "/?period=month&date=2026-10-15&lang=en")[2]
         assert "Current Fitness" in home and "49.7 <small>mL/kg/min</small>" in home
         assert "Excellent" in home and "27 November 2026" in home
         assert '<a href="/performance?sport=running">Go to performance</a>' in home
+        current, fitness_row = home.split('<div class="dashboard-fitness-grid">', 1)
+        assert current.index('class="panel athlete-recovery"') < current.index(
+            'class="panel athlete-latest"'
+        )
+        assert fitness_row.index('id="current-fitness"') < fitness_row.index(
+            'class="panel dashboard-composition"'
+        )
+        composition = fitness_row.split('class="panel dashboard-composition"', 1)[1].split(
+            "</section>", 1
+        )[0]
+        assert "<dt>Weight</dt>" in composition and "<dt>Muscle mass</dt>" not in composition
         page = request(server, "/performance?period=month&date=2026-10-15&lang=en")[2]
         assert "49.7 <small>mL/kg/min</small>" in page and 'id="fitness-history"' not in page
         assert "4:10 /km" in page and "4.50 W/kg" in page

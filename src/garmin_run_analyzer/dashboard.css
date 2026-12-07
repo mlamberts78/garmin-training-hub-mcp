@@ -242,12 +242,14 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .group-label { margin: 1.5rem 0 .55rem; color: var(--muted); font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .group-label .muted { font-weight: 500; letter-spacing: 0; text-transform: none; }
 .page-intro + .group-label, .message + .group-label { margin-top: .25rem; }
-.current-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1rem; align-items: start; margin-bottom: 1rem; }
-.current-grid .panel { min-width: 0; margin-bottom: 0; }
+.current-grid, .dashboard-fitness-grid { display: grid; gap: 1rem; align-items: start; margin-bottom: 1rem; }
+.current-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.current-grid > .panel, .dashboard-fitness-grid > .panel { min-width: 0; margin-bottom: 0; }
+.dashboard-fitness-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); }
+.dashboard-fitness-grid > :only-child { grid-column: 1 / -1; }
 .current-grid .heading, .athlete-training .heading { margin-bottom: .5rem; }
 .current-grid h2 { margin-bottom: .4rem; }
 .current-grid .insight { margin-block: .2rem .5rem; }
-.current-grid .kpi-strip { margin-bottom: 0; }
 .updates-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
 .updates-grid:empty { display: none; }
 .updates-grid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
@@ -264,9 +266,15 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .kpi-strip dd { margin: .15rem 0 0; font-size: clamp(1.15rem, 1.45vw, 1.45rem); font-weight: 690; }
 .athlete-recovery .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .athlete-recovery .kpi-strip > :last-child:nth-child(3n + 1) { grid-column: span 2; }
-.dashboard-composition { margin-top: .75rem; padding: .65rem .85rem; background: var(--panel); border-radius: .65rem; }
-.dashboard-composition > a { font-size: .9rem; font-weight: 600; }
-.dashboard-composition .kpi-strip { margin-top: .4rem; }
+.current-grid .kpi-strip { display: flex; flex-wrap: wrap; margin-bottom: 0; }
+.current-grid .kpi-strip > div { flex: 1 0 27%; }
+.current-grid .kpi-strip:has(> :nth-child(4):last-child) > div,
+.current-grid .kpi-strip:has(> :nth-child(7):last-child) > :nth-child(n + 4) { flex-basis: 40%; }
+.dashboard-composition h2 { margin-bottom: .65rem; }
+.dashboard-composition .kpi-strip { display: flex; flex-wrap: wrap; margin: 0; }
+.dashboard-composition .kpi-strip > div { flex: 1 0 min(100%, 11.5rem); }
+.dashboard-composition .kpi-strip > div:has(.mini-trend) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .6fr); column-gap: .5rem; }
+.dashboard-composition .mini-trend { grid-column: 2; grid-row: 1 / span 3; align-self: center; justify-self: end; }
 .kpi-strip small, .zone-row small { color: var(--muted); font-size: .78rem; }
 .insight { font-weight: 600; margin-block: .4rem .8rem; }
 .weekly-volume { margin-block: .7rem 1rem; }
@@ -428,12 +436,16 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
   .planner-day { min-height: 0; }
 }
 .compare-zones { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1.1rem; }
+@media (max-width: 58rem) {
+  .dashboard-fitness-grid { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 54rem) {
   .current-grid, .athlete-training-grid, .updates-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 29rem) {
   .zone-row { grid-template-columns: minmax(6.6rem, 1fr) minmax(1.5rem, 1fr) 3.1rem 2.8rem; gap: .3rem; font-size: .84rem; }
   .kpi-strip, .athlete-recovery .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .current-grid .athlete-recovery .kpi-strip { display: grid; }
   .athlete-recovery .kpi-strip > :last-child:nth-child(n) { grid-column: auto; }
   .athlete-recovery .kpi-strip > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .period-current { order: -1; flex-basis: 100%; }

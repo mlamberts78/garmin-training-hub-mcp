@@ -2377,15 +2377,15 @@ def recent_composition(daily: dict[date, dict[str, Any]], today: date) -> str:
     days = list(calendar_days(previous_date(today, 41), today))
     cards = []
     trends = {}
-    for key, unit in (("weight_kg", "kg"), ("body_fat_pct", "%")):
+    for key, label in WEIGH_IN_LABELS.items():
         if reading := metric_trend(daily, key, today):
-            label = WEIGH_IN_LABELS[key]
+            unit = WEIGH_IN_METRICS[key].unit
             cards.append((label, health_value(reading.latest, unit), display_date(reading.day)))
             trends[label] = mini_trend([daily.get(day, {}).get(key) for day in days])
     if not cards:
         return ""
     link = health_url(today, "month", BODY_COMPOSITION_VIEW)
-    return f'<div class="dashboard-composition"><a href="{text(link)}">{BODY_COMPOSITION_LABEL}</a>{kpi_strip(cards, trends=trends)}</div>'
+    return f'<section class="panel dashboard-composition"><h2><a href="{text(link)}">{BODY_COMPOSITION_LABEL}</a></h2>{kpi_strip(cards, trends=trends)}</section>'
 
 
 def running_totals(
@@ -2855,6 +2855,9 @@ def athlete_dashboard(
         if queued
         else ""
     )
+    fitness_row = fitness + recent_composition(daily, today)
+    if fitness_row:
+        fitness_row = f'<div class="dashboard-fitness-grid">{fitness_row}</div>'
     return layout(
         "Dashboard",
         f'''<div class="heading page-intro"><div><h1>Dashboard</h1>
@@ -2862,8 +2865,8 @@ def athlete_dashboard(
 <h2 class="group-label">Actueel</h2>
 {f'<div class="today-grid">{today_view}</div>' if today_view else ""}
 <div class="current-grid"><section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today, show_trends=True)}</section>
-<div class="dashboard-latest">{latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}{recent_composition(daily, today)}</div></div>
-{fitness}
+{latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}</div>
+{fitness_row}
 <h2 class="group-label">Gekozen periode</h2>
 {picker}{progress}
 <section class="panel athlete-training"><div class="heading"><h2>Hardlopen</h2><a href="{summary_url(period, anchor)}">Naar training</a></div>
