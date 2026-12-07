@@ -13,12 +13,6 @@ if (vo2Profile) {
   vo2Profile.querySelector("[data-vo2-profile-close]").addEventListener("click", () => vo2Profile.close());
 }
 
-// Editing the start date selects a custom range; choosing a preset keeps the shown end date.
-for (const form of document.querySelectorAll("[data-period-form]")) {
-  const period = form.elements.period;
-  form.elements.from.addEventListener("input", () => { period.value = "custom"; });
-}
-
 for (const button of document.querySelectorAll("button[data-confirm]")) {
   button.form.addEventListener("submit", (event) => {
     if (event.submitter === button && !window.confirm(button.dataset.confirm)) event.preventDefault();

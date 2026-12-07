@@ -495,7 +495,9 @@ def test_health_overview_omits_empty_cards_and_keeps_detail_links(tmp_path, monk
         assert 'metric=resting_or_min_heart_rate">Rusthartslag of laagste hartslag</a>' in page
         assert 'metric=hrv_nightly_average">HRV</a>' in page
         assert "Rubrieken zonder metingen" in page and "<h2>Slaap</h2>" not in page
-        assert page.index("Herstel rond de gekozen datum") < page.index("Gekozen periode")
+        assert page.index("Herstel rond de gekozen datum") < page.index(
+            '<h2 class="group-label"><span>Gekozen periode'
+        )
         assert page.count("<h2>Herstel rond de gekozen datum</h2>") == 1
 
 

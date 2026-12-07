@@ -1,4 +1,5 @@
 {
+  "{0} dagen": "{0} days",
   "Laatste 6 maanden · {0}": "Last 6 months · {0}",
   "Laatste 12 maanden · {0}": "Last 12 months · {0}",
   "Laatste 2 jaar · {0}": "Last 2 years · {0}",
@@ -1447,5 +1448,14 @@
   "Trainingsdagen per jaar": "Training days per year",
   "Er zijn geen activiteiten van deze sport in deze periode.": "There are no activities of this sport in this period.",
   "Grafieken uit opgeslagen gegevens van deze sport.": "Charts use saved data for this sport.",
-  "Een periode telt mee als alle opgeslagen activiteiten een Garmin-score hebben. Het aantal activiteiten mag per periode verschillen.": "A period is included if every saved activity has a Garmin score. Activity counts can vary by period."
+  "Een periode telt mee als alle opgeslagen activiteiten een Garmin-score hebben. Het aantal activiteiten mag per periode verschillen.": "A period is included if every saved activity has a Garmin score. Activity counts can vary by period.",
+  "Tot en met": "Through",
+  "Kalender": "Calendar",
+  "Kalenderperiode": "Calendar period",
+  "Alles": "All",
+  "Aangepast": "Custom",
+  "1 dag": "1 day",
+  "1 j": "1 y",
+  "2 j": "2 y",
+  "3 j": "3 y"
 }

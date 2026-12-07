@@ -1264,7 +1264,7 @@ def test_dashboard_shows_todays_workouts_and_distinct_garmin_events(tmp_path, mo
         assert top.count("Synthetic 10 Miles") == 1 and top.count("Synthetic Marathon") == 1
         assert '<p class="label">Eerstvolgend</p>' in top and "Primair in Garmin" in top
         assert "Geen doeltijd ingesteld" in top
-        assert top.index("Vandaag") < top.index("Periode en datum kiezen")
+        assert top.index("Vandaag") < top.index('id="period-picker-title"')
 
 
 @pytest.mark.parametrize(

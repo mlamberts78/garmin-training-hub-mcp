@@ -425,9 +425,12 @@ def test_period_pages_share_choices_and_navigate_by_the_selected_range(tmp_path,
         "Laatste 90 dagen",
     )
     keys = ("day", "week", "month", "year", "rolling7", "rolling30", "rolling90")
+    ranges = ("7 d", "30 d", "90 d", "6 m", "1 j", "2 j", "3 j", "Alles", "Aangepast")
+    shortcuts = dict(zip(keys[4:], ranges, strict=False))
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts.clock = lambda: now
-        for path in ("/", "/summary", "/health", "/performance", "/planner", "/compare"):
+        # The calendar and the comparison keep the short period tabs.
+        for path in ("/planner", "/compare"):
             for key, label in zip(keys, choices, strict=True):
                 status, _, page = request(server, f"{path}?date=2026-11-30&period={key}")
                 assert status == 200, (path, key)
@@ -437,14 +440,34 @@ def test_period_pages_share_choices_and_navigate_by_the_selected_range(tmp_path,
                 assert f'aria-current="page">{label}</a>' in tabs
                 assert ">Vorige</a>" in picker and ">Vandaag</a>" in picker
                 assert ">Volgende</a>" in picker or "disabled>Volgende</button>" in picker
+        # History pages show range shortcuts and a calendar row with navigation.
+        for path in ("/", "/summary", "/health", "/performance"):
+            for key, label in zip(keys, choices, strict=True):
+                status, _, page = request(server, f"{path}?date=2026-11-30&period={key}")
+                assert status == 200, (path, key)
+                picker = page.split('class="panel period-picker range-picker"', 1)[1]
+                picker = picker.split("</section>", 1)[0]
+                chips = picker.split('aria-label="Periode">', 1)[1].split("</nav>", 1)[0]
+                assert tuple(re.findall(r">([^<>]+)</a>", chips)) == ranges
+                calendar = picker.split('aria-label="Kalenderperiode">', 1)[1].split("</nav>")[0]
+                assert tuple(re.findall(r">([^<>]+)</a>", calendar)) == choices[:4]
+                shown = shortcuts.get(key, label)
+                assert f'aria-current="page">{shown}</a>' in picker
+                if key in keys[:4]:
+                    assert ">Vorige</a>" in picker and ">Vandaag</a>" in picker
+                    assert ">Volgende</a>" in picker or "disabled>Volgende</button>" in picker
+                else:
+                    assert "Vorige" not in picker
 
         sleep = request(server, "/health?date=2026-11-30&period=rolling30&view=sleep")[2]
-        assert 'date=2026-10-31&amp;period=rolling30&amp;view=sleep">Vorige' in sleep
-        assert 'date=2026-12-04&amp;period=rolling30&amp;view=sleep">Volgende' in sleep
+        assert 'date=2026-11-30&amp;period=rolling90&amp;view=sleep"' in sleep
         assert 'name="view" value="sleep"' in sleep
         assert "1 november – 30 november 2026" in sleep
-        latest = request(server, "/health?period=rolling30&date=2026-12-04&lang=en")[2]
-        assert 'aria-current="page">Last 30 days</a>' in latest
+        assert "<span>30 dagen</span>" in sleep
+        week = request(server, "/health?date=2026-11-30&period=week&view=sleep")[2]
+        assert 'date=2026-11-29&amp;period=week&amp;view=sleep">Vorige' in week
+        latest = request(server, "/health?period=week&date=2026-12-04&lang=en")[2]
+        assert 'aria-label="Last 30 days"' in latest
         assert "disabled>Next</button>" in latest
         future = request(server, "/planner?period=day&date=2026-12-04")[2]
         assert 'date=2026-12-05&amp;period=day">Volgende' in future
@@ -542,7 +565,7 @@ def test_dashboard_remembers_language_and_preserves_filters(tmp_path, monkeypatc
         assert '<html lang="en">' in page
         assert "<h1>Health and recovery</h1>" in page
         assert "Week of 30 November – 6 December 2026" in page
-        assert "Choose period and date" in page
+        assert '<h2 id="period-picker-title" class="period-heading">Selected period</h2>' in page
         assert '<select class="language-switch" aria-label="Language">' in page
         assert 'value="/health?period=week&amp;date=2026-12-03&amp;lang=nl"' in page
         assert 'lang="en" aria-label="English" selected>ENG</option>' in page
@@ -975,10 +998,10 @@ def test_health_calendar_navigates_saved_dates_and_indexes_all_months(tmp_path, 
         assert 'select name="days"' not in week
 
         month = request(server, "/health?period=month&date=2026-11-03")[2]
-        picker = month.split(
-            '<section class="panel period-picker" aria-labelledby="period-picker-title">', 1
-        )[1].split("</section>", 1)[0]
-        assert "Periode en datum kiezen</h2>" in picker and 'type="date"' in picker
+        picker = month.split('aria-labelledby="period-picker-title">', 1)[1].split("</section>", 1)[
+            0
+        ]
+        assert "Gekozen periode</h2>" in picker and 'type="date"' in picker
         assert "<details" not in picker
         assert 'aria-current="page">Maand' in month and "November 2026" in month
         assert "3.000 stappen" in month and 'date=2026-12-01&amp;period=month">Volgende' in month

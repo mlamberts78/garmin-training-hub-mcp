@@ -180,14 +180,29 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .period-navigation { gap: .4rem; }
 .period-current { padding-inline: .35rem; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .period-picker-actions { font-size: .9rem; }
-.period-form { gap: .5rem .7rem; }
-.period-form label { display: inline-flex; align-items: center; white-space: nowrap; }
-.period-coverage { margin: .4rem 0 0; }
+.range-picker { display: grid; gap: .85rem; padding: 1.1rem 1.25rem; }
+.period-heading { margin: 0; color: var(--muted); font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.period-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.period-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 3.4rem; min-height: 2.75rem; padding: .4rem .9rem; color: #dbe6ec; background: var(--inset); border: 1px solid var(--border); border-radius: .5rem; font-weight: 650; text-decoration: none; }
+.period-chip:hover { border-color: var(--accent); color: #fff; }
+.period-chip[aria-current] { color: var(--accent); background: #1d3d36; border-color: var(--accent); }
+.period-calendar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.period-calendar > .muted { font-size: .9rem; }
+.period-calendar .period-chip { min-height: 2.3rem; min-width: 0; padding: .25rem .75rem; font-size: .92rem; }
+.period-steps { display: inline-flex; flex-wrap: wrap; gap: .4rem; }
+.period-steps .button, .period-steps button { min-height: 2.3rem; padding-block: .25rem; }
+.period-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem 1rem; }
+.period-form label { display: grid; flex: 1 1 13rem; gap: .35rem; color: var(--muted); font-size: .92rem; }
+.period-form input[type="date"], .period-form select { width: 100%; min-height: 3.4rem; margin: 0; padding: .5rem .75rem; font-size: 1.15rem; }
+.period-form button { min-height: 3.4rem; padding-inline: 1.5rem; font-size: 1.1rem; }
+.period-summary { margin: 0; padding-top: .85rem; border-top: 1px solid var(--border); font-size: 1.05rem; }
+.range-picker .period-picker-actions { margin-top: -.4rem; }
+.period-coverage { margin: -.4rem 0 0; }
 @media (max-width: 40rem) {
-  .period-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
-  .period-form label { display: grid; gap: .2rem; white-space: normal; }
-  .period-form select, .period-form input[type="date"] { width: 100%; margin-inline-start: 0; }
-  .period-form button { grid-column: 1 / -1; justify-content: center; }
+  .range-picker { padding: 1rem; }
+  .period-chip { min-width: 0; padding-inline: .7rem; }
+  .period-form label { flex-basis: 9rem; }
+  .period-form button { flex: 1 1 100%; justify-content: center; }
 }
 #archive { margin-bottom: 1.15rem; }
 #archive h3 { margin-block: 0 .4rem; }

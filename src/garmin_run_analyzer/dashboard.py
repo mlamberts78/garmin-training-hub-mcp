@@ -131,6 +131,7 @@ from .web_components import (
     display_range,
     distance,
     duration,
+    form_period,
     format_number,
     health_chart,
     health_update_panel,
@@ -3293,7 +3294,6 @@ def athlete_dashboard(
 <div class="current-grid"><section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today, show_trends=True)}</section>
 {latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}</div>
 {fitness_row}{updates}
-<h2 class="group-label">Gekozen periode</h2>
 {picker}{progress}
 <section class="panel athlete-training"><div class="heading"><h2>Hardlopen</h2><a href="{text(summary_url(period, anchor, start=start))}">Naar training</a></div>
 <div class="athlete-training-grid"><div>{volume}{targets}</div><div><h3>Trainingsintensiteit</h3>{intensity}</div></div></section>
@@ -5602,8 +5602,11 @@ class Handler(BaseHTTPRequestHandler):
                             or period not in {*HISTORY_PERIODS, *ROLLING_DAYS, "archive"}
                         ):
                             raise ValueError("invalid_health_period")
-                        first = custom_start(period, day, query.get("from", [""])[0])
                         coverage = health_history_start(config, metric)
+                        start_value = query.get("from", [""])[0]
+                        if isinstance(period, str):
+                            period = form_period(period, day, start_value, coverage)
+                        first = custom_start(period, day, start_value)
                         if period == "all":
                             first = coverage
                 except ValueError:
@@ -5662,10 +5665,15 @@ class Handler(BaseHTTPRequestHandler):
                         and performance_period not in HISTORY_PERIODS
                     ):
                         raise ValueError("invalid_performance_period")
-                    performance_first = custom_start(
-                        performance_period, performance_day, query.get("from", [""])[0]
-                    )
                     performance_coverage = activity_history_start(self.server.config, sport)
+                    start_value = query.get("from", [""])[0]
+                    if isinstance(performance_period, str):
+                        performance_period = form_period(
+                            performance_period, performance_day, start_value, performance_coverage
+                        )
+                    performance_first = custom_start(
+                        performance_period, performance_day, start_value
+                    )
                     if performance_period == "all":
                         performance_first = performance_coverage
                 except ValueError:
@@ -5752,7 +5760,9 @@ class Handler(BaseHTTPRequestHandler):
                             first, _ = period_bounds(period, anchor)
                             anchor = previous_date(first, 1)
                         earliest = activity_history_start(self.server.config)
-                        range_first = custom_start(period, anchor, query.get("from", [""])[0])
+                        start_value = query.get("from", [""])[0]
+                        period = form_period(period, anchor, start_value, earliest)
+                        range_first = custom_start(period, anchor, start_value)
                         if period == "all":
                             range_first = earliest
                     except ValueError:
@@ -6004,6 +6014,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         earliest = activity_history_start(config, sport)
         try:
+            period = form_period(period, date.fromisoformat(selected), from_value, earliest)
             start, end = summary_window(period, selected, today, from_value, earliest)
         except ValueError:
             self.reply("Kies een geldige datum en periode.", status=HTTPStatus.BAD_REQUEST)

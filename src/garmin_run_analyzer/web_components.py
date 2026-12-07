@@ -376,7 +376,10 @@ def period_picker(
     """
     filters = {name: value for name, value in (filters or {}).items() if value}
     fields = fields or {}
-    ranges = "custom" in choices
+    if "custom" in choices and bounds is not None:
+        return range_picker(
+            path, period, selected, today, bounds, filters, fields, actions, coverage
+        )
 
     def url(key: str | int, day: date | None, first: date | None = None) -> str:
         params = {"date": day.isoformat()} if day else {}
@@ -428,24 +431,8 @@ def period_picker(
             for name, value in filters.items()
             if name not in fields
         )
-        if ranges:
-            # Unlisted legacy spans continue as the equivalent custom range.
-            current = period if isinstance(period, str) and period in choices else "custom"
-            options = "".join(
-                f'<option value="{key}"{" selected" if key == current else ""}>{label}</option>'
-                for key, label in choices.items()
-            )
-            last = (
-                stop - timedelta(days=1) if allow_future else min(stop - timedelta(days=1), today)
-            )
-            form = f"""<form class="controls period-form" action="{text(path)}" data-period-form>{hidden}
-<label>Periode <select name="period">{options}</select></label>
-<label>Van <input type="date" name="from" value="{start.isoformat()}"{latest}></label>
-<label>t/m <input type="date" name="date" value="{last.isoformat()}"{latest} required></label>{"".join(fields.values())}
-<button class="secondary" type="submit">Toepassen</button></form>"""
-        else:
-            parameter = "days" if isinstance(period, int) else "period"
-            form = f"""<form class="controls" action="{text(path)}"><input type="hidden" name="{parameter}" value="{text(period)}">{hidden}
+        parameter = "days" if isinstance(period, int) else "period"
+        form = f"""<form class="controls" action="{text(path)}"><input type="hidden" name="{parameter}" value="{text(period)}">{hidden}
 <label>Datum <input type="date" name="date" value="{selected.isoformat()}"{latest} required></label>{"".join(fields.values())}
 <button class="secondary" type="submit">Tonen</button></form>"""
         line = f"""<div class="period-picker-line">
@@ -460,6 +447,118 @@ def period_picker(
     return f"""<section class="panel period-picker" aria-labelledby="period-picker-title">
 <h2 id="period-picker-title" class="visually-hidden">Periode en datum kiezen</h2>{line}
 <nav class="tabs" aria-label="Periode">{tabs}</nav>{extra}</section>"""
+
+
+RANGE_CHIPS = (
+    ("rolling7", "7 d"),
+    ("rolling30", "30 d"),
+    ("rolling90", "90 d"),
+    ("months6", "6 m"),
+    ("months12", "1 j"),
+    ("years2", "2 j"),
+    ("years3", "3 j"),
+    ("all", "Alles"),
+    ("custom", "Aangepast"),
+)
+CALENDAR_PERIODS = ("day", "week", "month", "year")
+
+
+def range_picker(
+    path: str,
+    period: str | int,
+    selected: date,
+    today: date,
+    bounds: tuple[date, date],
+    filters: Mapping[str, str],
+    fields: Mapping[str, str],
+    actions: str,
+    coverage: date | None,
+) -> str:
+    """Range shortcuts, a calendar row with navigation and an inclusive start and end date."""
+    start, stop = bounds
+    last = min(stop - timedelta(days=1), today)
+    # Legacy day spans map to their shortcut; other unlisted spans count as a custom range.
+    current = next((key for key, days in ROLLING_DAYS.items() if days == period), period)
+    if current not in HISTORY_PERIODS:
+        current = "custom"
+
+    def url(key: str, day: date | None, first: date | None = None) -> str:
+        params = {"date": day.isoformat()} if day else {}
+        params["period"] = key
+        if key == "custom" and first is not None:
+            params["from"] = first.isoformat()
+        params.update(filters)
+        return text(f"{path}?{urlencode(params)}")
+
+    def chip(key: str, label: str, href: str) -> str:
+        state = ' aria-current="page"' if key == current else ""
+        return f'<a class="period-chip" href="{href}" aria-label="{HISTORY_PERIODS[key]}"{state}>{label}</a>'
+
+    ranges = "".join(
+        chip(key, label, url(key, last, start) if key == "custom" else url(key, selected))
+        for key, label in RANGE_CHIPS
+    )
+    calendar = "".join(
+        chip(key, PERIOD_CHOICES[key], url(key, selected)) for key in CALENDAR_PERIODS
+    )
+    navigation = ""
+    if current in CALENDAR_PERIODS:
+        previous = start - timedelta(days=1) if start > date.min else None
+        later = min(stop, today) if stop <= today else None
+
+        def step(label: str, day: date | None, available: bool) -> str:
+            if not available:
+                return f'<button type="button" class="secondary" disabled>{label}</button>'
+            return f'<a class="button secondary" href="{url(str(current), day)}">{label}</a>'
+
+        navigation = (
+            '<span class="period-steps">'
+            + step("Vorige", previous, previous is not None)
+            + step("Volgende", later, later is not None)
+            + step("Vandaag", None, True)
+            + "</span>"
+        )
+    hidden = "".join(
+        f'<input type="hidden" name="{text(name)}" value="{text(value)}">'
+        for name, value in filters.items()
+        if name not in fields
+    )
+    days = (stop - start).days
+    label = (
+        period_label(current, start, stop)
+        if current in {"day", "week"}
+        else display_date(start)
+        if days == 1
+        else display_range(start, stop - timedelta(days=1))
+    )
+    count = "1 dag" if days == 1 else f"{format_number(days)} dagen"
+    notes = f'<div class="period-picker-actions">{actions}</div>' if actions else ""
+    if coverage is not None and start < coverage:
+        notes += (
+            '<p class="muted chart-note period-coverage">Opgeslagen gegevens beginnen op '
+            f"{display_date(coverage)}.</p>"
+        )
+    maximum = today.isoformat()
+    return f"""<section class="panel period-picker range-picker" aria-labelledby="period-picker-title">
+<h2 id="period-picker-title" class="period-heading">Gekozen periode</h2>
+<nav class="period-chips" aria-label="Periode">{ranges}</nav>
+<div class="period-calendar"><span class="muted">Kalender</span><nav class="period-chips" aria-label="Kalenderperiode">{calendar}</nav>{navigation}</div>
+<form class="period-form" action="{text(path)}"><input type="hidden" name="period" value="{text(current)}">{hidden}
+<label>Vanaf <input type="date" name="from" value="{start.isoformat()}" max="{maximum}" required></label>
+<label>Tot en met <input type="date" name="date" value="{last.isoformat()}" max="{maximum}" required></label>{"".join(fields.values())}
+<button type="submit">Tonen</button></form>
+<p class="period-summary"><strong><span>{label}</span> · <span>{count}</span></strong></p>{notes}</section>"""
+
+
+def form_period(period: str, day: date, value: str, earliest: date | None = None) -> str:
+    """A submitted start date that differs from the preset's own start selects a custom range."""
+    if not value or period == "custom" or period not in HISTORY_PERIODS:
+        return period
+    try:
+        start = period_bounds(period, day, earliest)[0]
+    except ValueError:
+        return period
+    return period if start.isoformat() == value else "custom"
 
 
 def display_month(day: date) -> str:

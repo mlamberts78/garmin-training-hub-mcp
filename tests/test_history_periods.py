@@ -147,7 +147,7 @@ def test_long_training_periods_total_every_activity_and_stay_bounded(tmp_path, m
         assert "Trainingstotalen per week" in text
         assert "Periodes langer dan een jaar worden niet met eerdere periodes vergeleken." in text
         assert 'action="/summary/zones"' not in page
-        assert '<option value="years3" selected>Laatste 3 jaar</option>' in page
+        assert 'aria-label="Laatste 3 jaar" aria-current="page">3 j</a>' in page
 
         everything = visible(request(server, "/summary?period=all")[2])
         assert "Alle historie · 1 juni 2023 – 7 december 2026" in everything
@@ -201,15 +201,24 @@ def test_custom_ranges_carry_between_pages_with_filters(tmp_path, monkeypatch):
         indoor = request(server, "/performance?period=years2&surface=indoor")[2]
         assert '<input type="hidden" name="surface"' not in indoor
         assert '<option value="indoor" selected>' in indoor
-        assert '<option value="years2" selected>Laatste 2 jaar</option>' in indoor
-        # A custom range moves by its own length and keeps its filters.
+        assert 'aria-label="Laatste 2 jaar" aria-current="page">2 j</a>' in indoor
+        # The custom shortcut keeps the shown range and the page filters.
         sleep = request(server, "/health?period=custom&from=2025-01-01&date=2025-12-31&view=sleep")[
             2
         ]
         assert (
-            'href="/health?date=2024-12-31&amp;period=custom&amp;from=2024-01-02&amp;view=sleep"'
+            'href="/health?date=2025-12-31&amp;period=custom&amp;from=2025-01-01&amp;view=sleep"'
             in sleep
         )
+        assert "<span>365 dagen</span>" in sleep
+        # Submitting the form as shown keeps the preset; a changed start selects a custom range.
+        kept = request(server, "/summary?period=months12&from=2025-12-08&date=2026-12-07")[2]
+        assert 'aria-current="page">1 j</a>' in kept
+        changed = request(server, "/summary?period=months12&from=2025-06-01&date=2026-12-07")[2]
+        assert 'aria-current="page">Aangepast</a>' in changed
+        assert "1 juni 2025 – 7 december 2026" in visible(changed)
+        # A start after the end stays invalid, also when it turns a preset into a range.
+        assert request(server, "/performance?period=week&from=2026-11-30&date=2026-11-20")[0] == 400
         assert 'name="view" value="sleep"' in sleep
 
 
@@ -232,7 +241,7 @@ def test_legacy_period_urls_and_validation_remain_supported(tmp_path, monkeypatc
             assert request(server, path)[0] == 200, path
         legacy = request(server, "/performance?days=1096")[2]
         # Unlisted spans continue as the equivalent custom range in the form.
-        assert '<option value="custom" selected>' in legacy
+        assert 'aria-label="Aangepaste periode" aria-current="page">Aangepast</a>' in legacy
         for path in (
             "/summary?period=years4",
             "/performance?period=all&date=2026-12-08",
