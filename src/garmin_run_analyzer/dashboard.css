@@ -4,6 +4,7 @@
   color: #eef4f7;
   background: #10171e;
   --panel: #18232d;
+  --inset: #13202a;
   --border: #34434f;
   --muted: #aebfcb;
   --accent: #74efbf;
@@ -43,24 +44,54 @@ h2 { margin-bottom: 0.9rem; }
 .card-value.good { color: var(--accent); }
 .card-value.caution { color: var(--warning); }
 .cards .muted { font-size: 0.9rem; }
-.fitness-grid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .75rem 2rem; }
-.fitness-grid > .metrics {
-  flex: 1 1 22rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-  min-width: 0;
-  margin: 0;
-}
-.fitness-vo2 { flex: 0 1 24rem; max-width: 100%; }
-.fitness-vo2 h3 { margin: 0; font-size: .9rem; color: var(--muted); }
-.fitness-vo2 .card-value { margin-bottom: .15rem; }
-.fitness-gauge { display: block; width: 100%; height: 1.45rem; }
-.fitness-gauge line { stroke: #f5fafc; stroke-width: 3px; vector-effect: non-scaling-stroke; }
-.fitness-band-poor { fill: #e78177; }
-.fitness-band-fair { fill: #efb16b; }
-.fitness-band-good { fill: #83d6a1; }
-.fitness-band-excellent { fill: #75b8ed; }
-.fitness-band-superior { fill: #b7a0ed; }
+.fitness-current > .heading { margin-bottom: .85rem; }
+.fitness-current h2, .fitness-current .heading p { margin: 0; }
+.fitness-grid { display: grid; align-items: start; gap: 1rem 2rem; }
+.fitness-grid:has(.fitness-vo2):has(.fitness-performance) { grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); }
+.fitness-vo2 { max-width: 20rem; text-align: center; }
+.fitness-vo2 h3, .fitness-performance h3 { margin: 0 0 .45rem; font-size: 1rem; }
+.fitness-dial { position: relative; width: min(100%, 12rem); margin-inline: auto; }
+.fitness-gauge { display: block; width: 100%; }
+.fitness-gauge path { fill: none; stroke-width: 10px; }
+.fitness-gauge-marker { fill: #f5fafc; stroke: var(--panel); stroke-width: 2px; }
+.fitness-band-poor { stroke: #e78177; }
+.fitness-band-fair { stroke: #efb16b; }
+.fitness-band-good { stroke: #83d6a1; }
+.fitness-band-excellent { stroke: #75b8ed; }
+.fitness-band-superior { stroke: #b7a0ed; }
+.fitness-vo2-value { font-size: 2.15rem; font-weight: 720; line-height: 1.12; }
+.fitness-vo2-value small { display: block; font-size: .75rem; color: var(--muted); font-weight: 550; }
+.fitness-dial .fitness-vo2-value { position: absolute; inset: auto 0 .45rem; }
+.fitness-caption { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 .55rem; font-size: .86rem; }
+.fitness-caption time, .fitness-detail { color: var(--muted); }
+.fitness-category { color: var(--accent); }
+.fitness-vo2 .vo2-profile-link { margin-inline: auto; }
+.fitness-kpis { display: grid; gap: .7rem; margin: .55rem 0 0; }
+.fitness-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fitness-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fitness-kpis > div { min-width: 0; padding: .65rem .8rem; border-radius: .5rem; background: var(--inset); }
+.fitness-kpis dd { margin: .15rem 0 0; font-size: clamp(1.15rem, 2vw, 1.6rem); font-weight: 700; }
+.fitness-relative { display: inline-block; margin-inline-start: .45rem; color: var(--muted); font-size: .88rem; font-weight: 600; }
+.fitness-source { font-size: .86rem; }
 .fitness-detail { display: block; margin-top: .2rem; font-size: .82rem; font-weight: normal; }
+.fitness-secondary { margin-top: .85rem; padding-top: .6rem; border-top: 1px solid var(--border); }
+.fitness-secondary summary, .health-missing summary { font-size: .88rem; color: var(--muted); }
+.fitness-secondary .metrics { margin: .5rem 0; }
+.fitness-warning { margin-top: .75rem; color: var(--warning); }
+dd, .fitness-vo2-value, .card-value { font-variant-numeric: tabular-nums; }
+.mini-trend { display: block; width: min(100%, 6.5rem); height: 1.55rem; margin-block: .2rem; color: var(--accent); }
+.mini-trend circle { fill: currentColor; }
+.mini-trend line { stroke: currentColor; stroke-width: 1; }
+.mini-trend .trend-gap { stroke-dasharray: 2 2; opacity: .65; }
+.fitness-vo2 .mini-trend { margin-inline: auto; }
+@media (max-width: 45rem) {
+  .fitness-grid:has(.fitness-vo2):has(.fitness-performance) { grid-template-columns: minmax(0, 1fr); }
+  .fitness-vo2 { width: 100%; justify-self: center; }
+}
+@media (max-width: 33rem) {
+  .fitness-cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fitness-cols-3 > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 button.vo2-profile-link {
   display: block;
   min-height: 0;
@@ -100,8 +131,8 @@ button.vo2-profile-link {
 .chart-frame { position: relative; }
 .chart canvas { display: block; height: 9rem; width: 100%; touch-action: pan-y; }
 .chart, .timeline { position: relative; }
-.chart h3 { padding-inline-end: 5.5rem; }
-.chart-expand { position: absolute; top: .55rem; right: 0; min-height: 2rem; padding: .15rem .55rem; font-size: .8rem; }
+.chart h3 { padding-inline-end: 2.65rem; min-height: 1.5rem; }
+.chart-expand { position: absolute; top: .45rem; right: 0; min-height: 2rem; min-width: 2rem; padding: .1rem; font-size: 1.08rem; line-height: 1; }
 .timeline .chart-expand { top: 1.1rem; right: 1.2rem; }
 .timeline h2 { padding-inline-end: 6rem; }
 .chart-dialog { width: min(96vw, 90rem); max-width: none; max-height: 94vh; padding: 1rem 1.2rem 1.4rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--panel); color: inherit; }
@@ -155,6 +186,27 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 #archive th, #archive td { white-space: normal; overflow-wrap: anywhere; }
 .health-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 0.75rem; margin-bottom: 0.8rem; }
 .health-charts:empty { display: none; }
+.performance-charts, .health-trends { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1.5rem; }
+.performance-charts > *, .health-trends > * { min-width: 0; }
+.performance-charts .chart canvas, .health-trends .chart canvas { height: 11rem; }
+.performance-charts:has(> :only-child), .health-trends:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.chart-reading { margin: -.1rem 2.65rem .25rem 0; font-size: .8rem; }
+.chart-reading strong { color: #eef4f7; }
+.health-missing { margin-top: .6rem; }
+.health-missing p { margin-top: .4rem; }
+.metrics.health-metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-block: .4rem; }
+.health-metric-grid > div { padding: .55rem .65rem; border-radius: .45rem; background: var(--inset); }
+.health-metric-grid dd { font-size: 1.3rem; font-weight: 650; }
+.health-metric-grid .summary-note { font-weight: 400; }
+.health-metric-grid:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (min-width: 80rem) {
+  .performance-charts:has(> :nth-child(3):last-child), .performance-charts:has(> :nth-child(5)), .health-trends:has(> :nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 44rem) {
+  .performance-charts, .health-trends { grid-template-columns: minmax(0, 1fr); }
+  .metrics.health-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .health-metric-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 .composition-charts .chart + .chart { border-top: 1px solid var(--border); }
 .composition-charts canvas { height: 8rem; }
 .summary-details { margin-top: 1rem; }
@@ -196,6 +248,10 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .current-grid h2 { margin-bottom: .4rem; }
 .current-grid .insight { margin-block: .2rem .5rem; }
 .current-grid .kpi-strip { margin-bottom: 0; }
+.updates-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.updates-grid:empty { display: none; }
+.updates-grid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.kpi-strip > div > small { display: block; line-height: 1.35; }
 .athlete-training-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem 2rem; align-items: start; }
 .athlete-training-grid h3 { margin-block: .8rem .2rem; font-size: 1rem; }
 .kpi-strip {
@@ -204,20 +260,25 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
   gap: .7rem;
   margin-block: .8rem;
 }
-.kpi-strip > div { background: #13202a; border-radius: .45rem; padding: .6rem .65rem; min-width: 0; }
-.kpi-strip dd { margin: .15rem 0 0; font-size: clamp(1.05rem, 1vw, 1.3rem); font-weight: 690; font-variant-numeric: tabular-nums; }
+.kpi-strip > div { background: var(--inset); border-radius: .45rem; padding: .6rem .65rem; min-width: 0; overflow-wrap: anywhere; }
+.kpi-strip dd { margin: .15rem 0 0; font-size: clamp(1.15rem, 1.45vw, 1.45rem); font-weight: 690; }
+.athlete-recovery .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.athlete-recovery .kpi-strip > :last-child:nth-child(3n + 1) { grid-column: span 2; }
+.dashboard-composition { margin-top: .75rem; padding: .65rem .85rem; background: var(--panel); border-radius: .65rem; }
+.dashboard-composition > a { font-size: .9rem; font-weight: 600; }
+.dashboard-composition .kpi-strip { margin-top: .4rem; }
 .kpi-strip small, .zone-row small { color: var(--muted); font-size: .78rem; }
 .insight { font-weight: 600; margin-block: .4rem .8rem; }
 .weekly-volume { margin-block: .7rem 1rem; }
 .volume-reference { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; }
 .volume-reference strong { font-size: 1.15rem; }
-.volume-meter { width: 100%; }
+.volume-meter { width: 100%; height: .85rem; }
 .volume-meter::-webkit-meter-bar { background: #2a3846; border: 0; }
 .volume-meter::-webkit-meter-optimum-value { background: var(--level-color); }
 .volume-meter::-moz-meter-bar { background: var(--level-color); }
 .zone-list { list-style: none; padding: 0; display: grid; gap: .35rem; margin: .6rem 0; }
 .zone-row { display: grid; grid-template-columns: minmax(7.5rem, 1fr) minmax(2rem, 1.65fr) 3.8rem 3.7rem; gap: .5rem; align-items: center; }
-.zone-row meter { width: 100%; }
+.zone-row meter { width: 100%; height: .75rem; }
 .zone-row strong, .zone-row small { text-align: right; font-variant-numeric: tabular-nums; }
 .zone-row meter::-webkit-meter-bar { background: #2a3846; border: 0; }
 .zone-row meter::-webkit-meter-optimum-value { background: var(--zone-color); }
@@ -256,6 +317,7 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .planner-settings .controls > button { justify-self: start; grid-column: 1 / -1; }
 .workout-entry { background: #14202a; border-inline-start: .22rem solid var(--workout-color, var(--border)); border-radius: .2rem; padding: .35rem; margin-bottom: .3rem; overflow-wrap: anywhere; }
 .workout-entry small { display: block; color: var(--muted); }
+.workout-entry > a { font-weight: 620; text-underline-offset: .15em; }
 .chatgpt-analysis-content { max-width: 75ch; overflow-x: auto; overflow-wrap: anywhere; line-height: 1.6; }
 .chatgpt-analysis-content > * + * { margin-top: .75rem; }
 .chatgpt-analysis-content h1, .chatgpt-analysis-content h2, .chatgpt-analysis-content h3, .chatgpt-analysis-content h4 { margin-block: 1.3rem .35rem; font-size: 1.1rem; line-height: 1.3; }
@@ -367,11 +429,13 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 }
 .compare-zones { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1.1rem; }
 @media (max-width: 54rem) {
-  .current-grid, .athlete-training-grid { grid-template-columns: minmax(0, 1fr); }
+  .current-grid, .athlete-training-grid, .updates-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 29rem) {
   .zone-row { grid-template-columns: minmax(6.6rem, 1fr) minmax(1.5rem, 1fr) 3.1rem 2.8rem; gap: .3rem; font-size: .84rem; }
-  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-strip, .athlete-recovery .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .athlete-recovery .kpi-strip > :last-child:nth-child(n) { grid-column: auto; }
+  .athlete-recovery .kpi-strip > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .period-current { order: -1; flex-basis: 100%; }
 }
 .load-comparison meter { width: 5rem; }

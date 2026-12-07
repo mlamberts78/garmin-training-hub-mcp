@@ -129,6 +129,7 @@ from .web_components import (
     kpi_strip,
     layout,
     measure,
+    mini_trend,
     per_km,
     period_bounds,
     period_picker,
@@ -273,6 +274,7 @@ HEALTH_SYNC_DATASETS = {
     "fitness_age": "Fitnessleeftijd",
 }
 HEALTH_SECTIONS = {
+    BODY_COMPOSITION_LABEL: tuple(WEIGH_IN_LABELS.items()),
     "Herstelmetingen": (
         ("hrv_nightly_average", "Nachtelijke HRV"),
         ("hrv_7_day_average", "7-daagse HRV"),
@@ -296,7 +298,6 @@ HEALTH_SECTIONS = {
         ("sleep_respiration_average", "Ademhaling tijdens slaap"),
         ("sleep_spo2_average", "SpO₂ tijdens slaap"),
     ),
-    BODY_COMPOSITION_LABEL: tuple(WEIGH_IN_LABELS.items()),
     "Dagelijkse activiteit en metingen": (
         ("steps", "Stappen"),
         ("step_goal", "Stappendoel"),
@@ -316,6 +317,7 @@ HEALTH_TRENDS = (
     ("hrv_nightly_average", "Nachtelijke HRV", "ms", 1),
     ("resting_or_min_heart_rate", "Rusthartslag of laagste hartslag", "bpm", 1),
     ("sleep_duration", "Slaapduur", "h", 3600),
+    ("body_battery_latest", "Body Battery", "", 1),
     *((key, label, WEIGH_IN_METRICS[key].unit, 1) for key, label in WEIGH_IN_LABELS.items()),
 )
 HEALTH_LABELS = {key: label for fields in HEALTH_SECTIONS.values() for key, label in fields}
@@ -1130,7 +1132,6 @@ def health_measurements(
         for key, label in fields:
             link = f'<a href="{text(health_url(selected, period, key))}">{text(label)}</a>'
             if key not in available:
-                # Not recorded in this window; keep the detail page reachable without an empty card.
                 missing.append(link)
                 continue
             value, note = summary(key)
@@ -1140,16 +1141,18 @@ def health_measurements(
             unmeasured.append(f"<span>{heading}</span>")
             continue
         absent = (
-            f'<p class="muted chart-note health-missing">Geen meting in deze periode: {", ".join(missing)}</p>'
+            '<details class="health-missing"><summary>Ontbrekende metingen</summary>'
+            f'<p class="muted chart-note">{" · ".join(missing)}</p></details>'
             if missing
             else ""
         )
         panels.append(
-            f'<section class="panel"><h2>{heading}</h2><dl class="metrics">{"".join(items)}</dl>{absent}</section>'
+            f'<section class="panel"><h2>{heading}</h2><dl class="metrics health-metric-grid">{"".join(items)}</dl>{absent}</section>'
         )
     if unmeasured:
         panels.append(
-            f'<p class="muted chart-note health-missing">Geen metingen in deze periode voor {", ".join(unmeasured)}.</p>'
+            '<details class="panel health-missing"><summary>Rubrieken zonder metingen</summary>'
+            f'<p class="muted chart-note">{" · ".join(unmeasured)}</p></details>'
         )
     shown = {key for fields in HEALTH_SECTIONS.values() for key, _ in fields}
     other = []
@@ -1360,7 +1363,7 @@ def health_overview(
             ),
             rows,
         )
-        trends = f"""<section class="panel"><h2>Trends</h2><div class="health-charts">{charts}</div>
+        trends = f"""<section class="panel"><h2>Trends</h2><div class="health-charts health-trends">{charts}</div>
 {GAP_NOTE if has_gaps else ""}
 <details{" open" if not charts else ""}><summary>Dagelijkse metingen</summary>{readings}</details></section>
 """
@@ -1402,7 +1405,7 @@ def health_overview(
         + "</nav>"
     )
     context_days = health_days(context)
-    recovery = f'<section class="panel"><h2>Herstel</h2>{recovery_overview(context_days, end, expanded=view == "recovery")}</section>'
+    recovery = f'<section class="panel athlete-recovery"><h2>Herstel rond de gekozen datum</h2>{recovery_overview(context_days, end, expanded=view == "recovery", show_trends=True)}</section>'
     content = f"{recovery}{weight}{panels}{trends}"
     if view == "recovery":
         content = recovery + health_group_charts(
@@ -1472,7 +1475,7 @@ def health_group_charts(
         for key, label, unit, divisor in metrics
     )
     return (
-        f'<section class="panel"><div class="health-charts">{charts}</div></section>'
+        f'<section class="panel"><div class="health-charts health-trends">{charts}</div></section>'
         if charts
         else '<p class="panel muted">Geen metingen in deze periode.</p>'
     )
@@ -2306,9 +2309,14 @@ RECOVERY_METRICS = (
 
 
 def recovery_overview(
-    daily: dict[date, dict[str, Any]], today: date, *, expanded: bool = False
+    daily: dict[date, dict[str, Any]],
+    today: date,
+    *,
+    expanded: bool = False,
+    show_trends: bool = False,
 ) -> str:
     cards = []
+    trends = {}
     signals = 0
     flags = []
     selected: tuple[tuple[str, str, str], ...] = (
@@ -2347,6 +2355,13 @@ def recovery_overview(
                     flags.append(label)
                     context += " · wijkt af"
         cards.append((label, value, context))
+        if show_trends and key in {"hrv_nightly_average", "resting_heart_rate"}:
+            trends[label] = mini_trend(
+                [
+                    daily.get(day, {}).get(key)
+                    for day in calendar_days(previous_date(today, 20), today)
+                ]
+            )
     if flags:
         verdict = f"Afwijkende signalen bij {', '.join(flags).lower()}. Neem die samen met je eigen herstelgevoel mee in je trainingskeuze."
     elif signals >= 2:
@@ -2355,7 +2370,22 @@ def recovery_overview(
         verdict = (
             "Er zijn te weinig recente metingen of eerdere meetdagen om herstel te beoordelen."
         )
-    return f'<p class="insight">{text(verdict)}</p>{kpi_strip(cards)}'
+    return f'<p class="insight">{text(verdict)}</p>{kpi_strip(cards, trends=trends)}'
+
+
+def recent_composition(daily: dict[date, dict[str, Any]], today: date) -> str:
+    days = list(calendar_days(previous_date(today, 41), today))
+    cards = []
+    trends = {}
+    for key, unit in (("weight_kg", "kg"), ("body_fat_pct", "%")):
+        if reading := metric_trend(daily, key, today):
+            label = WEIGH_IN_LABELS[key]
+            cards.append((label, health_value(reading.latest, unit), display_date(reading.day)))
+            trends[label] = mini_trend([daily.get(day, {}).get(key) for day in days])
+    if not cards:
+        return ""
+    link = health_url(today, "month", BODY_COMPOSITION_VIEW)
+    return f'<div class="dashboard-composition"><a href="{text(link)}">{BODY_COMPOSITION_LABEL}</a>{kpi_strip(cards, trends=trends)}</div>'
 
 
 def running_totals(
@@ -2755,7 +2785,9 @@ def athlete_dashboard(
             primary = primary_fitness_sport(store)
             if primary in VO2_SPORTS:
                 fitness = current_fitness_panel(
-                    fitness_indicators(config, store, primary, today),
+                    fitness_indicators(
+                        config, store, primary, today, previous_date(today, 41), today
+                    ),
                     primary,
                     zone,
                     csrf=csrf,
@@ -2809,6 +2841,14 @@ def athlete_dashboard(
         race=any(row["is_run"] and row_classification(row).kind == "race" for row in current),
     )
     picker = period_picker("/", period, anchor, today, (start, end))
+    updates = coaching_update_panel(
+        update, zone, calendar_link=True, relation=relation, compact=True
+    )
+    updates += health_update_panel(health_update, zone, compact=True)
+    if updates:
+        updates = (
+            f'<h2 class="group-label">Recente updates</h2><div class="updates-grid">{updates}</div>'
+        )
     queued = queued or any((config.data / name).is_file() for name in (SYNC_REQUEST, SYNC_CLAIM))
     feedback = (
         '<p class="message" role="status">Garmin-synchronisatie staat in de wachtrij.</p>'
@@ -2821,16 +2861,14 @@ def athlete_dashboard(
 <p class="muted">{text(weekday_name(today).capitalize())} {display_date(today)}</p></div></div>{feedback}
 <h2 class="group-label">Actueel</h2>
 {f'<div class="today-grid">{today_view}</div>' if today_view else ""}
-{coaching_update_panel(update, zone, calendar_link=True, relation=relation, compact=True)}
-<div class="current-grid"><section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today)}</section>
-{latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}</div>
+<div class="current-grid"><section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today, show_trends=True)}</section>
+<div class="dashboard-latest">{latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}{recent_composition(daily, today)}</div></div>
 {fitness}
-{health_update_panel(health_update, zone, compact=True)}
 <h2 class="group-label">Gekozen periode</h2>
 {picker}{progress}
 <section class="panel athlete-training"><div class="heading"><h2>Hardlopen</h2><a href="{summary_url(period, anchor)}">Naar training</a></div>
 <div class="athlete-training-grid"><div>{volume}{targets}</div><div><h3>Trainingsintensiteit</h3>{intensity}</div></div></section>
-<section class="panel"><div class="heading"><h2>Trainingsontwikkeling</h2><a href="/performance">Naar prestaties</a></div>{weekly_charts(rows, now)}</section>{upcoming}''',
+{updates}<section class="panel"><div class="heading"><div><h2>Trainingsontwikkeling</h2><p class="muted">Afgelopen 12 weken</p></div><a href="/performance">Naar prestaties</a></div>{weekly_charts(rows, now)}</section>{upcoming}''',
     )
 
 
@@ -2986,7 +3024,7 @@ def aerobic_section(report: dict[str, Any], dates: list[date]) -> str:
     )
     return f"""<section class="panel"><h2>Aerobe efficiëntie</h2>
 <p class="insight">Trend: {status}</p>{summary}{f'<ul class="aerobic-changes">{"".join(lines)}</ul>' if lines else ""}{period}
-<div class="health-charts">{"".join(charts)}</div>{empty}
+<div class="health-charts performance-charts">{"".join(charts)}</div>{empty}
 <details><summary>Hoe de vergelijking werkt</summary>
 <p>Lopen beoordeeld: {counts["activities_evaluated"]} · geschikt voor aerobe efficiëntie: {counts["eligible_efficiency_activities"]}</p>
 <ul>{metric_counts}</ul>
@@ -3051,99 +3089,182 @@ def current_fitness_panel(
     profile: tuple[date | None, str],
     dashboard: bool = False,
 ) -> str:
-    current = dict(report.get("current", {}))
-    references = report.get("references", {})
-    metrics = []
-    for key, label in FITNESS_LABELS.items():
-        if key == "vo2_max" or key not in current or (dashboard and key == "fitness_age"):
-            continue
-        item = current[key]
-        value = (
-            per_km(item["value"])
-            if key == "threshold_pace"
-            else measure(
-                item["value"],
-                "jaar" if key == "fitness_age" else item["unit"],
-                2 if key == "threshold_power_per_kg" else int(key == "fitness_age"),
-            )
-        )
+    current, references = report.get("current", {}), report.get("references", {})
+    sources = {
+        "garmin_connect": "Garmin Connect-schatting",
+        "garmin_activity": "Uit Garmin-activiteit",
+        "garmin_hr_zones": "Volgens Garmin-zoneprofiel",
+    }
+    performance = {
+        key: current[key]
+        for key in ("threshold_pace", "threshold_hr", "threshold_power", "ftp")
+        if key in current
+    }
+    zone_threshold = references.get("threshold_hr")
+    if zone_threshold and "threshold_hr" not in performance:
+        performance["threshold_hr"] = zone_threshold
+    relative = current.get("threshold_power_per_kg")
+    common_sources = {item.get("input_source", item["source"]) for item in performance.values()}
+    common_source = next(iter(common_sources)) if len(common_sources) == 1 else None
+    measurements = []
+    for key, item in performance.items():
+        label = {
+            "threshold_pace": "Tempo",
+            "threshold_hr": "Hartslag" if sport == "running" else FITNESS_LABELS["threshold_hr"],
+            "threshold_power": "Vermogen",
+            "ftp": "Vastgelegde FTP",
+        }[key]
         if key == "threshold_pace":
             url = f"/performance?period=rolling90&date={item['date']}#threshold-pace-history"
-            value = f'<a href="{text(url)}">{value}</a>'
-        relative = item.get("relative_power")
-        if relative and not (key == "threshold_power" and "threshold_power_per_kg" in current):
-            value += f" · {measure(relative['value'], 'W/kg', 2)}"
-        detail = (
-            "Garmin Connect-schatting"
-            if item["source"] == "garmin_connect"
-            else "Garmin-schatting"
-            if key == "fitness_age"
-            else "Uit Garmin-activiteit"
+            value = f'<a href="{text(url)}">{per_km(item["value"])}</a>'
+        else:
+            value = measure(item["value"], item["unit"])
+        details = []
+        source = item.get("input_source", item["source"])
+        if source != common_source:
+            details.append(f"<span>{sources[source]}</span>")
+        if item.get("date"):
+            details.append(fitness_date(item["date"]))
+        elif checked := item.get("checked_at"):
+            details.append(f"<span>Gecontroleerd op</span> {text(clock_time(checked, zone))}")
+        ratio_value = ""
+        ratio = (relative if key == "threshold_power" else None) or item.get("relative_power")
+        if ratio:
+            ratio_value = (
+                f'<span class="fitness-relative">{measure(ratio["value"], "W/kg", 2)}</span>'
+            )
+            ratio_date = ratio.get("date")
+            ratio_note = []
+            if ratio["source"] != source:
+                ratio_source = sources.get(ratio["source"], "Berekend met opgeslagen weging")
+                ratio_note.append(f"<span>{ratio_source}</span>")
+            if ratio_date and ratio_date != item.get("date"):
+                ratio_note.append(f"<span>W/kg gemeten op</span> {fitness_date(ratio_date)}")
+            if weight_date := ratio.get("weight_date"):
+                ratio_note.append(f"<span>Weging</span> {fitness_date(weight_date)}")
+        note = f'<span class="fitness-detail">{" · ".join(details)}</span>' if details else ""
+        if ratio and ratio_note:
+            note += f'<span class="fitness-detail">{" · ".join(ratio_note)}</span>'
+        measurements.append(f"<div><dt>{label}</dt><dd>{value}{ratio_value}{note}</dd></div>")
+    if relative and "threshold_power" not in performance:
+        note = fitness_date(relative["date"])
+        if weighed := relative.get("weight_date"):
+            note += f" · <span>Weging</span> {fitness_date(weighed)}"
+        measurements.append(
+            f"<div><dt>Relatief drempelvermogen</dt><dd>{measure(relative['value'], 'W/kg', 2)}"
+            f'<span class="fitness-detail"><span>{sources[relative["source"]]}</span> · {note}</span></dd></div>'
         )
-        dated = f"<span>{detail}</span> · {fitness_date(item['date'])}"
-        if key == "threshold_power_per_kg" and (weighed := item.get("weight_date")):
-            dated += f" · <span>Weging</span> {fitness_date(weighed)}"
-        metrics.append((label, value, dated))
+    performance_view = ""
+    if measurements:
+        label = "Lactaatdrempel" if sport == "running" else "Prestatiereferenties"
+        provenance = (
+            f'<p class="muted fitness-source">{sources[common_source]}</p>' if common_source else ""
+        )
+        count = min(3, len(measurements))
+        performance_view = (
+            f'<div class="fitness-performance"><h3>{label}</h3>{provenance}'
+            f'<dl class="fitness-kpis fitness-cols-{count}">{"".join(measurements)}</dl></div>'
+        )
+
+    athlete_references = []
     for key, label in (
         ("threshold_hr", "Lactaatdrempel volgens Garmin-zoneprofiel"),
         ("max_hr", "Maximale hartslag volgens Garmin-zoneprofiel"),
         ("threshold_override", "Zelf ingestelde lactaatdrempel"),
     ):
-        if key not in references or (dashboard and (key != "threshold_hr" or key in current)):
+        item = references.get(key)
+        if not item or (
+            key == "threshold_hr"
+            and ("threshold_hr" not in current or current["threshold_hr"]["value"] == item["value"])
+        ):
             continue
-        item = references[key]
-        if checked := item.get("checked_at"):
-            day = datetime.fromisoformat(checked).astimezone(zone).date().isoformat()
-            note = f"<span>Gecontroleerd op</span> {fitness_date(day)}"
-        else:
-            note = f"<span>Geldig vanaf</span> {fitness_date(item['effective_date'])}"
-        metrics.append((label, measure(item["value"], item["unit"]), note))
-    gauge = ""
+        checked = item.get("checked_at")
+        dated = (
+            f"<span>Gecontroleerd op</span> {text(clock_time(checked, zone))}"
+            if checked
+            else f"<span>Geldig vanaf</span> {fitness_date(item['effective_date'])}"
+        )
+        athlete_references.append(
+            f"<div><dt>{label}</dt><dd>{measure(item['value'], item['unit'])}"
+            f'<span class="fitness-detail">{dated}</span></dd></div>'
+        )
+    if age := current.get("fitness_age"):
+        athlete_references.append(
+            f"<div><dt>Fitnessleeftijd</dt><dd>{measure(age['value'], 'jaar', 1)}"
+            f'<span class="fitness-detail"><span>Garmin-schatting</span> · {fitness_date(age["date"])}</span></dd></div>'
+        )
+
+    vo2_view = edit_profile = ""
     if vo2 := current.get("vo2_max"):
-        face = ""
-        hint = ""
+        arc = category = hint = action = ""
         if rating := vo2.get("rating"):
-            label = FITNESS_RATINGS[rating["category"]]
-            face = vo2_gauge(vo2["value"], rating["thresholds"]) + f"<strong>{label}</strong> · "
-        elif vo2.get("rating_unavailable") == "athlete_profile_incomplete":
-            hint = '<p class="muted chart-note">Voor de VO₂max-zones zijn je geboortedatum en geslacht nodig.</p>'
+            category = (
+                f'<strong class="fitness-category">{FITNESS_RATINGS[rating["category"]]}</strong>'
+            )
+            arc = vo2_gauge(vo2["value"], rating["thresholds"])
         elif vo2.get("rating_unavailable") == "age_outside_published_reference":
             hint = '<p class="muted chart-note">Garmin geeft VO₂max-zones voor leeftijden van 20 tot en met 79 jaar.</p>'
-        edit = ""
         if sport in {"running", "cycling"}:
-            edit = vo2_profile_dialog(
-                csrf,
-                profile,
-                report["as_of_date"],
-                missing=vo2.get("rating_unavailable") == "athlete_profile_incomplete",
-            )
-        gauge = (
+            missing = vo2.get("rating_unavailable") == "athlete_profile_incomplete"
+            edit_profile = vo2_profile_dialog(csrf, profile, report["as_of_date"], missing=missing)
+            if missing:
+                hint = '<p class="muted chart-note">Voor de VO₂max-zones zijn je geboortedatum en geslacht nodig.</p>'
+                action, edit_profile = edit_profile, ""
+        number = format_number(vo2["value"], 1)
+        value = f'<p class="fitness-vo2-value">{number} <small>{text(vo2["unit"])}</small></p>'
+        face = f'<div class="fitness-dial">{arc}{value}</div>' if arc else value
+        vo2_view = (
             '<div class="fitness-vo2"><h3>Garmin VO₂max-schatting</h3>'
-            f'<p class="card-value">{measure(vo2["value"], vo2["unit"], 1)}</p>{face}'
-            f'<span class="muted chart-note">{fitness_date(vo2["date"])}</span>{hint}{edit}</div>'
+            f'{face}<div class="fitness-caption">{category}{fitness_date(vo2["date"])}</div>{hint}{action}'
         )
-    freshness = ""
+        if dashboard:
+            end = date.fromisoformat(report["as_of_date"])
+            points = {
+                point["date"]: point["value"]
+                for point in report.get("history", {}).get("vo2_max", [])
+            }
+            vo2_view += mini_trend(
+                [points.get(day.isoformat()) for day in calendar_days(previous_date(end, 41), end)]
+            )
+        vo2_view += "</div>"
+
     threshold = report.get("garmin_threshold", {})
-    if synced := max(
-        (threshold[key] for key in ("history_fetched_at", "latest_fetched_at") if key in threshold),
+    synced = max(
+        (
+            threshold[key]
+            for key in ("history_fetched_at", "latest_fetched_at")
+            if threshold.get(key)
+        ),
         default=None,
-    ):
+    )
+    freshness = warning = ""
+    if synced:
         freshness = (
             '<p class="muted chart-note"><span>Garmin-drempels laatst gesynchroniseerd op</span> '
             f"{text(clock_time(synced, zone))}</p>"
         )
     if threshold.get("history_error"):
-        freshness += '<p class="muted chart-note">De laatste synchronisatie van de Garmin-drempelhistorie is mislukt.</p>'
-    if not (gauge or metrics or freshness):
+        warning = "De laatste synchronisatie van de Garmin-drempelhistorie is mislukt."
+    elif synced and datetime.fromisoformat(synced).astimezone(zone).date() < date.fromisoformat(
+        report["as_of_date"]
+    ) - timedelta(days=2):
+        warning = "De Garmin-drempels zijn al meer dan twee dagen niet bijgewerkt."
+    details_view = ""
+    if athlete_references or freshness or edit_profile:
+        metrics = (
+            f'<dl class="metrics">{"".join(athlete_references)}</dl>' if athlete_references else ""
+        )
+        details_view = (
+            '<details class="fitness-secondary"><summary>Profiel en gegevensbron</summary>'
+            f"{metrics}{freshness}{edit_profile}</details>"
+        )
+    if not (vo2_view or performance_view or details_view or warning):
         return ""
+    warning_view = f'<p class="fitness-warning" role="status">{warning}</p>' if warning else ""
     link = f'<a href="/performance?sport={sport}">Naar prestaties</a>' if dashboard else ""
-    readings = "".join(
-        f'<div><dt>{label}</dt><dd>{value}<span class="muted fitness-detail">{detail}</span></dd></div>'
-        for label, value, detail in metrics
-    )
     return f"""<section class="panel fitness-current" id="current-fitness">
 <div class="heading"><div><h2>Actuele conditie</h2><p class="muted">{PERFORMANCE_SPORTS[sport]}</p></div>{link}</div>
-<div class="fitness-grid">{gauge}{f'<dl class="metrics">{readings}</dl>' if readings else ""}</div>{freshness}</section>"""
+<div class="fitness-grid">{vo2_view}{performance_view}</div>{warning_view}{details_view}</section>"""
 
 
 def fitness_history_panel(report: dict[str, Any], dates: list[date]) -> str:
@@ -3159,14 +3280,24 @@ def fitness_history_panel(report: dict[str, Any], dates: list[date]) -> str:
         points = {point["date"]: point["value"] for point in observations}
         unit = "min/km" if key == "threshold_pace" else observations[0]["unit"]
         values = [points.get(day.isoformat()) for day in dates]
-        chart = chart_series(label, unit, dates, values)
-        charts.append(
-            f'<div id="threshold-pace-history">{chart}</div>' if key == "threshold_pace" else chart
+        if not any(value is not None for value in values):
+            continue
+        latest_day, latest_value = next(
+            (day, points[day.isoformat()]) for day in reversed(dates) if day.isoformat() in points
         )
+        reading = (
+            per_km(latest_value)
+            if unit == "min/km"
+            else measure(latest_value, unit, 2 if unit == "W/kg" else 1 if key == "vo2_max" else 0)
+        )
+        context = f'<p class="muted chart-reading"><span>Laatste in deze periode</span> · <strong>{reading}</strong> · {display_date(latest_day)}</p>'
+        identifier = ' id="threshold-pace-history"' if key == "threshold_pace" else ""
+        chart = chart_series(label, unit, dates, values, reading=context)
+        charts.append(f"<div{identifier}>{chart}</div>")
     if not charts:
         return ""
     return f"""<section class="panel" id="fitness-history"><h2>Conditieontwikkeling in gekozen periode</h2>
-<div class="health-charts">{"".join(charts)}</div></section>"""
+<div class="health-charts performance-charts">{"".join(charts)}</div></section>"""
 
 
 ENVIRONMENT_LABELS = {
@@ -3288,7 +3419,7 @@ def sport_section(report: dict[str, Any], dates: list[date], sport: str, extra: 
 <p class="insight">Trend: {AEROBIC_STATUS[report["assessment"]]}</p>
 <p>{counts["eligible_efficiency_activities"]} vergelijkbare activiteiten{" · vergeleken bij " + " · ".join(part for part in compared if part) if any(compared) else ""}</p>
 {f'<ul class="aerobic-changes">{lines}</ul>' if lines else ""}
-<div class="health-charts">{charts}{extra}</div>{'<p class="muted">Nog geen vergelijkbare activiteiten in deze periode.</p>' if not charts and not extra else ""}
+<div class="health-charts performance-charts">{charts}{extra}</div>{'<p class="muted">Nog geen vergelijkbare activiteiten in deze periode.</p>' if not charts and not extra else ""}
 <details><summary>Hoe de vergelijking werkt</summary>
 <p>Activiteiten beoordeeld: {counts["activities_evaluated"]} · geschikt: {counts["eligible_efficiency_activities"]}</p>
 <ul>{metric_counts}</ul>{f"<p>Niet meegeteld:</p><ul>{exclusions}</ul>" if exclusions else ""}
@@ -3475,7 +3606,7 @@ def performance_view(
         "Prestaties",
         f"""<div class="heading page-intro"><div><h1>Prestaties</h1><p class="muted">{text(period_title(period, start, stop))}</p></div></div>{controls}
 {fitness}{efficiency_view}
-<section class="panel"><h2>Afstand en wedstrijden</h2><div class="health-charts">{distance_chart}</div>
+<section class="panel"><h2>Afstand en wedstrijden</h2><div class="health-charts performance-charts">{distance_chart}</div>
 <details><summary>Wedstrijden</summary>{races}</details></section>
 <details class="panel"><summary>Loopvolume en regelmaat</summary>{trends}</details>""",
     )

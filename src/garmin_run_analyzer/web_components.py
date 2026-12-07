@@ -4,6 +4,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from html import escape
 from itertools import pairwise
+from math import cos, pi, sin
 from sqlite3 import Row
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -552,7 +553,9 @@ def table(headers: tuple[str, ...], rows: Sequence[tuple[str, ...]]) -> str:
     return f'<div class="table-scroll"><table><thead><tr>{headings}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
-def health_chart(label: str, unit: str, data: dict[str, Any], link: str = "") -> str:
+def health_chart(
+    label: str, unit: str, data: dict[str, Any], link: str = "", *, reading: str = ""
+) -> str:
     title = f'<a href="{text(link)}">{text(label)}</a>' if link else text(label)
     chart_data = {"label": translate(label), "unit": translate(unit), **data}
     if "overlayLabels" in data:
@@ -562,7 +565,7 @@ def health_chart(label: str, unit: str, data: dict[str, Any], link: str = "") ->
     if data.get("links"):
         instruction += " Druk op Enter om de gekozen datum te openen."
     return f'''<div class="chart" data-health-chart="{chart}" hidden><h3>{title} <span class="muted">{text(unit)}</span></h3>
-<div class="chart-frame"><canvas tabindex="0" aria-label="{text(label)}. {instruction}"></canvas>
+{reading}<div class="chart-frame"><canvas tabindex="0" aria-label="{text(label)}. {instruction}"></canvas>
 <output class="chart-tooltip" aria-live="polite" hidden></output></div></div>'''
 
 
@@ -647,6 +650,7 @@ def chart_series(
     overlays: Sequence[Sequence[float | None]] = (),
     overlay_labels: Sequence[str] = (),
     scatter: bool = False,
+    reading: str = "",
 ) -> str:
     if not any(value is not None for value in values):
         return ""
@@ -663,6 +667,7 @@ def chart_series(
             "overlayLabels": list(overlay_labels),
             **({"scatter": True} if scatter else {}),
         },
+        reading=reading,
     )
 
 
@@ -677,20 +682,50 @@ def vo2_gauge_positions(value: float, thresholds: Sequence[float]) -> tuple[list
 def vo2_gauge(value: float, thresholds: Sequence[float]) -> str:
     boundaries, marker = vo2_gauge_positions(value, thresholds)
     colors = ("poor", "fair", "good", "excellent", "superior")
+
+    def point(position: float) -> tuple[float, float]:
+        return 100 - 87 * cos(pi * position), 98 - 87 * sin(pi * position)
+
     bands = "".join(
-        f'<rect class="fitness-band-{category}" x="{start * 1000:.3f}" y="9" '
-        f'width="{(stop - start) * 1000:.3f}" height="12"/>'
+        f'<path class="fitness-band-{category}" d="M {point(start)[0]:.3f} {point(start)[1]:.3f} '
+        f'A 87 87 0 0 1 {point(stop)[0]:.3f} {point(stop)[1]:.3f}"/>'
         for category, start, stop in zip(colors, boundaries[:-1], boundaries[1:], strict=True)
     )
-    x = marker * 1000
+    x, y = point(marker)
     return (
-        '<svg class="fitness-gauge" viewBox="-8 0 1016 30" preserveAspectRatio="none" '
-        f'aria-hidden="true">{bands}'
-        f'<line x1="{x:.3f}" x2="{x:.3f}" y1="3" y2="27"/></svg>'
+        f'<svg class="fitness-gauge" viewBox="0 0 200 108" aria-hidden="true">{bands}'
+        f'<circle class="fitness-gauge-marker" cx="{x:.3f}" cy="{y:.3f}" r="6"/></svg>'
     )
 
 
-def kpi_strip(items: Iterable[tuple[str, str, str | Sequence[str]]]) -> str:
+def mini_trend(values: Sequence[float | None]) -> str:
+    observed = [(index, value) for index, value in enumerate(values) if value is not None]
+    if len(observed) < 3:
+        return ""
+    low, high = min(value for _, value in observed), max(value for _, value in observed)
+    span = high - low
+    points = [
+        (
+            index,
+            2 + 96 * index / (len(values) - 1),
+            12 if not span else 21 - 18 * (value - low) / span,
+        )
+        for index, value in observed
+    ]
+    segments = "".join(
+        f'<line class="{"trend-gap" if right != left + 1 else "trend-segment"}" '
+        f'x1="{x:.1f}" y1="{y:.1f}" x2="{next_x:.1f}" y2="{next_y:.1f}"/>'
+        for (left, x, y), (right, next_x, next_y) in pairwise(points)
+    )
+    dots = "".join(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="1.25"/>' for _, x, y in points)
+    return f'<svg class="mini-trend" viewBox="0 0 100 24" aria-hidden="true">{segments}{dots}</svg>'
+
+
+def kpi_strip(
+    items: Iterable[tuple[str, str, str | Sequence[str]]],
+    *,
+    trends: Mapping[str, str] | None = None,
+) -> str:
     """Render labelled values; a sequence of notes keeps each note separately translatable."""
 
     def notes(note: str | Sequence[str]) -> str:
@@ -698,10 +733,12 @@ def kpi_strip(items: Iterable[tuple[str, str, str | Sequence[str]]]) -> str:
             return text(note)
         return " · ".join(f"<span>{text(item)}</span>" for item in note)
 
+    trends = trends or {}
     return (
         '<dl class="kpi-strip">'
         + "".join(
-            f"<div><dt>{text(label)}</dt><dd>{text(value)}</dd><small>{notes(note)}</small></div>"
+            f"<div><dt>{text(label)}</dt><dd>{text(value)}</dd>{trends.get(label, '')}"
+            f"{f'<small>{notes(note)}</small>' if note else ''}</div>"
             for label, value, note in items
         )
         + "</dl>"

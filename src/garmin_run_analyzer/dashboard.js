@@ -278,9 +278,10 @@ function addExpandButton(node, heading) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "secondary chart-expand";
-  button.textContent = ui("Vergroten", "Enlarge");
+  button.textContent = "⤢";
   const title = heading.textContent.replace(/\s+/g, " ").trim();
   button.setAttribute("aria-label", ui(`${title} vergroten`, `Enlarge ${title}`));
+  button.title = button.getAttribute("aria-label");
   button.addEventListener("click", () => {
     if (!chartDialog.isConnected) document.body.append(chartDialog);
     const placeholder = document.createComment("expanded chart");

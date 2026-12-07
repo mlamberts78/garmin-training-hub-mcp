@@ -983,12 +983,12 @@ def progress_summary(report: dict[str, Any], *, title: str = "Voortgang", link: 
         )
         done = recorded[key]["recorded_sum"] if recorded else None
         value = formatter(done) if done is not None else "—"
-        if committed:
-            value += f" / {planned_amount(committed[key], formatter)}"
         state = adherence.get(sport, {})
         required = state.get("required", {})
         extra = state.get("additional", {})
         notes = []
+        if committed:
+            notes.append(f"Verplicht gepland {planned_amount(committed[key], formatter)}")
         if required.get("planned"):
             notes.append(f"{required['completed']} van {required['planned']} verplichte workouts")
         if (chosen := state.get("optional", {})).get("planned"):
@@ -1013,18 +1013,16 @@ def progress_summary(report: dict[str, Any], *, title: str = "Voortgang", link: 
         )
     total = (actual.get("total_duration_s") or {}).get("recorded_sum")
     target = planned["committed"]["total_duration_s"]
+    total_notes = ["alle sporten"]
+    if target["quality"] != "empty":
+        total_notes.insert(0, f"Verplicht gepland {planned_amount(target, duration)}")
     items.append(
-        (
-            "Totale trainingstijd",
-            (duration(total) if total is not None else "—")
-            + (f" / {planned_amount(target, duration)}" if target["quality"] != "empty" else ""),
-            ["alle sporten"],
-        )
+        ("Totale trainingstijd", duration(total) if total is not None else "—", total_notes)
     )
     return (
         f'<section class="panel planner-progress">{heading}{kpi_strip(items)}'
-        '<p class="muted chart-note">Totaal uitgevoerd / verplicht gepland. Hardlopen in kilometers, '
-        "andere sporten in tijd. Alleen gekoppelde activiteiten tellen als uitgevoerde workout.</p></section>"
+        '<p class="muted chart-note">De hoofdwaarden tonen alle uitgevoerde activiteiten. '
+        "Alleen gekoppelde activiteiten tellen als uitgevoerde workout.</p></section>"
     )
 
 

@@ -66,12 +66,12 @@ All examples use synthetic data. Select an image to open it at full size.
 
 | Training calendar | Performance |
 | --- | --- |
-| [![Weekly calendar with completed running, a scheduled threshold workout, local rowing, and a coaching update](docs/screenshots/calendar-en.png)](docs/screenshots/calendar-en.png) | [![Performance view with a VO₂ max gauge, dated threshold values and fitness trends](docs/screenshots/performance-en.png)](docs/screenshots/performance-en.png) |
+| [![Weekly calendar with running, cycling, rowing, and a coaching update](docs/screenshots/calendar-en.png)](docs/screenshots/calendar-en.png) | [![Performance view with a VO₂ max gauge, dated Garmin threshold values, and fitness trends](docs/screenshots/performance-en.png)](docs/screenshots/performance-en.png) |
 | See the training plan beside completed sessions. | Review the latest fitness readings and their development over the selected period. |
 
 | Activity details | Health and recovery |
 | --- | --- |
-| [![Cycling activity with speed, cadence, power, and a recording timeline](docs/screenshots/cycling-activity-en.png)](docs/screenshots/cycling-activity-en.png) | [![Weekly health view with HRV, sleep, and resting heart rate](docs/screenshots/health-en.png)](docs/screenshots/health-en.png) |
+| [![Cycling activity with speed, cadence, power, and a recording timeline](docs/screenshots/cycling-activity-en.png)](docs/screenshots/cycling-activity-en.png) | [![Health view with daily recovery, body composition, and period averages](docs/screenshots/health-en.png)](docs/screenshots/health-en.png) |
 | Inspect sport-specific measurements and recording coverage. | Open a measurement to review its history and recorded days. |
 
 [View a structured workout with step targets and estimated distance](docs/screenshots/workout-en.png).

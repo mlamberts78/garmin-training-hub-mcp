@@ -359,7 +359,8 @@ def test_progress_separates_required_optional_and_additional_training(tmp_path, 
         server.workouts = service
         week = request(server, "/planner?date=2026-11-30&period=week")[2]
         progress = week.split('class="panel planner-progress"', 1)[1].split("</section>", 1)[0]
-        assert "13,20 km / 34,00 km" in progress
+        assert "<dd>13,20 km</dd>" in progress
+        assert "<span>Verplicht gepland 34,00 km</span>" in progress
         assert "<span>1 van 3 verplichte workouts</span>" in progress
         assert "<span>extra 4,00 km</span>" in progress
         assert "<span>optioneel 0 van 1</span>" in progress
@@ -490,7 +491,7 @@ def test_health_overview_omits_empty_cards_and_keeps_detail_links(tmp_path, monk
             )
         page = request(server, "/health?period=week&date=2026-12-02")[2]
         assert "<h2>Herstelmetingen</h2>" in page and "49 bpm" not in page
-        assert "Geen meting in deze periode:" in page
+        assert '<details class="health-missing"><summary>Ontbrekende metingen</summary>' in page
         assert 'metric=hrv_nightly_average">Nachtelijke HRV</a>' in page
-        assert "Geen metingen in deze periode voor" in page and "<h2>Slaap</h2>" not in page
-        assert page.count("<h2>Herstel</h2>") == 1
+        assert "Rubrieken zonder metingen" in page and "<h2>Slaap</h2>" not in page
+        assert page.count("<h2>Herstel rond de gekozen datum</h2>") == 1

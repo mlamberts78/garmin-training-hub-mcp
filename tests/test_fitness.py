@@ -10,6 +10,7 @@ from test_dashboard import configure, request
 from test_workouts import setup
 
 from garmin_run_analyzer.config import AthleteProfile, Config
+from garmin_run_analyzer.dashboard import current_fitness_panel
 from garmin_run_analyzer.fitness import VO2_PROFILE_KEY, fitness_indicators, vo2_rating
 from garmin_run_analyzer.garmin import Activity, Run
 from garmin_run_analyzer.mcp_server import RunReports
@@ -17,11 +18,56 @@ from garmin_run_analyzer.planner_preferences import PREFERENCES_KEY
 from garmin_run_analyzer.planner_review import coaching_context
 from garmin_run_analyzer.store import open_store
 from garmin_run_analyzer.util import compact
-from garmin_run_analyzer.web_components import vo2_gauge_positions
+from garmin_run_analyzer.web_components import mini_trend, vo2_gauge_positions
 
 NOW = datetime(2026, 12, 2, 17, tzinfo=UTC)
 ZONE = ZoneInfo("Europe/Amsterdam")
 PROFILE = AthleteProfile(birth_date=date(1978, 12, 15), vo2_reference_sex="male")
+
+
+@pytest.mark.parametrize("dated_hr, configured_hr", [(162, 162), (162, 165), (None, 162)])
+def test_current_fitness_distinguishes_dated_and_configured_thresholds(dated_hr, configured_hr):
+    def measurement(value, unit, day):
+        return {"value": value, "unit": unit, "date": day, "source": "garmin_connect"}
+
+    current = {
+        "threshold_power": measurement(352, "W", "2026-11-20"),
+        "threshold_power_per_kg": measurement(4.77, "W/kg", "2026-11-23")
+        | {"weight_date": "2026-11-21"},
+    }
+    if dated_hr:
+        current["threshold_hr"] = measurement(dated_hr, "bpm", "2026-11-20")
+    report = {
+        "as_of_date": "2026-12-02",
+        "current": current,
+        "references": {
+            "threshold_hr": {
+                "value": configured_hr,
+                "unit": "bpm",
+                "source": "garmin_hr_zones",
+                "checked_at": NOW.isoformat(),
+            }
+        },
+        "garmin_threshold": {"history_fetched_at": "2026-11-25T10:00:00+00:00"},
+    }
+    page = current_fitness_panel(report, "running", ZONE, csrf="", profile=(None, ""))
+    primary, secondary = page.split('<details class="fitness-secondary">')
+    assert primary.count("162 bpm") == 1 and "165 bpm" not in primary
+    assert ("165 bpm" in secondary) == (dated_hr == 162 and configured_hr == 165)
+    assert ("Volgens Garmin-zoneprofiel" in primary) == (dated_hr is None)
+    assert "<dt>Relatief drempelvermogen</dt>" not in primary
+    assert '352 W<span class="fitness-relative">4,77 W/kg' in primary
+    assert all(f'datetime="2026-11-{day}"' in primary for day in (20, 21, 23))
+    assert 'role="status"' in primary and "meer dan twee dagen niet bijgewerkt" in primary
+    assert "laatst gesynchroniseerd" in secondary
+
+
+def test_mini_trend_uses_only_recorded_values_and_marks_gaps():
+    assert mini_trend([None, 10, None, 12]) == ""
+    svg = mini_trend([None, 10, 0, None, 12])
+    assert svg.count("<circle") == 3
+    assert svg.count('class="trend-gap"') == 1
+    assert 'aria-hidden="true"' in svg
 
 
 def seed_fitness(config: Config) -> None:
@@ -175,23 +221,23 @@ def test_dashboard_performance_and_coaching_share_the_cached_fitness(tmp_path, m
         assert 'id="current-fitness"' not in request(server, "/")[2]
         seed_fitness(server.config)
         home = request(server, "/?period=month&date=2026-10-15&lang=en")[2]
-        assert "Current Fitness" in home and "49.7 mL/kg/min" in home
+        assert "Current Fitness" in home and "49.7 <small>mL/kg/min</small>" in home
         assert "Excellent" in home and "27 November 2026" in home
         assert '<a href="/performance?sport=running">Go to performance</a>' in home
         page = request(server, "/performance?period=month&date=2026-10-15&lang=en")[2]
-        assert "49.7 mL/kg/min" in page and 'id="fitness-history"' not in page
+        assert "49.7 <small>mL/kg/min</small>" in page and 'id="fitness-history"' not in page
         assert "4:10 /km" in page and "4.50 W/kg" in page
         url = "/performance?period=rolling90&date=2026-11-29"
         assert f'<a href="{url.replace("&", "&amp;")}#threshold-pace-history">4:10 /km</a>' in home
         history = request(server, f"{url}&lang=en")[2]
         assert 'id="threshold-pace-history"' in history and "Lactate threshold pace" in history
         row_page = request(server, "/performance?sport=rowing&lang=en")[2]
-        assert "42.8 mL/kg/min" in row_page and "14 July 2026" in row_page
+        assert "42.8 <small>mL/kg/min</small>" in row_page and "14 July 2026" in row_page
         assert 'class="fitness-gauge"' not in row_page
         with open_store(tmp_path, write=True) as store, store.db:
             store.set_meta(PREFERENCES_KEY, '{"primary_sport":"cycling"}')
         bike_home = request(server, "/?lang=en")[2]
-        assert "47.2 mL/kg/min" in bike_home and "246 W" in bike_home
+        assert "47.2 <small>mL/kg/min</small>" in bike_home and "246 W" in bike_home
         assert '<a href="/performance?sport=cycling">Go to performance</a>' in bike_home
 
     service, _ = setup(tmp_path)

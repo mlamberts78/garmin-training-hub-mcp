@@ -248,7 +248,7 @@ def test_additional_sports_schedule_locally_and_count_in_calendar_totals(tmp_pat
         assert all(
             label in calendar for label in ("Wandelen", "Trektocht", "Zwemmen", "Krachttraining")
         )
-        assert "20:00 / 2:00:00" in calendar
+        assert "<dd>20:00</dd>" in calendar and "Verplicht gepland 2:00:00" in calendar
         assert request(server, "/planner/preferences")[0] == 200
 
 
@@ -1317,7 +1317,8 @@ def test_calendar_shows_stored_metrics_status_and_compact_month_entries(tmp_path
         assert "0,00 km" not in walk and "0:00" not in walk and "Extra activiteit" in walk
         assert "<strong>Week 49</strong>" in week and "30 november 2026 t/m 6 december 2026" in week
         progress = week.split('class="panel planner-progress"', 1)[1].split("</section>", 1)[0]
-        assert "10,00 km / ca." in progress and "1 van 1 verplichte workouts" in progress
+        assert "<dd>10,00 km</dd>" in progress and "Verplicht gepland ca." in progress
+        assert "1 van 1 verplichte workouts" in progress
         assert "<dd>25:00</dd>" in progress and "1 niet gepland" in progress
         assert "Totale trainingstijd" in progress
         assert week.index("planner-progress") < week.index('<div class="planner-calendar">')
