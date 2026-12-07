@@ -13,6 +13,12 @@ if (vo2Profile) {
   vo2Profile.querySelector("[data-vo2-profile-close]").addEventListener("click", () => vo2Profile.close());
 }
 
+// Editing the start date selects a custom range; choosing a preset keeps the shown end date.
+for (const form of document.querySelectorAll("[data-period-form]")) {
+  const period = form.elements.period;
+  form.elements.from.addEventListener("input", () => { period.value = "custom"; });
+}
+
 for (const button of document.querySelectorAll("button[data-confirm]")) {
   button.form.addEventListener("submit", (event) => {
     if (event.submitter === button && !window.confirm(button.dataset.confirm)) event.preventDefault();
@@ -192,11 +198,17 @@ function strideFor(count, capacity, options = [1, 2, 3, 4, 6, 8, 12, 13, 26, 52]
 function dateTicks(days, capacity) {
   if (!days.length) return [];
   const gaps = days.slice(1).map((day, index) => (day - days[index]) / DAY_MS).sort((a, b) => a - b);
-  const weekly = gaps.length > 0 && gaps[Math.floor(gaps.length / 2)] >= 6;
+  const typicalGap = gaps.length > 0 ? gaps[Math.floor(gaps.length / 2)] : 0;
+  const weekly = typicalGap >= 6 && typicalGap <= 8;
+  if (typicalGap >= 365) {
+    const years = days.map((day, index) => ({ index, day, main: String(new Date(day).getUTCFullYear()), sub: "" }));
+    const stride = strideFor(years.length, capacity, [1, 2, 5, 10]);
+    return years.filter((_, position) => (years.length - 1 - position) % stride === 0);
+  }
   const span = (days.at(-1) - days[0]) / DAY_MS;
   let candidates;
   let showSub = "change";
-  if (weekly) {
+  if (weekly && span <= 370) {
     candidates = days.map((day, index) => ({ index, day, main: `wk ${isoWeek(day)}`, sub: monthLabel(day) }));
   } else if (span <= 14) {
     candidates = days.map((day, index) => {
@@ -209,9 +221,11 @@ function dateTicks(days, capacity) {
       ? [{ index, day, main: `wk ${isoWeek(day)}`, sub: `${new Date(day).getUTCDate()} ${monthLabel(day)}` }]
       : []);
   } else {
+    // Long weekly series label the first week of each month, like monthly series.
     candidates = days.flatMap((day, index) => {
       const value = new Date(day);
-      return value.getUTCDate() === 1 ? [{ index, day, main: monthLabel(day), sub: String(value.getUTCFullYear()) }] : [];
+      const first = weekly ? index === 0 || new Date(days[index - 1]).getUTCMonth() !== value.getUTCMonth() : value.getUTCDate() === 1;
+      return first ? [{ index, day, main: monthLabel(day), sub: String(value.getUTCFullYear()) }] : [];
     });
     const stride = strideFor(candidates.length, capacity, [1, 2, 3, 6, 12]);
     return candidates
@@ -500,7 +514,7 @@ for (const [chart, data] of healthCharts) {
   const {
     points, label, unit, start, end, timestamps, timezone,
     links = [], overlays = [], overlayLabels = [], markers = [], stacks = [], dates = [],
-    scatter = false,
+    scatter = false, resolution = "day", counts = [],
   } = data;
   const canvas = chart.querySelector("canvas");
   const context = canvas?.getContext("2d");
@@ -538,10 +552,18 @@ for (const [chart, data] of healthCharts) {
     return unit ? `${number.format(value)} ${unit}` : number.format(value);
   }
 
+  function bucketLabel(index) {
+    const day = dates.length ? Date.parse(dates[index]) : startDay + index * DAY_MS;
+    let label = date.format(day);
+    if (resolution === "week") label = `${ui("Week", "Week")} ${isoWeek(day)} · ${ui("vanaf", "from")} ${label}`;
+    if (resolution === "month") label = monthLabel(day, true);
+    if (resolution === "year") label = String(new Date(day).getUTCFullYear());
+    if (counts.length) label += ` · ${counts[index]} ${counts[index] === 1 ? ui("meting", "reading") : ui("metingen", "readings")}`;
+    return label;
+  }
+
   function tooltipText(index) {
-    const when = timestamp
-      ? timestamp.format(Date.parse(timestamps[index]))
-      : date.format(dates.length ? Date.parse(dates[index]) : startDay + index * 86400000);
+    const when = timestamp ? timestamp.format(Date.parse(timestamps[index])) : bucketLabel(index);
     if (stacks.length) {
       return [when, ...stacks[index].map((value, phase) => `${phases[phase]}: ${readingLabel(value)}`)].join("\n");
     }

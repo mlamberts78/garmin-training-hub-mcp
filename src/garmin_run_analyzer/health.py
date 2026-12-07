@@ -63,13 +63,15 @@ def previous_date(day: date, count: int) -> date:
     return date.fromordinal(max(1, day.toordinal() - count))
 
 
-def read_health_cache(store: Store, timezone: str, start: date, end: date) -> Cache:
+def read_health_cache(
+    store: Store, timezone: str, start: date, end: date, *, series: bool = True
+) -> Cache:
     return {
         (date.fromisoformat(row["day"]), row["dataset"]): (
             row["fetched"],
             json.loads(row["payload"]) if row["payload"] else None,
         )
-        for row in store.cached_health(timezone, start.isoformat(), end.isoformat())
+        for row in store.cached_health(timezone, start.isoformat(), end.isoformat(), series=series)
     }
 
 

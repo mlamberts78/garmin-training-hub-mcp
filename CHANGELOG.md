@@ -7,6 +7,7 @@
 - Present Garmin Training Hub in English and Dutch, with a shared day, week, month, year, and rolling-period picker. Show today's plan, completed activities, upcoming events, and the applicable coaching update on the dashboard.
 - Import Garmin activities across sports and automatically enrich recent and historical summaries with available FIT data. Show sport-specific charts, laps, training effects, zone time, and data coverage. Add on-demand sync and retry controls with import status.
 - Compare volume, time, load, and health across periods. Keep running variants and other sports filterable, and show planned and completed training alongside optional sessions.
+- Select the last 6 or 12 months, the last 2 or 3 years, all stored history, or a custom inclusive date range on Dashboard, Training, Performance, and Health. Carry the range between these pages, aggregate long-term charts per week, month, or year with reading counts, and show where stored history begins.
 - Group current coaching and health updates with the other current dashboard cards, align adjacent cards, and add progress bars that separate recorded volume from completed required workouts.
 
 ### Performance and recovery

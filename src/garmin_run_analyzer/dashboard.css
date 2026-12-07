@@ -180,6 +180,15 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .period-navigation { gap: .4rem; }
 .period-current { padding-inline: .35rem; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .period-picker-actions { font-size: .9rem; }
+.period-form { gap: .5rem .7rem; }
+.period-form label { display: inline-flex; align-items: center; white-space: nowrap; }
+.period-coverage { margin: .4rem 0 0; }
+@media (max-width: 40rem) {
+  .period-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .period-form label { display: grid; gap: .2rem; white-space: normal; }
+  .period-form select, .period-form input[type="date"] { width: 100%; margin-inline-start: 0; }
+  .period-form button { grid-column: 1 / -1; justify-content: center; }
+}
 #archive { margin-bottom: 1.15rem; }
 #archive h3 { margin-block: 0 .4rem; }
 #archive p + p { margin-top: .45rem; }

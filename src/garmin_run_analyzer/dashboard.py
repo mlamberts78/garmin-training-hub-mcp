@@ -10,6 +10,7 @@ import threading
 from bisect import bisect_left
 from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
@@ -107,16 +108,24 @@ from .util import (
 )
 from .web_components import (
     ANALYSIS_MARKDOWN,
+    HISTORY_PERIODS,
     PERIOD_CHOICES,
+    RESOLUTION_LABELS,
     ROLLING_DAYS,
+    ROLLING_MONTHS,
     RUN_NAMES,
     activity_measurements,
     activity_name,
     activity_rate,
     analysis_link,
+    bucket_data,
+    bucket_label,
+    bucket_start,
+    chart_resolution,
     chart_series,
     clock_time,
     coaching_update_panel,
+    custom_start,
     display_date,
     display_month,
     display_range,
@@ -132,7 +141,9 @@ from .web_components import (
     mini_trend,
     per_km,
     period_bounds,
+    period_label,
     period_picker,
+    resample,
     running_distribution,
     table,
     text,
@@ -173,7 +184,13 @@ REMOVE_CHATGPT_ANALYSIS_PATH = re.compile(
 )
 WEEK_PATH = re.compile(r"/weeks/([0-9]{4}-[0-9]{2}-[0-9]{2})")
 CALENDAR_PERIODS = ("day", "week", "month")
-SUMMARY_PERIODS = {*PERIOD_CHOICES, *ROLLING_DAYS, "custom"}
+SUMMARY_PERIODS = {*HISTORY_PERIODS, *ROLLING_DAYS}
+# Longer periods skip comparisons with earlier periods and bulk Garmin refresh actions.
+COMPARABLE_DAYS = 366
+ACTIVITY_TABLE_LIMIT = 100
+FRIEL_REFERENCE_LIMIT = 30
+# Periods longer than twelve weeks chart their own range instead of the last twelve weeks.
+DEVELOPMENT_DAYS = 84
 COMPARISON_COLUMNS = 6
 COMPARISON_HEALTH = (
     ("Slaap totaal", "sleep_duration", sum),
@@ -632,11 +649,42 @@ def steps_average_note(values: Sequence[float]) -> str:
     )
 
 
-def health_url(day: date, period: str | int, metric: str = "") -> str:
+def health_url(day: date, period: str | int, metric: str = "", start: date | None = None) -> str:
     parameter = "days" if isinstance(period, int) else "period"
-    return f"/health?date={day.isoformat()}&{parameter}={period}" + (
-        f"&metric={metric}" if metric else ""
+    return (
+        f"/health?date={day.isoformat()}&{parameter}={period}"
+        + range_start(period, start)
+        + (f"&metric={metric}" if metric else "")
     )
+
+
+def range_start(period: str | int, start: date | None) -> str:
+    """The start parameter that keeps a custom range in links."""
+    return f"&from={start.isoformat()}" if period == "custom" and start is not None else ""
+
+
+def health_history_start(config: Config, metric: str = "") -> date | None:
+    """First stored health day, limited to the metric or body composition when one is shown."""
+    if not (config.data / "analyzer.sqlite3").is_file():
+        return None
+    composition = metric == BODY_COMPOSITION_VIEW
+    with open_store(config.data) as store:
+        first = store.health_history_start(
+            config.timezone, "" if composition else metric, "weight" if composition else ""
+        )
+    return date.fromisoformat(first) if first else None
+
+
+def activity_history_start(config: Config, sport: str = "") -> date | None:
+    """First local day with a stored activity, optionally limited to one sport."""
+    if not (config.data / "analyzer.sqlite3").is_file():
+        return None
+    with open_store(config.data) as store:
+        rows = store.activity_kinds()
+    starts = [row["first_started"] for row in rows if in_sport(row, sport)]
+    if not starts:
+        return None
+    return datetime.fromtimestamp(min(starts), ZoneInfo(config.timezone)).date()
 
 
 def health_archive(config: Config, selected: date, today: date, metric: str) -> str:
@@ -682,35 +730,40 @@ def body_composition_detail(
     period: str | int,
     reference: dict[date, dict[str, Any]],
     cache: Cache,
+    resolution: str = "day",
+    first: date | None = None,
 ) -> str:
-    start, end = next(iter(history)), next(reversed(history))
-    dates = [health_url(day, "day", BODY_COMPOSITION_VIEW) for day in history]
+    link_period = "day" if resolution == "day" else resolution
     charts = []
     has_gaps = False
     for metric, label in WEIGH_IN_LABELS.items():
-        points = [values.get(metric) for values in history.values()]
-        has_gaps |= reading_gap(points)
+        data = history_chart_data(
+            history,
+            metric,
+            resolution,
+            lambda day: health_url(day, link_period, BODY_COMPOSITION_VIEW),
+        )
+        if resolution == "day":
+            # Daily charts keep the exact stored readings.
+            data["points"] = [values.get(metric) for values in history.values()]
+        has_gaps |= reading_gap(data["points"])
         charts.append(
             health_chart(
                 label,
                 WEIGH_IN_METRICS[metric].unit,
-                {
-                    "points": points,
-                    "start": start.isoformat(),
-                    "end": end.isoformat(),
-                    "links": dates,
-                },
-                health_url(selected, period, metric),
+                data,
+                health_url(selected, period, metric, first),
             )
         )
-    rows = [
-        (
-            f'<a href="{text(health_url(day, "day", BODY_COMPOSITION_VIEW))}">{display_date(day)}</a>',
-            *(health_value(values.get(key), WEIGH_IN_METRICS[key].unit) for key in WEIGH_IN_LABELS),
-        )
-        for day, values in reversed(history.items())
-    ]
-    readings = table(("Datum", *WEIGH_IN_LABELS.values()), rows)
+    readings = history_table(
+        history,
+        resolution,
+        link_period,
+        tuple(WEIGH_IN_LABELS),
+        tuple(WEIGH_IN_LABELS.values()),
+        {key: {"unit": WEIGH_IN_METRICS[key].unit} for key in WEIGH_IN_LABELS},
+        BODY_COMPOSITION_VIEW,
+    )
     changes = []
     for metric, label in WEIGH_IN_LABELS.items():
         unit = WEIGH_IN_METRICS[metric].unit
@@ -776,15 +829,123 @@ def body_composition_detail(
             and "body_fat_pct" in values
             else None
         )
-    fat_chart = chart_series("Afgeleide vetmassa", "kg", list(history), fat_mass)
+    buckets, fat_points, fat_counts = resample(list(history), fat_mass, resolution, "mean")
+    fat_chart = chart_series(
+        "Afgeleide vetmassa",
+        "kg",
+        buckets,
+        fat_points,
+        resolution=resolution,
+        counts=fat_counts,
+    )
     if fat_chart:
         fat_chart = f'<details><summary>Afgeleide vetmassa</summary>{fat_chart}<p class="muted chart-note">Gewicht × vetpercentage uit dezelfde weging.</p></details>'
     return f"""<section class="panel">
 {comparison}
 <p class="muted chart-note">Wijs een meetdatum aan, tik op de grafiek of gebruik de pijltjestoetsen om de drie waarden op dezelfde dag te bekijken.</p>
 <div class="composition-charts" data-linked-health-charts>{"".join(charts)}</div>
-{GAP_NOTE if has_gaps else ""}
-<details><summary>Dagelijkse metingen</summary>{readings}</details>{fat_chart}</section>"""
+{GAP_NOTE if has_gaps else ""}{resolution_note(resolution)}
+<details><summary>{history_summary(resolution)}</summary>{readings}</details>{fat_chart}</section>"""
+
+
+def history_axis(buckets: Sequence[date], resolution: str, counts: Sequence[int]) -> dict[str, Any]:
+    """Chart fields for weekly, monthly or yearly health points; daily charts need none."""
+    if resolution == "day":
+        return {}
+    return {"dates": [day.isoformat() for day in buckets], **bucket_data(resolution, counts)}
+
+
+def history_chart_data(
+    history: dict[date, dict[str, Any]],
+    key: str,
+    resolution: str,
+    link: Callable[[date], str],
+    divisor: float = 1,
+) -> dict[str, Any]:
+    """Daily readings, or their mean per week, month or year with the number of measured days."""
+    days = list(history)
+    values = [
+        round(row[key] / divisor, 2) if isinstance(row.get(key), int | float) else None
+        for row in history.values()
+    ]
+    buckets, points, counts = resample(days, values, resolution, "mean")
+    if resolution != "day":
+        points = [round(value, 2) if value is not None else None for value in points]
+    return {
+        "points": points,
+        "start": buckets[0].isoformat(),
+        "end": days[-1].isoformat(),
+        "links": [link(day) for day in buckets],
+        **history_axis(buckets, resolution, counts),
+    }
+
+
+def bucket_history(
+    history: dict[date, dict[str, Any]], resolution: str
+) -> list[tuple[date, dict[str, Any], int]]:
+    """Newest first: readings per day, or per bucket the mean of numeric readings, the latest
+    category and the number of days with any reading."""
+    if resolution == "day":
+        return [(day, values, int(bool(values))) for day, values in reversed(history.items())]
+    grouped: dict[date, list[dict[str, Any]]] = {}
+    for day, values in history.items():
+        grouped.setdefault(bucket_start(day, resolution), []).append(values)
+    result = []
+    for bucket, rows in grouped.items():
+        readings: dict[str, list[Any]] = {}
+        for values in rows:
+            for key, value in values.items():
+                readings.setdefault(key, []).append(value)
+        combined = {
+            key: mean(items) if all(isinstance(item, int | float) for item in items) else items[-1]
+            for key, items in readings.items()
+        }
+        result.append((bucket, combined, sum(bool(values) for values in rows)))
+    return list(reversed(result))
+
+
+def history_table(
+    history: dict[date, dict[str, Any]],
+    resolution: str,
+    link_period: str | int,
+    keys: Sequence[str],
+    labels: Sequence[str],
+    definitions: dict[str, dict[str, str]],
+    metric: str = "",
+) -> str:
+    """Daily readings, or per bucket the averages and the number of measured days."""
+    daily = resolution == "day"
+    rows = [
+        (
+            (
+                f'<a href="{text(health_url(day, link_period, metric))}">'
+                f"{display_date(day) if daily else text(bucket_label(day, resolution))}</a>"
+            ),
+            *(() if daily else (str(measured),)),
+            *(health_value(values.get(key), definitions[key]["unit"]) for key in keys),
+        )
+        for day, values, measured in bucket_history(history, resolution)
+    ]
+    headers = ("Datum",) if daily else ("Periode", "Meetdagen")
+    return table((*headers, *labels), rows)
+
+
+def history_summary(resolution: str) -> str:
+    return (
+        "Dagelijkse metingen"
+        if resolution == "day"
+        else f"Gemiddelden {RESOLUTION_LABELS[resolution]}"
+    )
+
+
+def resolution_note(resolution: str) -> str:
+    """Explain aggregated health charts; daily charts show the readings themselves."""
+    if resolution == "day":
+        return ""
+    return (
+        f'<p class="muted chart-note">Gemiddelde van de gemeten dagen {RESOLUTION_LABELS[resolution]}. '
+        "Dagen zonder meting tellen niet mee.</p>"
+    )
 
 
 def reading_gap(points: list[float | None]) -> bool:
@@ -847,30 +1008,35 @@ def health_metric_detail(
     history: dict[date, dict[str, Any]],
     sessions: list[sqlite3.Row],
     definitions: dict[str, dict[str, str]],
+    resolution: str = "day",
 ) -> str:
     label = HEALTH_LABELS[metric]
     key_unit = definitions[metric]["unit"]
     divisor = 3600 if key_unit == "s" else 1
     day_period = period if isinstance(period, int) else "day"
+    link_period = day_period if resolution == "day" else resolution
     unit = {"s": "h", "category": "", "score_0_100": "score / 100"}.get(
         key_unit, DISPLAY_UNITS.get(key_unit, key_unit)
     )
-    points = [
+
+    def link(day: date) -> str:
+        return health_url(day, link_period, metric)
+
+    daily_points = [
         round(row[metric] / divisor, 2) if isinstance(row.get(metric), int | float) else None
         for row in history.values()
     ]
+    data: dict[str, Any] = history_chart_data(history, metric, resolution, link, divisor)
+    points = data["points"]
     chart = ""
     note = GAP_NOTE if reading_gap(points) else ""
+    note += resolution_note(resolution)
     if any(point is not None for point in points):
-        data: dict[str, Any] = {
-            "points": points,
-            "start": next(iter(history)).isoformat(),
-            "end": end.isoformat(),
-            "links": [health_url(day, day_period, metric) for day in history],
-        }
         if metric == "hrv_nightly_average":
             data["overlays"] = [
-                [row.get(key) for row in history.values()]
+                history_chart_data(history, key, resolution, link)["points"]
+                if resolution != "day"
+                else [row.get(key) for row in history.values()]
                 for key in (
                     "hrv_7_day_average",
                     "hrv_baseline_balanced_low",
@@ -882,7 +1048,8 @@ def health_metric_detail(
         chart = health_chart(label, unit, data)
     summary = ""
     if metric == "steps" and len(history) > 1:
-        steps = [point for point in points if point is not None]
+        # Totals always use the daily readings, also when the chart shows averages.
+        steps = [point for point in daily_points if point is not None]
         if steps:
             coverage = f"{len(steps)} van {len(history)} meetdagen"
             summary = kpi_strip(
@@ -895,20 +1062,14 @@ def health_metric_detail(
     if metric == "resting_heart_rate":
         summary_key = "resting_or_min_heart_rate"
         keys.append(summary_key)
-        summary_points = [row.get(summary_key) for row in history.values()]
+        summary_data = history_chart_data(history, summary_key, resolution, link)
+        if resolution == "day":
+            summary_data["points"] = [row.get(summary_key) for row in history.values()]
+        summary_points = summary_data["points"]
         if any(value is not None for value in summary_points):
-            if not note and reading_gap(summary_points):
-                note = GAP_NOTE
-            chart += health_chart(
-                HEALTH_LABELS[summary_key],
-                "bpm",
-                {
-                    "points": summary_points,
-                    "start": next(iter(history)).isoformat(),
-                    "end": end.isoformat(),
-                    "links": [health_url(day, day_period, metric) for day in history],
-                },
-            )
+            if GAP_NOTE not in note and reading_gap(summary_points):
+                note = GAP_NOTE + note
+            chart += health_chart(HEALTH_LABELS[summary_key], "bpm", summary_data)
     if metric.startswith("hrv_"):
         keys += [
             key
@@ -939,6 +1100,21 @@ def health_metric_detail(
             else None
             for row in history.values()
         ]
+        days = list(history)
+        buckets = days
+        nights: list[int] = []
+        if resolution != "day":
+            # Average complete nights per bucket; incomplete nights stay out of every phase.
+            phase_means = [
+                resample(days, [stage[index] if stage else None for stage in stages], resolution)
+                for index in range(len(phases))
+            ]
+            buckets = phase_means[0][0]
+            stages = [
+                [round(value, 3) for value in stage] if None not in stage else None
+                for stage in zip(*(values for _, values, _ in phase_means), strict=True)
+            ]
+            nights = phase_means[0][2]
         if any(stage is not None for stage in stages):
             chart += health_chart(
                 "Slaapfasen",
@@ -946,20 +1122,22 @@ def health_metric_detail(
                 {
                     "points": [sum(stage) if stage is not None else None for stage in stages],
                     "stacks": stages,
-                    "start": next(iter(history)).isoformat(),
+                    "start": buckets[0].isoformat(),
                     "end": end.isoformat(),
-                    "links": [health_url(day, day_period, metric) for day in history],
+                    "links": [link(day) for day in buckets],
+                    **history_axis(buckets, resolution, nights),
                 },
             )
             chart += '<p class="muted">Diepe slaap is blauw, lichte slaap groen, REM-slaap paars en wakkere tijd goud.</p>'
-    rows = [
-        (
-            f'<a href="{text(health_url(day, day_period, metric))}">{display_date(day)}</a>',
-            *(health_value(row.get(key), definitions[key]["unit"]) for key in keys),
-        )
-        for day, row in reversed(history.items())
-    ]
-    content = table(("Datum", *(HEALTH_LABELS[key] for key in keys)), rows)
+    content = history_table(
+        history,
+        resolution,
+        link_period,
+        keys,
+        [HEALTH_LABELS[key] for key in keys],
+        definitions,
+        metric,
+    )
     timeline = ""
     if (period == "day" or isinstance(period, int)) and (
         metric.startswith("resting_")
@@ -1108,13 +1286,14 @@ def health_measurements(
     period: str | int,
     ready: bool,
     definitions: dict[str, dict[str, str]],
+    first: date | None = None,
 ) -> str:
     daily = period == "day" or isinstance(period, int)
     window = {selected: history[selected]} if daily else history
     available = {key for values in window.values() for key in values}
     composition_period = "month" if period == "day" else period
     composition_link = (
-        f'<a href="{text(health_url(selected, composition_period, BODY_COMPOSITION_VIEW))}">'
+        f'<a href="{text(health_url(selected, composition_period, BODY_COMPOSITION_VIEW, first))}">'
         f"{BODY_COMPOSITION_LABEL}</a>"
     )
     if not available:
@@ -1149,7 +1328,7 @@ def health_measurements(
         secondary: list[str] = []
         missing: list[str] = []
         for key, label in fields:
-            link = f'<a href="{text(health_url(selected, period, key))}">{text(label)}</a>'
+            link = f'<a href="{text(health_url(selected, period, key, first))}">{text(label)}</a>'
             if key not in available:
                 missing.append(link)
                 continue
@@ -1158,9 +1337,9 @@ def health_measurements(
             (primary if key in PRIMARY_HEALTH_METRICS else secondary).append(item)
         heading = composition_link if title == BODY_COMPOSITION_LABEL else text(title)
         if not primary and not secondary:
-            first = text(health_url(selected, period, fields[0][0]))
+            section = text(health_url(selected, period, fields[0][0], first))
             unmeasured.append(
-                heading if title == BODY_COMPOSITION_LABEL else f'<a href="{first}">{heading}</a>'
+                heading if title == BODY_COMPOSITION_LABEL else f'<a href="{section}">{heading}</a>'
             )
             continue
         if not primary:
@@ -1193,7 +1372,7 @@ def health_measurements(
             value, note = summary(key)
             other.append(
                 (
-                    f'<a href="{text(health_url(selected, period, key))}">{text(HEALTH_LABELS[key])}</a>',
+                    f'<a href="{text(health_url(selected, period, key, first))}">{text(HEALTH_LABELS[key])}</a>',
                     f"{value}{note}",
                 )
             )
@@ -1229,17 +1408,24 @@ def health_overview(
     csrf: str,
     metric: str = "",
     view: str = "",
+    *,
+    first: date | None = None,
+    coverage: date | None = None,
 ) -> str:
     zone = ZoneInfo(config.timezone)
     now = utcnow()
     today = now.astimezone(zone).date()
     composition = metric == BODY_COMPOSITION_VIEW
     legacy = isinstance(period, int)
-    start, stop = period_bounds(period, selected_date)
+    start, stop = period_bounds(period, selected_date, first)
     end = min(today, stop - timedelta(days=1))
     title = period_title(period, start, stop)
     day_period = period if legacy else "day"
     days = (end - start).days + 1
+    # Long periods chart weekly, monthly or yearly means; links keep a custom range.
+    resolution = chart_resolution(start, end)
+    link_period = day_period if resolution == "day" else resolution
+    here = start if period == "custom" else None
     cache: Cache = {}
     context: Cache = {}
     summary: dict[str, Any] = {}
@@ -1251,7 +1437,10 @@ def health_overview(
     if (config.data / "analyzer.sqlite3").is_file():
         with open_store(config.data) as store:
             ready = store.meta("initialized") is not None
-            cache = read_health_cache(store, config.timezone, start, end)
+            # Intraday series only matter for daily views, not for multi-year aggregates.
+            cache = read_health_cache(
+                store, config.timezone, start, end, series=resolution == "day"
+            )
             context_start = previous_date(end, 120 if composition else 45)
             context = (
                 cache
@@ -1324,7 +1513,7 @@ def health_overview(
 
     weight = ""
     if metric in ("", "weight_kg"):
-        weight_link = text(health_url(selected_date, period, "weight_kg"))
+        weight_link = text(health_url(selected_date, period, "weight_kg", here))
         heading = "Laatst opgeslagen weging"
         if not metric:
             heading = f'<a href="{weight_link}">{heading}</a>'
@@ -1355,7 +1544,7 @@ def health_overview(
             weight = f'<section class="panel"><h2>{heading}</h2><p class="muted">Tot en met de gekozen datum is geen weging opgeslagen.</p></section>'
 
     panels = (
-        health_measurements(history, selected_date, period, ready, definitions)
+        health_measurements(history, selected_date, period, ready, definitions, here)
         if not metric
         else ""
     )
@@ -1366,44 +1555,34 @@ def health_overview(
     charts = ""
     has_gaps = False
     for key, label, unit, divisor in HEALTH_TRENDS:
-        points = [round(row[key] / divisor, 2) if key in row else None for row in history.values()]
+        data = history_chart_data(
+            history,
+            key,
+            resolution,
+            partial(health_url, period=link_period, metric=key),
+            divisor,
+        )
+        points = data["points"]
         # A single reading is already shown as a value; a chart adds nothing.
         if sum(value is not None for value in points) >= 2:
             has_gaps |= reading_gap(points)
-            charts += health_chart(
-                label,
-                unit,
-                {
-                    "points": points,
-                    "start": start.isoformat(),
-                    "end": end.isoformat(),
-                    "links": [health_url(day, day_period, key) for day in history],
-                },
-                health_url(selected_date, period, key),
-            )
+            charts += health_chart(label, unit, data, health_url(selected_date, period, key, here))
     trends = ""
     if any(history.values()):
-        rows = [
+        readings = history_table(
+            history,
+            resolution,
+            link_period,
             (
-                f'<a href="{text(health_url(day, day_period))}">{display_date(day)}</a>',
-                *(
-                    health_value(row.get(key), definitions[key]["unit"])
-                    for key in (
-                        "hrv_nightly_average",
-                        "resting_or_min_heart_rate",
-                        "sleep_duration",
-                        "sleep_score",
-                        "stress_average",
-                        "steps",
-                        *WEIGH_IN_LABELS,
-                    )
-                ),
-            )
-            for day, row in reversed(history.items())
-        ]
-        readings = table(
+                "hrv_nightly_average",
+                "resting_or_min_heart_rate",
+                "sleep_duration",
+                "sleep_score",
+                "stress_average",
+                "steps",
+                *WEIGH_IN_LABELS,
+            ),
             (
-                "Datum",
                 "HRV",
                 "Rusthartslag of laagste hartslag",
                 "Slaap",
@@ -1412,11 +1591,11 @@ def health_overview(
                 "Stappen",
                 *WEIGH_IN_LABELS.values(),
             ),
-            rows,
+            definitions,
         )
         trends = f"""<section class="panel"><h2>Trends</h2><div class="health-charts health-trends">{charts}</div>
-{GAP_NOTE if has_gaps else ""}
-<details{" open" if not charts else ""}><summary>Dagelijkse metingen</summary>{readings}</details></section>
+{GAP_NOTE if has_gaps else ""}{resolution_note(resolution)}
+<details{" open" if not charts else ""}><summary>{history_summary(resolution)}</summary>{readings}</details></section>
 """
 
     recent_pending = health_request_path(config.data, today, RECENT_HEALTH_DAYS).is_file()
@@ -1443,14 +1622,15 @@ def health_overview(
         else ""
     )
     unsupported = ", ".join(UNSUPPORTED_LABELS[name] for name in UNSUPPORTED_METRICS)
+    overview = text(health_url(selected_date, period, start=here))
     groups = (
         '<nav class="tabs health-groups" aria-label="Gezondheidsweergaven">'
         + "".join(
             (
-                f'<a href="{text(health_url(selected_date, period))}"{" aria-current=page" if not view and not metric else ""}>Overzicht</a>',
-                f'<a href="{text(health_url(selected_date, period))}&amp;view=recovery"{" aria-current=page" if view == "recovery" else ""}>Herstel</a>',
-                f'<a href="{text(health_url(selected_date, period))}&amp;view=sleep"{" aria-current=page" if view == "sleep" else ""}>Slaap</a>',
-                f'<a href="{text(health_url(selected_date, period, BODY_COMPOSITION_VIEW))}"{" aria-current=page" if composition else ""}>Lichaamssamenstelling</a>',
+                f'<a href="{overview}"{" aria-current=page" if not view and not metric else ""}>Overzicht</a>',
+                f'<a href="{overview}&amp;view=recovery"{" aria-current=page" if view == "recovery" else ""}>Herstel</a>',
+                f'<a href="{overview}&amp;view=sleep"{" aria-current=page" if view == "sleep" else ""}>Slaap</a>',
+                f'<a href="{text(health_url(selected_date, period, BODY_COMPOSITION_VIEW, here))}"{" aria-current=page" if composition else ""}>Lichaamssamenstelling</a>',
             )
         )
         + "</nav>"
@@ -1473,6 +1653,7 @@ def health_overview(
                 ("stress_average", "Stress", "", 1),
                 ("body_battery_latest", "Body Battery", "", 1),
             ),
+            resolution,
         )
     if view == "sleep":
         content = sleep_overview(history, context, zone) + health_group_charts(
@@ -1483,15 +1664,18 @@ def health_overview(
                 ("sleep_deep", "Diepe slaap", "h", 3600),
                 ("sleep_rem", "REM-slaap", "h", 3600),
             ),
+            resolution,
         )
     if composition:
-        content = body_composition_detail(history, selected_date, period, context_days, cache)
+        content = body_composition_detail(
+            history, selected_date, period, context_days, cache, resolution, here
+        )
     elif metric:
         content = weight + health_metric_detail(
-            metric, end, period, zone, cache, history, sessions, definitions
+            metric, end, period, zone, cache, history, sessions, definitions, resolution
         )
     back = (
-        f'<a class="back" href="{text(health_url(selected_date, period))}">Alle gezondheidsmetingen</a>'
+        f'<a class="back" href="{text(health_url(selected_date, period, start=here))}">Alle gezondheidsmetingen</a>'
         if metric
         else ""
     )
@@ -1504,14 +1688,16 @@ def health_overview(
         filters={"metric": metric, "view": view},
         actions=(
             f'<a href="{text(comparison_url(period, selected_date))}">Periodes vergelijken</a>'
-            f'<a href="{text(health_url(selected_date, "archive", metric))}">Volledige historie</a>'
+            f'<a href="{text(health_url(selected_date, "archive", metric))}">Opgeslagen maanden</a>'
         ),
+        choices=HISTORY_PERIODS,
+        coverage=coverage,
     )
     heading = BODY_COMPOSITION_LABEL if composition else "Gezondheid en herstel"
     main = f"{health_update_panel(update, zone)}{content}{status}"
     return layout(
         "Gezondheid",
-        f'''{back}<div class="heading"><div><h1>{heading}</h1><p class="muted">{text(title)}</p></div><a class="button secondary" href="{text(health_url(selected_date, period, metric))}">Vernieuwen</a></div>
+        f'''{back}<div class="heading"><div><h1>{heading}</h1><p class="muted">{text(title)}</p></div><a class="button secondary" href="{text(health_url(selected_date, period, metric, here))}">Vernieuwen</a></div>
 {groups}{controls}
 {main}<details class="panel"><summary>Synchronisatie en beschikbare gegevens</summary>{sync}{sync_note}{other_sync}{day_detail}
 <p class="muted">De Garmin Personal API levert geen gegevens voor {text(unsupported)}.</p></details>''',
@@ -1519,15 +1705,22 @@ def health_overview(
 
 
 def health_group_charts(
-    history: dict[date, dict[str, Any]], metrics: Sequence[tuple[str, str, str, int]]
+    history: dict[date, dict[str, Any]],
+    metrics: Sequence[tuple[str, str, str, int]],
+    resolution: str = "day",
 ) -> str:
     dates = list(history)
     charts = "".join(
         chart_series(
             label,
             unit,
-            dates,
-            [history[day][key] / divisor if key in history[day] else None for day in dates],
+            *resample(
+                dates,
+                [history[day][key] / divisor if key in history[day] else None for day in dates],
+                resolution,
+            )[:2],
+            resolution=resolution,
+            counts=resample(dates, [history[day].get(key) for day in dates], resolution)[2],
         )
         for key, label, unit, divisor in metrics
     )
@@ -1945,6 +2138,8 @@ def training_load_panel(
     ongoing: bool,
     recovery: Cache | None = None,
     sport: str = "",
+    *,
+    comparable: bool = True,
 ) -> str:
     ordered = sorted(rows, key=lambda row: row["started"])
     starts = [row["started"] for row in ordered]
@@ -1982,12 +2177,16 @@ def training_load_panel(
         summary = (
             "Sommige activiteiten missen een score. Het totaal bevat de scores die Garmin leverde."
         )
+    elif not comparable:
+        summary = "Periodes langer dan een jaar worden niet met eerdere periodes vergeleken."
     elif typical is None:
         summary = "Voor je gebruikelijke belasting zijn minstens twee eerdere periodes met volledige scores nodig."
     else:
         summary = f"{load_difference(current.points, typical).capitalize()} van {format_number(typical, 1)} punten, gebaseerd op {len(reference)} eerdere periodes."
     time_note = (
-        f"De vergelijking loopt tot dag {(selected.end.date() - selected.start.date()).days + 1} om {selected.end:%H:%M} in elke periode."
+        ""
+        if not comparable
+        else f"De vergelijking loopt tot dag {(selected.end.date() - selected.start.date()).days + 1} om {selected.end:%H:%M} in elke periode."
         if ongoing
         else "De vergelijking gebruikt de volledige kalenderperiodes."
     )
@@ -2050,23 +2249,28 @@ def activity_zones(row: sqlite3.Row) -> dict[str, Any] | None:
     return result if result["seconds"] and sum(result["seconds"]) > 0 else None
 
 
-def summary_window(period: str, value: str, today: date, from_value: str = "") -> tuple[date, date]:
+def summary_window(
+    period: str, value: str, today: date, from_value: str = "", earliest: date | None = None
+) -> tuple[date, date]:
+    """Validate a training period; "all" starts at the earliest stored activity."""
     selected = date.fromisoformat(value)
     if value != selected.isoformat() or selected > today or period not in SUMMARY_PERIODS:
         raise ValueError("invalid_summary_window")
-    if period == "custom":
-        start = date.fromisoformat(from_value) if from_value else previous_date(selected, 27)
-        if not 0 <= (selected - start).days < 366:
-            raise ValueError("invalid_summary_window")
-        return start, selected + timedelta(days=1)
-    return period_bounds(period, selected)
+    first = custom_start(period, selected, from_value)
+    return period_bounds(period, selected, first if period == "custom" else earliest)
 
 
-def summary_url(period: str, day: date, sport: str = "") -> str:
-    return f"/summary?period={period}&date={day.isoformat()}" + (f"&sport={sport}" if sport else "")
+def summary_url(period: str, day: date, sport: str = "", start: date | None = None) -> str:
+    return (
+        f"/summary?period={period}&date={day.isoformat()}"
+        + range_start(period, start)
+        + (f"&sport={sport}" if sport else "")
+    )
 
 
 def period_title(period: str | int, start: date, stop: date) -> str:
+    if period in ROLLING_MONTHS or period in {"all", "custom"}:
+        return period_label(period, start, stop)
     if period == "month":
         return display_month(start)
     if period == "year":
@@ -2299,6 +2503,12 @@ def friel_references(reports: list[dict[str, Any]]) -> str:
         )
         for report in reports
     }
+    note = ""
+    if len(references) > FRIEL_REFERENCE_LIMIT:
+        # Long periods keep the most recent references; each run can report its own date.
+        total = len(references)
+        references = set(sorted(references, key=lambda row: row[5])[-FRIEL_REFERENCE_LIMIT:])
+        note = f'<p class="muted chart-note">De nieuwste {FRIEL_REFERENCE_LIMIT} van {total} drempelreferenties.</p>'
     rows = [
         (
             health_value(lthr, "bpm"),
@@ -2312,7 +2522,7 @@ def friel_references(reports: list[dict[str, Any]]) -> str:
             references, key=lambda row: (row[0], row[1], row[3] or 0, row[4] or 0, row[5])
         )
     ]
-    return table(
+    return note + table(
         (
             "Drempel",
             "Friel-zone 2",
@@ -2612,24 +2822,45 @@ def week_volume_view(
 
 
 def week_buckets(
-    rows: list[sqlite3.Row], now: datetime, start: date | None = None
+    rows: list[sqlite3.Row], now: datetime, start: date | None = None, resolution: str = "week"
 ) -> tuple[list[date], dict[date, list[sqlite3.Row]]]:
+    """Group activities per calendar week, or per month or year for long periods."""
     today = now.date()
-    current = today - timedelta(days=today.weekday())
-    first = start - timedelta(days=start.weekday()) if start else previous_date(current, 77)
-    weeks = [first + timedelta(weeks=offset) for offset in range((current - first).days // 7 + 1)]
+    current = bucket_start(today, resolution)
+    if start:
+        first = bucket_start(start, resolution)
+    else:
+        first = previous_date(current, 77)
+    weeks = [first]
+    while weeks[-1] < current:
+        weeks.append(
+            bucket_start(
+                weeks[-1]
+                + timedelta(
+                    days=7 if resolution == "week" else 32 if resolution == "month" else 366
+                ),
+                resolution,
+            )
+        )
     bucket: dict[date, list[sqlite3.Row]] = {week: [] for week in weeks}
     for row in rows:
         day = datetime.fromtimestamp(row["started"], now.tzinfo).date()
-        week = day - timedelta(days=day.weekday())
+        week = bucket_start(day, resolution)
         if week in bucket:
             bucket[week].append(row)
     return weeks, bucket
 
 
-def sport_charts(rows: list[sqlite3.Row], now: datetime) -> str:
-    """Weekly development of one non-running sport, limited to the measured values."""
-    weeks, bucket = week_buckets(rows, now)
+def sport_charts(
+    rows: list[sqlite3.Row], now: datetime, start: date | None = None, resolution: str = "week"
+) -> str:
+    """Weekly development of one non-running sport, limited to the measured values.
+
+    With a start date the charts cover that period per week, month or year.
+    """
+    resolution = "week" if resolution in {"day", "week"} else resolution
+    per = RESOLUTION_LABELS[resolution]
+    weeks, bucket = week_buckets(rows, now, start, resolution)
     distances, hours, loads, days = [], [], [], []
     for week in weeks:
         group = [json.loads(row["metrics"] or "{}") for row in bucket[week]]
@@ -2648,16 +2879,22 @@ def sport_charts(rows: list[sqlite3.Row], now: datetime) -> str:
                 )
             )
         )
+    counts = [len(bucket[week]) for week in weeks] if start else []
+    series = partial(chart_series, resolution=resolution if start else "day", counts=counts)
     charts = "".join(
         (
-            chart_series("Afstand per week", "km", weeks, distances),
-            chart_series("Tijd per week", "uur", weeks, hours),
-            chart_series("Garmin-belasting per week", "punten", weeks, loads),
-            chart_series("Trainingsdagen per week", "dagen", weeks, days) if rows else "",
+            series(f"Afstand {per}", "km", weeks, distances),
+            series(f"Tijd {per}", "uur", weeks, hours),
+            series(f"Garmin-belasting {per}", "punten", weeks, loads),
+            series(f"Trainingsdagen {per}", "dagen", weeks, days) if rows else "",
         )
     )
     if not rows:
+        if start:
+            return '<p class="muted">Er zijn geen activiteiten van deze sport in deze periode.</p>'
         return '<p class="muted">Er zijn nog geen activiteiten van deze sport in de afgelopen twaalf weken.</p>'
+    if start:
+        return f'<div class="health-charts">{charts}</div><p class="muted chart-note">Grafieken uit opgeslagen gegevens van deze sport.</p>'
     return f'<div class="health-charts">{charts}</div><p class="muted chart-note">Grafieken uit opgeslagen gegevens van deze sport. De laatste week loopt nog.</p>'
 
 
@@ -2692,9 +2929,17 @@ def sport_volume(rows: list[sqlite3.Row], period_days: int, *, partial: bool) ->
 
 
 def weekly_charts(
-    rows: list[sqlite3.Row], now: datetime, start: date | None = None, *, ongoing: bool = True
+    rows: list[sqlite3.Row],
+    now: datetime,
+    start: date | None = None,
+    *,
+    ongoing: bool = True,
+    resolution: str = "week",
 ) -> str:
-    weeks, bucket = week_buckets(rows, now, start)
+    """Running volume per week, or per month or year when the period spans several years."""
+    resolution = "week" if resolution in {"day", "week"} else resolution
+    per = RESOLUTION_LABELS[resolution]
+    weeks, bucket = week_buckets(rows, now, start, resolution)
     totals = [running_totals(bucket[week]) for week in weeks]
     running_load = []
     all_load = []
@@ -2726,29 +2971,58 @@ def weekly_charts(
                 )
             )
         )
+    counts = [len(bucket[week]) for week in weeks] if resolution != "week" else []
     charts = "".join(
         (
             chart_series(
-                "Hardloopafstand per week",
+                f"Hardloopafstand {per}",
                 "km",
                 weeks,
                 [metres / 1000 if metres is not None else None for _, metres, _ in totals],
+                resolution=resolution,
+                counts=counts,
             ),
             chart_series(
-                "Garmin-belasting per week",
+                f"Garmin-belasting {per}",
                 "punten",
                 weeks,
                 all_load,
                 overlays=[running_load],
                 overlay_labels=["Hardlopen"],
+                resolution=resolution,
+                counts=counts,
             ),
-            chart_series("Rustige hardlooptijd per week", "%", weeks, zone_share),
-            chart_series("Loopdagen per week", "dagen", weeks, active_days) if rows else "",
+            chart_series(
+                f"Rustige hardlooptijd {per}",
+                "%",
+                weeks,
+                zone_share,
+                resolution=resolution,
+                counts=counts,
+            ),
+            chart_series(
+                f"Loopdagen {per}",
+                "dagen",
+                weeks,
+                active_days,
+                resolution=resolution,
+                counts=counts,
+            )
+            if rows
+            else "",
         )
     )
     if not charts:
         return '<p class="muted">Na de eerste import verschijnen hier je trainingstrends.</p>'
-    partial = " De laatste week loopt nog." if ongoing else ""
+    partial = (
+        {
+            "week": " De laatste week loopt nog.",
+            "month": " De laatste maand loopt nog.",
+            "year": " Het laatste jaar loopt nog.",
+        }[resolution]
+        if ongoing
+        else ""
+    )
     return f'<div class="health-charts">{charts}</div><p class="muted chart-note">Grafieken uit opgeslagen gegevens.{partial} Garmin-punten tellen mee voor activiteiten met een score.</p>'
 
 
@@ -2872,17 +3146,33 @@ def athlete_dashboard(
     progress: str = "",
     *,
     csrf: str,
+    first: date | None = None,
+    coverage: date | None = None,
 ) -> str:
     zone = ZoneInfo(config.timezone)
     now = utcnow().astimezone(zone)
     today = now.date()
     start_of_week = today - timedelta(days=today.weekday())
-    start, end = period_bounds(period, anchor)
+    start, end = period_bounds(period, anchor, first)
+    # Only periods up to a year get a baseline from earlier periods of the same length.
     windows, prior = load_windows(
-        period, start, end, now, previous_date(start, max(35, (end - start).days * 6))
+        period,
+        start,
+        end,
+        now,
+        # Baseline windows before the first stored activity would stay empty.
+        max(previous_date(start, max(35, (end - start).days * 6)), coverage or date.min)
+        if (end - start).days <= COMPARABLE_DAYS
+        else None,
     )
     history_start = datetime.combine(start_of_week - timedelta(weeks=11), time.min, zone)
+    # The weekly band of a selected week uses the eleven weeks before it.
+    period_first = min(
+        prior[-1].start if prior else windows.start,
+        windows.start - timedelta(weeks=11) if period == "week" else windows.start,
+    )
     rows: list[sqlite3.Row] = []
+    recent: list[sqlite3.Row] = []
     daily: dict[date, dict[str, Any]] = {}
     latest = None
     latest_analysis = None
@@ -2895,15 +3185,21 @@ def athlete_dashboard(
     if (config.data / "analyzer.sqlite3").is_file():
         with open_store(config.data) as store:
             profile = training_profile(config, store)
-            rows = store.activities_between(
-                min(history_start, prior[-1].start if prior else windows.start).timestamp(),
-                now.timestamp(),
-            )
+            if windows.end >= history_start:
+                # A recent period shares one query with the current twelve weeks.
+                rows = store.activities_between(
+                    min(history_start, period_first).timestamp(), now.timestamp()
+                )
+                recent = [row for row in rows if row["started"] >= history_start.timestamp()]
+            else:
+                # An older period loads only its own range, not every year up to today.
+                rows = store.activities_between(period_first.timestamp(), windows.end.timestamp())
+                recent = store.activities_between(history_start.timestamp(), now.timestamp())
             daily = health_days(
                 read_health_cache(store, config.timezone, previous_date(today, 41), today)
             )
             # Rows are ordered newest first across all sports.
-            latest = rows[0] if rows else None
+            latest = recent[0] if recent else None
             latest = latest or next(iter(store.recent_activities(1, 0, include_other=True)), None)
             if latest is not None:
                 if latest["is_run"]:
@@ -2970,7 +3266,9 @@ def athlete_dashboard(
         partial=start <= today < end,
         race=any(row["is_run"] and row_classification(row).kind == "race" for row in current),
     )
-    picker = period_picker("/", period, anchor, today, (start, end))
+    picker = period_picker(
+        "/", period, anchor, today, (start, end), choices=HISTORY_PERIODS, coverage=coverage
+    )
     updates = coaching_update_panel(
         update, zone, calendar_link=True, relation=relation, compact=True
     )
@@ -2997,9 +3295,9 @@ def athlete_dashboard(
 {fitness_row}{updates}
 <h2 class="group-label">Gekozen periode</h2>
 {picker}{progress}
-<section class="panel athlete-training"><div class="heading"><h2>Hardlopen</h2><a href="{summary_url(period, anchor)}">Naar training</a></div>
+<section class="panel athlete-training"><div class="heading"><h2>Hardlopen</h2><a href="{text(summary_url(period, anchor, start=start))}">Naar training</a></div>
 <div class="athlete-training-grid"><div>{volume}{targets}</div><div><h3>Trainingsintensiteit</h3>{intensity}</div></div></section>
-<section class="panel"><div class="heading"><div><h2>Trainingsontwikkeling</h2><p class="muted">Afgelopen 12 weken</p></div><a href="/performance">Naar prestaties</a></div>{weekly_charts(rows, now)}</section>{upcoming}''',
+<section class="panel"><div class="heading"><div><h2>Trainingsontwikkeling</h2><p class="muted">Afgelopen 12 weken</p></div><a href="/performance">Naar prestaties</a></div>{weekly_charts(recent, now)}</section>{upcoming}''',
     )
 
 
@@ -3038,29 +3336,30 @@ def observation_chart(
     note: str,
     digits: int,
     noun: str,
+    resolution: str = "day",
 ) -> str:
-    """Individual observations as points with a rolling median when a trend can be assessed."""
-    by_day: dict[date, list[float]] = {}
+    """Individual observations as points with a rolling median when a trend can be assessed.
+
+    Longer periods show the median observation per week, month or year with its count.
+    """
+    grouped: dict[date, list[float]] = {}
     for day, value in values:
-        by_day.setdefault(day, []).append(value)
-    points = [round(median(by_day[day]), digits) if day in by_day else None for day in dates]
+        grouped.setdefault(bucket_start(day, resolution), []).append(value)
     # Without a reliable trend assessment only the measured activities are shown.
-    trend = (
-        [
-            round(value, digits + 1) if value is not None else None
-            for value in rolling_median(values, dates)
-        ]
-        if trend_report["status"] != "insufficient"
-        else []
-    )
+    daily_trend = rolling_median(values, dates) if trend_report["status"] != "insufficient" else []
+    buckets, trend, _ = resample(dates, daily_trend or [None] * len(dates), resolution, "mean")
+    points = [round(median(grouped[day]), digits) if day in grouped else None for day in buckets]
+    trend = [round(value, digits + 1) if value is not None else None for value in trend]
     chart = chart_series(
         title,
         unit,
-        dates,
+        buckets,
         points,
         overlays=[trend] if any(value is not None for value in trend) else [],
         overlay_labels=["Trend (lopende mediaan)"],
         scatter=True,
+        resolution=resolution,
+        counts=[len(grouped.get(day, [])) for day in buckets],
     )
     if not chart:
         return ""
@@ -3071,7 +3370,7 @@ def observation_chart(
     )
 
 
-def aerobic_section(report: dict[str, Any], dates: list[date]) -> str:
+def aerobic_section(report: dict[str, Any], dates: list[date], resolution: str = "day") -> str:
     """Aerobic efficiency charts with individual observations, a rolling median and counts."""
     counts, trends, basis = report["counts"], report["trends"], report["comparison_basis"]
     heart, pace_basis = basis["heart_rate_bpm"], basis["pace_s_per_km"]
@@ -3091,7 +3390,15 @@ def aerobic_section(report: dict[str, Any], dates: list[date]) -> str:
         )
         if (
             chart := observation_chart(
-                report["series"][metric], trends[metric], dates, title, unit, note, digits, "lopen"
+                report["series"][metric],
+                trends[metric],
+                dates,
+                title,
+                unit,
+                note,
+                digits,
+                "lopen",
+                resolution,
             )
         )
     ]
@@ -3405,8 +3712,13 @@ def current_fitness_panel(
 <div class="fitness-grid">{vo2_view}{performance_view}</div>{warning_view}{details_view}</section>"""
 
 
-def fitness_history_panel(report: dict[str, Any], dates: list[date]) -> str:
-    """Charts for enough observations; one or two dated readings stay compact values."""
+def fitness_history_panel(
+    report: dict[str, Any], dates: list[date], resolution: str = "day"
+) -> str:
+    """Charts for enough observations; one or two dated readings stay compact values.
+
+    Longer periods chart the last genuine Garmin observation per bucket and list dated changes.
+    """
     charts = []
     readings = []
     paired = False
@@ -3453,8 +3765,32 @@ def fitness_history_panel(report: dict[str, Any], dates: list[date]) -> str:
             )
             continue
         context = f'<p class="muted chart-reading"><span>Laatste in deze periode</span> · <strong>{reading(latest_value)}</strong> · {display_date(latest_day)}</p>'
-        chart = chart_series(label, unit, dates, values, reading=context)
-        charts.append(f"<div{identifier}>{chart}</div>")
+        buckets, latest, counts = resample(dates, values, resolution, "last")
+        chart = chart_series(
+            label,
+            unit,
+            buckets,
+            latest,
+            reading=context,
+            resolution=resolution,
+            counts=counts,
+        )
+        changes = ""
+        if resolution != "day" and key != "vo2_max":
+            # Thresholds keep their exact dates when the chart shows one value per bucket.
+            dated = [
+                (day, value)
+                for index, (day, value) in enumerate(observed)
+                if index == 0 or value != observed[index - 1][1]
+            ]
+            rows = [(display_date(day), reading(value)) for day, value in reversed(dated)]
+            more = (
+                f'<p class="muted chart-note">De nieuwste 50 van {len(rows)} wijzigingen.</p>'
+                if len(rows) > 50
+                else ""
+            )
+            changes = f"<details><summary>Gedateerde wijzigingen</summary>{table(('Datum', 'Waarde'), rows[:50])}{more}</details>"
+        charts.append(f"<div{identifier}>{chart}{changes}</div>")
     if not charts and not readings:
         return ""
     sparse = (
@@ -3542,7 +3878,13 @@ def sport_value(metric: str, value: float) -> str:
     return measure(value, "bpm" if metric.startswith("heart_rate") else "W")
 
 
-def sport_section(report: dict[str, Any], dates: list[date], sport: str, extra: str = "") -> str:
+def sport_section(
+    report: dict[str, Any],
+    dates: list[date],
+    sport: str,
+    extra: str = "",
+    resolution: str = "day",
+) -> str:
     """Cycling or rowing development with the same charts and trend rules as running."""
     trends, counts, basis = report["trends"], report["counts"], report["comparison_basis"]
     charts = "".join(
@@ -3555,6 +3897,7 @@ def sport_section(report: dict[str, Any], dates: list[date], sport: str, extra: 
             note,
             digits,
             "activiteiten",
+            resolution,
         )
         for metric, title, unit, note, digits in SPORT_CHARTS[sport]
         if metric in report["series"]
@@ -3669,12 +4012,15 @@ def performance_view(
     sport: str = "running",
     *,
     csrf: str,
+    first: date | None = None,
+    coverage: date | None = None,
 ) -> str:
     zone = ZoneInfo(config.timezone)
     now = utcnow().astimezone(zone)
     today = now.date()
-    start, stop = period_bounds(period, selected)
+    start, stop = period_bounds(period, selected, first)
     end = min(today, stop - timedelta(days=1))
+    resolution = chart_resolution(start, end)
     period_end = datetime.combine(stop, time.min, zone)
     cutoff = min(now, period_end)
     local_start = datetime.combine(start, time.min, zone)
@@ -3712,10 +4058,12 @@ def performance_view(
             "sport": f'<label>Sport <select name="sport">{sports}</select></label>',
             "surface": f'<label>Omgeving <select name="surface">{surfaces}</select></label>',
         },
+        choices=HISTORY_PERIODS,
+        coverage=coverage,
     )
     report = performance(aerobic_rows, zone, sport, surface)
     fitness = current_fitness_panel(fitness_report, sport, zone, csrf=csrf, profile=profile)
-    fitness += fitness_history_panel(fitness_report, dates)
+    fitness += fitness_history_panel(fitness_report, dates, resolution)
     if sport != "running":
         extra = ""
         if sport == "cycling":
@@ -3731,12 +4079,22 @@ def performance_view(
                 ):
                     best[day] = max(watts, best.get(day, 0))
             if best:
-                chart = chart_series(
-                    "Beste 20 minuten vermogen per rit",
-                    "W",
+                buckets, watts, counts = resample(
                     dates,
                     [round(best[day]) if day in best else None for day in dates],
+                    resolution,
+                    "max",
+                )
+                chart = chart_series(
+                    "Beste 20 minuten vermogen per rit"
+                    if resolution == "day"
+                    else f"Beste 20 minuten vermogen {RESOLUTION_LABELS[resolution]}",
+                    "W",
+                    buckets,
+                    watts,
                     scatter=True,
+                    resolution=resolution,
+                    counts=counts,
                 )
                 extra += (
                     f'<div>{chart}<p class="muted chart-note"><span>{len(best)} ritten</span> · '
@@ -3746,10 +4104,10 @@ def performance_view(
         return layout(
             "Prestaties",
             f"""<div class="heading page-intro"><div><h1>Prestaties</h1><p class="muted"><span>{text(PERFORMANCE_SPORTS[sport])}</span> · <span>{text(period_title(period, start, stop))}</span></p></div></div>{controls}
-{fitness}{sport_section(report, dates, sport, extra)}{records_section(records)}""",
+{fitness}{sport_section(report, dates, sport, extra, resolution)}{records_section(records)}""",
         )
     runs = [row for row in rows if row["is_run"] and running_surface(row["kind"]) == surface]
-    efficiency_view = aerobic_section(report, dates) + records_section(records)
+    efficiency_view = aerobic_section(report, dates, resolution) + records_section(records)
     distances: dict[date, float] = {}
     race_rows = []
     for row in reversed(runs):
@@ -3765,15 +4123,31 @@ def performance_view(
                     duration(metrics.get("timer_s")),
                 )
             )
+    buckets, longest, counts = resample(
+        dates, [distances.get(day) for day in dates], resolution, "max"
+    )
     distance_chart = chart_series(
-        "Langste loop per dag", "km", dates, [distances.get(day) for day in dates]
+        f"Langste loop {RESOLUTION_LABELS[resolution]}",
+        "km",
+        buckets,
+        longest,
+        resolution=resolution,
+        counts=counts,
     )
     trends = weekly_charts(
-        runs, min(now, period_end - timedelta(microseconds=1)), start, ongoing=stop > today
+        runs,
+        min(now, period_end - timedelta(microseconds=1)),
+        start,
+        ongoing=stop > today,
+        resolution=resolution,
     )
     races = '<p class="muted">Geen expliciet gemarkeerde wedstrijden in deze selectie.</p>'
     if race_rows:
         races = table(("Datum", "Afstand", "Tijd"), race_rows[-15:])
+        if len(race_rows) > 15:
+            races += (
+                f'<p class="muted chart-note">De nieuwste 15 van {len(race_rows)} wedstrijden.</p>'
+            )
     return layout(
         "Prestaties",
         f"""<div class="heading page-intro"><div><h1>Prestaties</h1><p class="muted">{text(period_title(period, start, stop))}</p></div></div>{controls}
@@ -3797,6 +4171,7 @@ def zone_summary(
     selected_day: date,
     *,
     running: bool = True,
+    refreshable: bool = True,
 ) -> str:
     groups: dict[tuple[str, tuple[int, ...]], list[float]] = {}
     total = [0.0] * len(ZONE_LABELS)
@@ -3817,7 +4192,7 @@ def zone_summary(
             group[index] += seconds
             total[index] += seconds
     action = ""
-    if initialized and not pending and refresh_needed:
+    if initialized and not pending and refresh_needed and refreshable:
         action = f'''<form method="post" action="/summary/zones"><input type="hidden" name="csrf" value="{text(csrf)}">
 <input type="hidden" name="period" value="{period}"><input type="hidden" name="date" value="{selected_day.isoformat()}"><input type="hidden" name="from" value="{start.isoformat()}">
 <button type="submit">Zonetijd ophalen</button></form>'''
@@ -3980,7 +4355,7 @@ def summary_health(
         status += " Garmin-synchronisatie gaf " + ", ".join(sync_result["warnings"]) + "."
     status_view = f'<p class="muted" role="status">{text(status.strip())}</p>' if status else ""
     return f"""<section class="panel" id="period-health"><div class="heading"><h2>Gezondheid en herstel</h2>
-<div class="summary-actions"><a href="{text(health_url(end, period))}">Gezondheidsdetails</a>{action}</div></div>{status_view}{content}</section>"""
+<div class="summary-actions"><a href="{text(health_url(end, period, start=start))}">Gezondheidsdetails</a>{action}</div></div>{status_view}{content}</section>"""
 
 
 def planned_workouts(report: dict[str, Any]) -> str:
@@ -4040,11 +4415,13 @@ def period_detail(
     *,
     sport: str = "",
     sports: dict[str, tuple[str, ...]] | None = None,
+    coverage: date | None = None,
 ) -> str:
     running_view = sport in {"", "running"}
     groups: dict[str, list[dict[str, Any]]] = {}
     sessions = []
     by_day: dict[date, list[dict[str, Any]]] = {}
+    run_days: dict[date, list[dict[str, Any]]] = {}
     running_metrics = []
     kinds: dict[str, int] = {}
     for row in activities:
@@ -4057,6 +4434,8 @@ def period_detail(
             kinds[category] = kinds.get(category, 0) + 1
         when = datetime.fromtimestamp(row["started"], zone)
         by_day.setdefault(when.date(), []).append(metrics)
+        if row["is_run"]:
+            run_days.setdefault(when.date(), []).append(metrics)
         load = metrics.get("activity_training_load")
         sessions.append(
             (
@@ -4070,10 +4449,9 @@ def period_detail(
                 *(measure(metrics.get(key), "", 1) for key in EFFECT_LABELS),
             )
         )
-    custom = f"&from={start.isoformat()}" if period == "custom" else ""
     sport_rows = [
         (
-            f'<a href="{text(summary_url(period, selected, key) + custom)}">{text(sport_label(key))}</a>',
+            f'<a href="{text(summary_url(period, selected, key, start))}">{text(sport_label(key))}</a>',
             str(len(group)),
             *training_totals(group),
         )
@@ -4090,9 +4468,15 @@ def period_detail(
                 "Trainingsbelasting",
                 *EFFECT_LABELS.values(),
             ),
-            sessions,
+            sessions[:ACTIVITY_TABLE_LIMIT],
         )
     )
+    if len(sessions) > ACTIVITY_TABLE_LIMIT:
+        # Long periods list the newest activities; the totals above include all of them.
+        details += (
+            f'<p class="muted chart-note">De nieuwste {ACTIVITY_TABLE_LIMIT} van {len(sessions)} activiteiten. '
+            "Kies een kortere periode voor de volledige lijst.</p>"
+        )
     all_metrics = [metrics for group in groups.values() for metrics in group]
     _, total_time, load = training_totals(all_metrics)
     running_distance, _, _ = training_totals(running_metrics)
@@ -4138,26 +4522,37 @@ def period_detail(
         )
     by_date = ""
     if period != "day":
-        daily = []
-        for day in calendar_days(start, min(today, end - timedelta(days=1))):
-            metrics = by_day.get(day, [])
-            daily.append(
+        # Long periods total per week, month or year instead of listing every day.
+        last_day = min(today, end - timedelta(days=1))
+        resolution = chart_resolution(start, last_day)
+        buckets: dict[date, list[dict[str, Any]]] = {}
+        bucket_runs: dict[date, list[dict[str, Any]]] = {}
+        for day in calendar_days(start, last_day):
+            buckets.setdefault(bucket_start(day, resolution), []).extend(by_day.get(day, []))
+            bucket_runs.setdefault(bucket_start(day, resolution), []).extend(run_days.get(day, []))
+        # Distances are never added up across sports: all sports together show running only.
+        daily = [
+            (
                 (
-                    f'<a href="{text(summary_url("day", day, sport))}">{display_date(day)}</a>',
-                    str(len(metrics)),
-                    *training_totals(metrics),
-                )
+                    f'<a href="{text(summary_url(resolution, day, sport))}">'
+                    f"{text(bucket_label(day, resolution))}</a>"
+                ),
+                str(len(metrics)),
+                training_totals(metrics if sport else bucket_runs[day])[0],
+                *training_totals(metrics)[1:],
             )
-        by_date = f'<details class="panel"><summary>Dagelijkse trainingstotalen</summary>{table(("Datum", "Activiteiten", "Afstand", "Tijd", "Trainingsbelasting"), daily)}</details>'
+            for day, metrics in buckets.items()
+        ]
+        heading = (
+            "Dagelijkse trainingstotalen"
+            if resolution == "day"
+            else f"Trainingstotalen {RESOLUTION_LABELS[resolution]}"
+        )
+        by_date = f'<details class="panel"><summary>{heading}</summary>{table(("Datum" if resolution == "day" else "Periode", "Activiteiten", "Afstand" if sport else "Hardloopafstand", "Tijd", "Trainingsbelasting"), daily)}</details>'
     period_label = period_title(period, start, end)
     partial = start <= today < end
     latest = min(today, end - timedelta(days=1))
     selected_days = (latest - start).days + 1
-    fields = {"sport": sport_select(sports or {}, sport)}
-    if period == "custom":
-        fields["from"] = (
-            f'<label>Vanaf <input type="date" name="from" value="{start.isoformat()}" max="{today.isoformat()}"></label>'
-        )
     controls = period_picker(
         "/summary",
         period,
@@ -4165,8 +4560,10 @@ def period_detail(
         today,
         (start, end),
         filters={"sport": sport},
-        fields=fields,
+        fields={"sport": sport_select(sports or {}, sport)},
         actions=f'<a href="{text(comparison_url(period, selected))}">Periodes vergelijken</a>',
+        choices=HISTORY_PERIODS,
+        coverage=coverage,
     )
     types = (
         '<section class="panel"><h2>Trainingstypen</h2>'
@@ -4190,9 +4587,9 @@ def period_detail(
     )
     return layout(
         "Trainingsoverzicht",
-        f'<div class="heading"><div><h1>Training</h1><p class="muted">{text(period_label)}{f" · {text(label)}" if label else ""}{" · Lopende periode" if partial else ""}</p></div><a href="/planner">Naar agenda</a></div>{controls}'
+        f'<div class="heading"><div><h1>Training</h1><p class="muted"><span>{text(period_label)}</span>{f" · <span>{text(label)}</span>" if label else ""}{" · <span>Lopende periode</span>" if partial else ""}</p></div><a href="/planner">Naar agenda</a></div>{controls}'
         f"{volume}"
-        f"{zone_summary(activities, pending, csrf, period, start, backoff, initialized, profile, partial, selected, running=running_view)}"
+        f"{zone_summary(activities, pending, csrf, period, start, backoff, initialized, profile, partial, selected, running=running_view, refreshable=(end - start).days <= COMPARABLE_DAYS)}"
         f'{load_view}{workload}<section class="panel"><h2>Volume en regelmaat</h2>{development}</section>'
         f"{types}{activity_details}{by_sport}{planned}{advanced}",
     )
@@ -5184,6 +5581,8 @@ class Handler(BaseHTTPRequestHandler):
                 metric = query.get("metric", [""])[0]
                 view = query.get("view", [""])[0]
                 period: str | int
+                first: date | None = None
+                coverage: date | None = None
                 try:
                     if metric and metric != BODY_COMPOSITION_VIEW and metric not in HEALTH_LABELS:
                         raise ValueError("invalid_health_metric")
@@ -5200,16 +5599,29 @@ class Handler(BaseHTTPRequestHandler):
                         if (
                             day.isoformat() != day_value
                             or day > today
-                            or period not in {*PERIOD_CHOICES, *ROLLING_DAYS, "archive"}
+                            or period not in {*HISTORY_PERIODS, *ROLLING_DAYS, "archive"}
                         ):
                             raise ValueError("invalid_health_period")
+                        first = custom_start(period, day, query.get("from", [""])[0])
+                        coverage = health_history_start(config, metric)
+                        if period == "all":
+                            first = coverage
                 except ValueError:
                     self.reply("Kies een geldige datum en periode.", status=HTTPStatus.BAD_REQUEST)
                     return
                 self.reply(
                     health_archive(config, day, today, metric)
                     if period == "archive"
-                    else health_overview(config, day, period, self.server.csrf, metric, view)
+                    else health_overview(
+                        config,
+                        day,
+                        period,
+                        self.server.csrf,
+                        metric,
+                        view,
+                        first=first,
+                        coverage=coverage,
+                    )
                 )
             elif match := WEEK_PATH.fullmatch(route.path):
                 self.show_week(match[1], parse_qs(route.query).get("sport", [""])[0])
@@ -5247,9 +5659,15 @@ class Handler(BaseHTTPRequestHandler):
                         performance_period = int(span)
                     if (
                         isinstance(performance_period, str)
-                        and performance_period not in PERIOD_CHOICES
+                        and performance_period not in HISTORY_PERIODS
                     ):
                         raise ValueError("invalid_performance_period")
+                    performance_first = custom_start(
+                        performance_period, performance_day, query.get("from", [""])[0]
+                    )
+                    performance_coverage = activity_history_start(self.server.config, sport)
+                    if performance_period == "all":
+                        performance_first = performance_coverage
                 except ValueError:
                     self.reply(
                         "Kies een geldige periode en omgeving.", status=HTTPStatus.BAD_REQUEST
@@ -5263,6 +5681,8 @@ class Handler(BaseHTTPRequestHandler):
                         surface,
                         sport,
                         csrf=self.server.csrf,
+                        first=performance_first,
+                        coverage=performance_coverage,
                     )
                 )
             elif route.path == "/compare":
@@ -5325,12 +5745,16 @@ class Handler(BaseHTTPRequestHandler):
                         if (
                             anchor.isoformat() != day_value
                             or anchor > today
-                            or period not in {*PERIOD_CHOICES, "rolling28"}
+                            or period not in {*HISTORY_PERIODS, "rolling28"}
                         ):
                             raise ValueError("invalid_dashboard_period")
                         if selected in DASHBOARD_PERIOD_ALIASES:
                             first, _ = period_bounds(period, anchor)
                             anchor = previous_date(first, 1)
+                        earliest = activity_history_start(self.server.config)
+                        range_first = custom_start(period, anchor, query.get("from", [""])[0])
+                        if period == "all":
+                            range_first = earliest
                     except ValueError:
                         self.reply(
                             "Kies een geldige datum en periode.", status=HTTPStatus.BAD_REQUEST
@@ -5355,7 +5779,9 @@ class Handler(BaseHTTPRequestHandler):
                             '<a href="/planner">Open de agenda</a>.</p></section>'
                         )
                     try:
-                        progress = workout_web.dashboard_progress(workouts, period, anchor)
+                        progress = workout_web.dashboard_progress(
+                            workouts, period, anchor, range_first
+                        )
                     except (AppError, OSError, sqlite3.Error, ValueError) as exc:
                         LOG.warning(
                             "dashboard progress unavailable (%s)", operational_error_code(exc)
@@ -5371,6 +5797,8 @@ class Handler(BaseHTTPRequestHandler):
                             today_view + workout_web.next_event_panel(workouts),
                             progress,
                             csrf=self.server.csrf,
+                            first=range_first,
+                            coverage=earliest,
                         )
                     )
                     return
@@ -5570,15 +5998,18 @@ class Handler(BaseHTTPRequestHandler):
         zone = ZoneInfo(config.timezone)
         now = utcnow().astimezone(zone)
         today = now.date()
-        try:
-            start, end = summary_window(period, selected, today, from_value)
-        except ValueError:
-            self.reply("Kies een geldige datum en periode.", status=HTTPStatus.BAD_REQUEST)
-            return
         sports = history_sports(config)
         if sport and sport not in sports:
             self.not_found()
             return
+        earliest = activity_history_start(config, sport)
+        try:
+            start, end = summary_window(period, selected, today, from_value, earliest)
+        except ValueError:
+            self.reply("Kies een geldige datum en periode.", status=HTTPStatus.BAD_REQUEST)
+            return
+        comparable = (end - start).days <= COMPARABLE_DAYS
+        long_view = (end - start).days > DEVELOPMENT_DAYS
         rows = []
         cache: Cache = {}
         recovery_cache: Cache | None = {} if period == "week" and start <= today < end else None
@@ -5599,8 +6030,9 @@ class Handler(BaseHTTPRequestHandler):
                 first_activity = store.training_history_start()
                 if first_activity is not None:
                     history_start = datetime.fromtimestamp(first_activity, zone).date()
+                    # Periods longer than a year are not compared with earlier periods.
                     current_window, previous_windows = load_windows(
-                        period, start, end, now, history_start
+                        period, start, end, now, history_start if comparable else None
                     )
                 rows = store.activities_between(
                     current_window.start.timestamp(),
@@ -5612,7 +6044,8 @@ class Handler(BaseHTTPRequestHandler):
                         compare_period(store, coach.zone, start, end - timedelta(days=1), now)
                     )
                 if recovery_cache is None:
-                    cache = read_health_cache(store, config.timezone, start, last_day)
+                    # The period summary only needs daily values, not intraday series.
+                    cache = read_health_cache(store, config.timezone, start, last_day, series=False)
                 else:
                     recovery_cache = read_health_cache(
                         store, config.timezone, previous_date(today, RECOVERY_BASELINE_DAYS), today
@@ -5629,9 +6062,13 @@ class Handler(BaseHTTPRequestHandler):
                     weeks = weekly_overview(store, zone)
                 development_end = current_window.end - timedelta(microseconds=1)
                 monday = development_end.date() - timedelta(days=development_end.weekday())
-                development_rows = store.activities_between(
-                    datetime.combine(previous_date(monday, 77), time.min, zone).timestamp(),
-                    current_window.end.timestamp(),
+                development_rows = (
+                    rows
+                    if long_view
+                    else store.activities_between(
+                        datetime.combine(previous_date(monday, 77), time.min, zone).timestamp(),
+                        current_window.end.timestamp(),
+                    )
                 )
         # Personal load references keep all sports; the selected sport limits the shown totals.
         load_history = activity_scores(loads)
@@ -5685,11 +6122,27 @@ class Handler(BaseHTTPRequestHandler):
                     start <= today < end,
                     recovery_cache,
                     sport,
+                    comparable=comparable,
                 ),
                 profile,
-                weekly_charts(development_rows, development_end)
+                (
+                    weekly_charts(
+                        development_rows,
+                        development_end,
+                        start,
+                        ongoing=start <= today < end,
+                        resolution=chart_resolution(start, last_day),
+                    )
+                    if long_view
+                    else weekly_charts(development_rows, development_end)
+                )
                 if sport in {"", "running"}
-                else sport_charts(development_rows, development_end),
+                else sport_charts(
+                    development_rows,
+                    development_end,
+                    start if long_view else None,
+                    chart_resolution(start, last_day) if long_view else "week",
+                ),
                 workload_charts(
                     loads,
                     development_end,
@@ -5708,6 +6161,7 @@ class Handler(BaseHTTPRequestHandler):
                 else "",
                 sport=sport,
                 sports=sports,
+                coverage=earliest,
             )
         )
 
@@ -6063,8 +6517,12 @@ class Handler(BaseHTTPRequestHandler):
         self, period: str, selected: str, *, zones: bool, from_value: str = ""
     ) -> None:
         today = self.summary_today()
-        start, end = summary_window(period, selected, today, from_value)
         config = self.server.config
+        earliest = activity_history_start(config) if period == "all" else None
+        start, end = summary_window(period, selected, today, from_value, earliest)
+        if zones and (end - start).days > COMPARABLE_DAYS:
+            # Bulk zone refreshes stay limited to a year of activities.
+            raise ValueError("invalid_zone_window")
         if not (config.data / "analyzer.sqlite3").is_file():
             self.not_found()
             return
@@ -6101,9 +6559,10 @@ class Handler(BaseHTTPRequestHandler):
             status=HTTPStatus.SEE_OTHER,
             headers={
                 "Location": summary_url(
-                    period, start if period in CALENDAR_PERIODS else date.fromisoformat(selected)
+                    period,
+                    start if period in CALENDAR_PERIODS else date.fromisoformat(selected),
+                    start=start,
                 )
-                + (f"&from={start.isoformat()}" if period == "custom" else "")
                 + fragment
             },
         )

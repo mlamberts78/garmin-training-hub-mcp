@@ -404,7 +404,12 @@ def test_athlete_sections_and_extended_periods_remain_useful_without_data(tmp_pa
         assert request(server, "/performance?days=1096&surface=indoor")[0] == 200
         assert request(server, "/health?view=recovery&days=180")[0] == 200
         assert request(server, "/summary?period=custom&from=2026-10-25&date=2026-11-25")[0] == 200
-        assert request(server, "/summary?period=custom&from=2023-10-25&date=2026-11-25")[0] == 400
+        # Custom ranges cover multiple years but stay bounded, ordered and in the past.
+        assert request(server, "/summary?period=custom&from=2023-10-25&date=2026-11-25")[0] == 200
+        assert request(server, "/summary?period=custom&from=2006-11-25&date=2026-11-25")[0] == 400
+        assert request(server, "/summary?period=custom&from=2026-11-26&date=2026-11-25")[0] == 400
+        assert request(server, "/summary?period=custom&from=2026-11-01&date=2026-12-03")[0] == 400
+        assert request(server, "/summary?period=custom&from=2026-11-1&date=2026-11-25")[0] == 400
 
 
 def test_period_pages_share_choices_and_navigate_by_the_selected_range(tmp_path, monkeypatch):
@@ -556,7 +561,10 @@ def test_dashboard_remembers_language_and_preserves_filters(tmp_path, monkeypatc
             assert '<html lang="en">' in page and "Set-Cookie:" not in headers
 
         summary = request(server, "/summary", request_headers=english)[2]
-        assert "Week of 30 November – 6 December 2026 · Current period" in summary
+        assert (
+            "<span>Week of 30 November – 6 December 2026</span> · <span>Current period</span>"
+            in summary
+        )
         year_end = request(server, "/health?period=week&date=2025-12-31")[2]
         assert "Week van 29 december 2025 – 4 januari 2026" in year_end
 

@@ -1071,11 +1071,13 @@ def progress_summary(report: dict[str, Any], *, title: str = "Voortgang", link: 
     )
 
 
-def dashboard_progress(service: WorkoutManager, period: str, anchor: date) -> str:
+def dashboard_progress(
+    service: WorkoutManager, period: str, anchor: date, first: date | None = None
+) -> str:
     """Planned-versus-completed progress for the dashboard's selected period."""
     if not service.cfg.workouts.enabled or service.cfg.workouts.error:
         return ""
-    start, stop = period_bounds(period, anchor)
+    start, stop = period_bounds(period, anchor, first)
     end = stop - timedelta(days=1)
     if (end - start).days >= 90:
         return ""

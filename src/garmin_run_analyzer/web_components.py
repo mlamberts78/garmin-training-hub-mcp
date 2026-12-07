@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from calendar import monthrange
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from html import escape
 from itertools import pairwise
 from math import cos, pi, sin
 from sqlite3 import Row
+from statistics import median
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from zoneinfo import ZoneInfo
@@ -29,6 +31,22 @@ PERIOD_CHOICES = {
     "rolling90": "Laatste 90 dagen",
 }
 ROLLING_DAYS = {"rolling7": 7, "rolling30": 30, "rolling90": 90, "rolling28": 28, "weeks12": 84}
+# Rolling periods measured in calendar months, so leap days and month lengths stay exact.
+ROLLING_MONTHS = {"months6": 6, "months12": 12, "years2": 24, "years3": 36}
+# Historical pages also offer longer periods; the calendar and comparison keep PERIOD_CHOICES.
+HISTORY_PERIODS = {
+    **PERIOD_CHOICES,
+    "months6": "Laatste 6 maanden",
+    "months12": "Laatste 12 maanden",
+    "years2": "Laatste 2 jaar",
+    "years3": "Laatste 3 jaar",
+    "all": "Alle historie",
+    "custom": "Aangepaste periode",
+}
+MAX_CUSTOM_DAYS = 7305  # Twenty years keeps a typed range bounded; "all" follows stored data.
+# Inclusive period lengths up to which charts use daily, weekly and monthly resolution.
+RESOLUTION_LIMITS = (("day", 370), ("week", 1100), ("month", 3700))
+RESOLUTION_LABELS = {"day": "per dag", "week": "per week", "month": "per maand", "year": "per jaar"}
 
 
 ZONE_NAMES = ("Herstel", "Duur", "Tempo", "Drempel", "Hoge intensiteit")
@@ -220,23 +238,104 @@ def display_range(start: date, end: date) -> str:
     return f"{first} – {display_date(end)}"
 
 
-def period_bounds(period: str | int, day: date) -> tuple[date, date]:
-    """Return local calendar bounds with an exclusive end date."""
+def shift_months(day: date, months: int) -> date:
+    """Move by calendar months, clamping to the last day of shorter months."""
+    year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
+    return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
+
+
+def period_bounds(period: str | int, day: date, start: date | None = None) -> tuple[date, date]:
+    """Return local calendar bounds with an exclusive end date.
+
+    ``start`` is the first day of a custom range or the earliest stored observation for "all".
+    """
     days = period if isinstance(period, int) else ROLLING_DAYS.get(period)
     if days is not None:
-        start = date.fromordinal(max(1, day.toordinal() - days + 1))
-        return start, day + timedelta(days=1)
+        first = date.fromordinal(max(1, day.toordinal() - days + 1))
+        return first, day + timedelta(days=1)
+    if period in ROLLING_MONTHS:
+        return shift_months(day, -ROLLING_MONTHS[period]) + timedelta(days=1), day + timedelta(
+            days=1
+        )
+    if period in {"all", "custom"}:
+        return min(start or day, day), day + timedelta(days=1)
     if period == "day":
         return day, day + timedelta(days=1)
     if period == "week":
-        start = calendar_period_start(day, period)
-        return start, start + timedelta(days=7)
+        first = calendar_period_start(day, period)
+        return first, first + timedelta(days=7)
     if period == "month":
-        start = calendar_period_start(day, period)
-        return start, (start + timedelta(days=32)).replace(day=1)
+        first = calendar_period_start(day, period)
+        return first, (first + timedelta(days=32)).replace(day=1)
     if period == "year":
         return date(day.year, 1, 1), date(day.year + 1, 1, 1)
     raise ValueError("invalid_period")
+
+
+def custom_start(period: str | int, day: date, value: str) -> date | None:
+    """Validate the inclusive start of a custom range; other periods ignore it."""
+    if period != "custom":
+        return None
+    start = date.fromisoformat(value) if value else date.fromordinal(max(1, day.toordinal() - 27))
+    if (value and start.isoformat() != value) or not 0 <= (day - start).days < MAX_CUSTOM_DAYS:
+        raise ValueError("invalid_custom_period")
+    return start
+
+
+def chart_resolution(start: date, end: date) -> str:
+    """Daily points for up to a year, then weekly, monthly or yearly buckets (inclusive end)."""
+    days = (end - start).days + 1
+    return next((name for name, limit in RESOLUTION_LIMITS if days <= limit), "year")
+
+
+def bucket_start(day: date, resolution: str) -> date:
+    if resolution == "week":
+        return day - timedelta(days=day.weekday())
+    if resolution == "month":
+        return day.replace(day=1)
+    if resolution == "year":
+        return day.replace(month=1, day=1)
+    return day
+
+
+def bucket_label(day: date, resolution: str) -> str:
+    if resolution == "week":
+        return f"Week {day.isocalendar().week} · {display_date(day)}"
+    if resolution == "month":
+        return display_month(day)
+    if resolution == "year":
+        return str(day.year)
+    return display_date(day)
+
+
+def resample(
+    days: Sequence[date], values: Sequence[float | None], resolution: str, how: str = "mean"
+) -> tuple[list[date], list[float | None], list[int]]:
+    """Aggregate a daily series into calendar buckets without inventing missing readings.
+
+    ``how`` is "sum", "mean", "median", "max" or "last". Buckets without a reading stay empty
+    and each bucket reports how many readings it contains.
+    """
+    if resolution == "day":
+        return list(days), list(values), [int(value is not None) for value in values]
+    groups: dict[date, list[float]] = {}
+    for day, value in zip(days, values, strict=True):
+        readings = groups.setdefault(bucket_start(day, resolution), [])
+        if value is not None:
+            readings.append(value)
+    combinations: dict[str, Callable[[list[float]], float]] = {
+        "sum": sum,
+        "mean": lambda items: sum(items) / len(items),
+        "median": median,
+        "max": max,
+        "last": lambda items: items[-1],
+    }
+    combine = combinations[how]
+    return (
+        list(groups),
+        [round(combine(items), 3) if items else None for items in groups.values()],
+        [len(items) for items in groups.values()],
+    )
 
 
 def period_label(period: str | int, start: date, stop: date) -> str:
@@ -248,6 +347,9 @@ def period_label(period: str | int, start: date, stop: date) -> str:
         return display_month(start)
     if period == "year":
         return str(start.year)
+    if period in ROLLING_MONTHS or period in {"all", "custom"}:
+        dates = display_date(start) if start == end else display_range(start, end)
+        return f"{HISTORY_PERIODS[str(period)]} · {dates}"
     if start == end:
         return f"{weekday_name(start).capitalize()} {display_date(start)}"
     return display_range(start, end)
@@ -264,13 +366,23 @@ def period_picker(
     fields: Mapping[str, str] | None = None,
     actions: str = "",
     allow_future: bool = False,
+    choices: Mapping[str, str] = PERIOD_CHOICES,
+    coverage: date | None = None,
 ) -> str:
+    """Period shortcuts, previous and next navigation and a date form.
+
+    With the history choices the form selects any period or an inclusive custom range.
+    ``coverage`` is the first stored observation; an earlier period start is explained.
+    """
     filters = {name: value for name, value in (filters or {}).items() if value}
     fields = fields or {}
+    ranges = "custom" in choices
 
-    def url(key: str | int, day: date | None) -> str:
+    def url(key: str | int, day: date | None, first: date | None = None) -> str:
         params = {"date": day.isoformat()} if day else {}
         params["days" if isinstance(key, int) else "period"] = str(key)
+        if key == "custom" and first is not None:
+            params["from"] = first.isoformat()
         params.update(filters)
         return text(f"{path}?{urlencode(params)}")
 
@@ -282,41 +394,69 @@ def period_picker(
     line = ""
     if bounds is not None:
         start, stop = bounds
+        length = stop - start
         previous = start - timedelta(days=1) if start > date.min else None
         next_day = stop
-        if isinstance(period, int) or period in ROLLING_DAYS:
-            next_day = selected + (stop - start)
+        if isinstance(period, int) or period in ROLLING_DAYS or period == "custom":
+            next_day = selected + length
+        elif period in ROLLING_MONTHS:
+            next_day = shift_months(selected, ROLLING_MONTHS[period])
         if not allow_future and stop <= today:
             next_day = min(next_day, today)
 
         def link(label: str, day: date | None, *, available: bool = True) -> str:
             if not available:
                 return f'<button type="button" class="secondary" disabled>{label}</button>'
-            return f'<a class="button secondary" href="{url(period, day)}">{label}</a>'
+            first = None
+            if period == "custom":
+                # A custom range keeps its length when moving to the previous or next range.
+                end = day or today
+                first = date.fromordinal(max(1, end.toordinal() - length.days + 1))
+            return f'<a class="button secondary" href="{url(period, day, first)}">{label}</a>'
 
         navigation = (
-            link("Vorige", previous, available=previous is not None and period != "custom")
+            link("Vorige", previous, available=previous is not None and period != "all")
             + f'<strong class="period-current">{period_label(period, start, stop)}</strong>'
             + link(
-                "Volgende",
-                next_day,
-                available=(allow_future or stop <= today) and period != "custom",
+                "Volgende", next_day, available=(allow_future or stop <= today) and period != "all"
             )
             + link("Vandaag", None)
         )
-        parameter = "days" if isinstance(period, int) else "period"
         latest = "" if allow_future else f' max="{today.isoformat()}"'
         hidden = "".join(
             f'<input type="hidden" name="{text(name)}" value="{text(value)}">'
             for name, value in filters.items()
             if name not in fields
         )
-        line = f'''<div class="period-picker-line">
-<nav class="period-navigation" aria-label="Periodenavigatie">{navigation}</nav>
-<form class="controls" action="{text(path)}"><input type="hidden" name="{parameter}" value="{text(period)}">{hidden}
+        if ranges:
+            # Unlisted legacy spans continue as the equivalent custom range.
+            current = period if isinstance(period, str) and period in choices else "custom"
+            options = "".join(
+                f'<option value="{key}"{" selected" if key == current else ""}>{label}</option>'
+                for key, label in choices.items()
+            )
+            last = (
+                stop - timedelta(days=1) if allow_future else min(stop - timedelta(days=1), today)
+            )
+            form = f"""<form class="controls period-form" action="{text(path)}" data-period-form>{hidden}
+<label>Periode <select name="period">{options}</select></label>
+<label>Van <input type="date" name="from" value="{start.isoformat()}"{latest}></label>
+<label>t/m <input type="date" name="date" value="{last.isoformat()}"{latest} required></label>{"".join(fields.values())}
+<button class="secondary" type="submit">Toepassen</button></form>"""
+        else:
+            parameter = "days" if isinstance(period, int) else "period"
+            form = f"""<form class="controls" action="{text(path)}"><input type="hidden" name="{parameter}" value="{text(period)}">{hidden}
 <label>Datum <input type="date" name="date" value="{selected.isoformat()}"{latest} required></label>{"".join(fields.values())}
-<button class="secondary" type="submit">Tonen</button></form></div>'''
+<button class="secondary" type="submit">Tonen</button></form>"""
+        line = f"""<div class="period-picker-line">
+<nav class="period-navigation" aria-label="Periodenavigatie">{navigation}</nav>
+{form}</div>"""
     extra = f'<div class="period-picker-actions">{actions}</div>' if actions else ""
+    if bounds is not None and coverage is not None and bounds[0] < coverage:
+        extra += (
+            f'<p class="muted chart-note period-coverage">Opgeslagen gegevens beginnen op '
+            f"{display_date(coverage)}.</p>"
+        )
     return f"""<section class="panel period-picker" aria-labelledby="period-picker-title">
 <h2 id="period-picker-title" class="visually-hidden">Periode en datum kiezen</h2>{line}
 <nav class="tabs" aria-label="Periode">{tabs}</nav>{extra}</section>"""
@@ -493,14 +633,19 @@ def shared_period() -> str:
     except ValueError:
         return ""
     period, day = query.get("period", ""), query.get("date", "")
-    if route.path not in PERIOD_PAGES or period not in PERIOD_CHOICES:
+    if route.path not in PERIOD_PAGES or period not in HISTORY_PERIODS:
         return ""
     try:
-        if date.fromisoformat(day).isoformat() != day:
+        selected = date.fromisoformat(day)
+        if selected.isoformat() != day:
             return ""
+        start = custom_start(period, selected, query.get("from", ""))
     except ValueError:
         return ""
-    return "?" + urlencode({"period": period, "date": day})
+    params = {"period": period, "date": day}
+    if start is not None:
+        params["from"] = start.isoformat()
+    return "?" + urlencode(params)
 
 
 def layout(title: str, body: str, *, section: str = "") -> str:
@@ -651,7 +796,10 @@ def chart_series(
     overlay_labels: Sequence[str] = (),
     scatter: bool = False,
     reading: str = "",
+    resolution: str = "day",
+    counts: Sequence[int] = (),
 ) -> str:
+    """A date chart; weekly, monthly or yearly points name their bucket and reading count."""
     if not any(value is not None for value in values):
         return ""
     dates = [day.isoformat() for day in days]
@@ -666,9 +814,17 @@ def chart_series(
             "overlays": list(overlays),
             "overlayLabels": list(overlay_labels),
             **({"scatter": True} if scatter else {}),
+            **bucket_data(resolution, counts),
         },
         reading=reading,
     )
+
+
+def bucket_data(resolution: str, counts: Sequence[int] = ()) -> dict[str, Any]:
+    """Chart fields that let the tooltip name an aggregated bucket and its reading count."""
+    if resolution == "day":
+        return {}
+    return {"resolution": resolution, **({"counts": list(counts)} if counts else {})}
 
 
 def vo2_gauge_positions(value: float, thresholds: Sequence[float]) -> tuple[list[float], float]:

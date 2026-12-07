@@ -773,12 +773,14 @@ class Store:
         ).fetchall()
 
     def activity_kinds(self) -> list[sqlite3.Row]:
-        """Return every stored activity type with its number of activities."""
+        """Return every stored activity type with its number of activities and first start."""
         return self.db.execute(
-            """SELECT kind, 1 AS is_run, count(*) AS activities, 'running' AS sport FROM activities
+            """SELECT kind, 1 AS is_run, count(*) AS activities, 'running' AS sport,
+                      min(started) AS first_started FROM activities
                WHERE kind!='pruned' GROUP BY kind
                UNION ALL
-               SELECT kind, 0, count(*), max(NULLIF(sport, 'other')) FROM other_activities GROUP BY kind"""
+               SELECT kind, 0, count(*), max(NULLIF(sport, 'other')), min(started)
+               FROM other_activities GROUP BY kind"""
         ).fetchall()
 
     def enrichable_count(self) -> int:
@@ -916,11 +918,27 @@ class Store:
         ).fetchone()
         return str(row[0]) if row else None
 
-    def cached_health(self, timezone: str, start: str, end: str) -> list[sqlite3.Row]:
+    def cached_health(
+        self, timezone: str, start: str, end: str, *, series: bool = True
+    ) -> list[sqlite3.Row]:
+        """Cached health days; long periods can leave out the intraday series."""
+        payload = "payload" if series else "json_remove(payload, '$.series') AS payload"
         return self.db.execute(
-            "SELECT * FROM health_cache WHERE timezone=? AND day BETWEEN ? AND ?",
+            f"""SELECT timezone, day, dataset, fetched, {payload}
+                FROM health_cache WHERE timezone=? AND day BETWEEN ? AND ?""",
             (timezone, start, end),
         ).fetchall()
+
+    def health_history_start(
+        self, timezone: str, metric: str = "", dataset: str = ""
+    ) -> str | None:
+        """First stored day with a health reading, optionally for one metric or dataset."""
+        return self.db.execute(
+            """SELECT min(day) FROM health_cache
+               WHERE timezone=? AND payload IS NOT NULL AND (?='' OR dataset=?)
+                   AND (?='' OR json_extract(payload, ?) IS NOT NULL)""",
+            (timezone, dataset, dataset, metric, f"$.values.{metric}"),
+        ).fetchone()[0]
 
     def fitness_health(self, timezone: str, end: date) -> list[sqlite3.Row]:
         return self.db.execute(

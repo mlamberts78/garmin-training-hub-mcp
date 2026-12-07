@@ -1,0 +1,309 @@
+"""Regression tests for long historical periods, custom ranges and chart resolution."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import UTC, date, datetime, timedelta
+from html import unescape
+
+import pytest
+from test_dashboard import configure, request
+
+from garmin_run_analyzer.garmin import Activity, Run
+from garmin_run_analyzer.store import open_store
+from garmin_run_analyzer.web_components import (
+    chart_resolution,
+    custom_start,
+    period_bounds,
+    period_label,
+    resample,
+    shift_months,
+)
+
+NOW = datetime(2026, 12, 7, 10, tzinfo=UTC)
+ZONE = "Europe/Amsterdam"
+
+
+@pytest.mark.parametrize(
+    ("period", "day", "start"),
+    (
+        ("months6", date(2026, 12, 7), date(2026, 6, 8)),
+        ("months12", date(2026, 12, 7), date(2025, 12, 8)),
+        ("years2", date(2026, 12, 7), date(2024, 12, 8)),
+        ("years3", date(2026, 12, 7), date(2023, 12, 8)),
+        # Leap days and month ends clamp to the shorter month before the next day starts.
+        ("months12", date(2028, 2, 29), date(2027, 3, 1)),
+        ("years2", date(2028, 2, 29), date(2026, 3, 1)),
+        ("months6", date(2026, 8, 31), date(2026, 3, 1)),
+        ("months12", date(2027, 1, 1), date(2026, 1, 2)),
+    ),
+)
+def test_rolling_month_periods_end_inclusively_on_the_selected_day(period, day, start):
+    assert period_bounds(period, day) == (start, day + timedelta(days=1))
+
+
+def test_calendar_custom_and_all_periods_keep_local_calendar_bounds():
+    assert period_bounds("year", date(2024, 2, 29)) == (date(2024, 1, 1), date(2025, 1, 1))
+    assert period_bounds("custom", date(2026, 1, 3), date(2025, 12, 30)) == (
+        date(2025, 12, 30),
+        date(2026, 1, 4),
+    )
+    assert period_bounds("all", date(2026, 12, 7), date(2019, 3, 4)) == (
+        date(2019, 3, 4),
+        date(2026, 12, 8),
+    )
+    # Without stored data "all" is the selected day only.
+    assert period_bounds("all", date(2026, 12, 7)) == (date(2026, 12, 7), date(2026, 12, 8))
+    assert shift_months(date(2024, 3, 31), -1) == date(2024, 2, 29)
+    assert custom_start("week", date(2026, 12, 7), "garbage") is None
+    assert custom_start("custom", date(2026, 12, 7), "") == date(2026, 11, 10)
+    for value in ("2026-12-08", "2006-12-07", "2026-1-01"):
+        with pytest.raises(ValueError):
+            custom_start("custom", date(2026, 12, 7), value)
+    label = period_label("years2", date(2024, 12, 8), date(2026, 12, 8))
+    assert label == "Laatste 2 jaar · 8 december 2024 – 7 december 2026"
+
+
+def test_resolution_and_aggregation_never_turn_missing_readings_into_zero():
+    assert chart_resolution(date(2026, 1, 1), date(2026, 12, 31)) == "day"
+    assert chart_resolution(date(2023, 12, 8), date(2026, 12, 7)) == "week"
+    assert chart_resolution(date(2019, 1, 1), date(2026, 12, 7)) == "month"
+    assert chart_resolution(date(2010, 1, 1), date(2026, 12, 7)) == "year"
+    days = [date(2026, 11, 30) + timedelta(days=offset) for offset in range(14)]
+    values = [5.0, None, 7.0, None, None, None, None, *[None] * 7]
+    assert resample(days, values, "week", "sum") == (
+        [date(2026, 11, 30), date(2026, 12, 7)],
+        [12.0, None],
+        [2, 0],
+    )
+    assert resample(days, values, "week", "mean")[1] == [6.0, None]
+    assert resample(days, values, "week", "last")[1] == [7.0, None]
+    assert resample(days, values, "day") == (days, values, [1, 0, 1, *[0] * 11])
+
+
+def seed(tmp_path) -> None:
+    """Runs over three years with a gap, a weekly ride and health readings from 2025."""
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.set_meta("initialized", str(NOW.timestamp()))
+        for identifier, day, metres in (
+            (1, date(2023, 6, 1), 10000),
+            (2, date(2024, 1, 10), 12000),
+            (3, date(2025, 12, 20), 8000),
+            (4, date(2026, 11, 30), 5000),
+            (5, date(2026, 12, 6), 7000),
+        ):
+            start = datetime(day.year, day.month, day.day, 7, tzinfo=UTC)
+            store.discover(
+                Run(
+                    identifier,
+                    "running",
+                    start,
+                    {"distance_m": metres, "timer_s": metres / 3, "activity_training_load": 50},
+                ),
+                NOW.timestamp(),
+            )
+        store.discover_activity(
+            Activity(
+                90,
+                "road_biking",
+                datetime(2025, 5, 3, 9, tzinfo=UTC),
+                {"distance_m": 40000, "timer_s": 4800, "activity_training_load": 80},
+            ),
+            NOW.timestamp(),
+        )
+        records = []
+        for offset in range(0, 700, 2):
+            day = date(2025, 1, 6) + timedelta(days=offset)
+            if day > date(2026, 12, 6):
+                break
+            values = {"hrv_nightly_average": 40 + offset % 10, "steps": 1000}
+            records.append(
+                (
+                    ZONE,
+                    day.isoformat(),
+                    "daily_summary",
+                    NOW.timestamp(),
+                    json.dumps({"values": values, "timestamps": {}, "series": {}}),
+                )
+            )
+        store.save_health(records)
+
+
+def visible(page: str) -> str:
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", page)).split())
+
+
+def test_long_training_periods_total_every_activity_and_stay_bounded(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    seed(tmp_path)
+    with configure(tmp_path, monkeypatch) as server:
+        status, _, page = request(server, "/summary?period=years3")
+        assert status == 200
+        text = visible(page)
+        assert "Laatste 3 jaar · 8 december 2023 – 7 december 2026" in text
+        # 12 + 8 + 5 + 7 km; the 2023 run lies before the period.
+        assert "32,00 km" in text
+        assert "Trainingstotalen per week" in text
+        assert "Periodes langer dan een jaar worden niet met eerdere periodes vergeleken." in text
+        assert 'action="/summary/zones"' not in page
+        assert '<option value="years3" selected>Laatste 3 jaar</option>' in page
+
+        everything = visible(request(server, "/summary?period=all")[2])
+        assert "Alle historie · 1 juni 2023 – 7 december 2026" in everything
+        assert "42,00 km" in everything
+        assert "Trainingstotalen per maand" in everything
+        # The May 2025 ride does not count as running distance across all sports.
+        assert "Mei 2025 1 — 1:20:00" in everything
+        assert "Hardloopafstand Tijd" in everything
+
+        # The cycling history starts later than running; "all" follows the selected sport.
+        cycling = visible(request(server, "/summary?period=all&sport=cycling")[2])
+        assert "Alle historie · 3 mei 2025 – 7 december 2026" in cycling
+
+        custom = request(server, "/summary?period=custom&from=2024-01-01&date=2025-12-31")[2]
+        assert "Aangepaste periode · 1 januari 2024 – 31 december 2025" in visible(custom)
+        assert 'name="from" value="2024-01-01"' in custom
+        assert "20,00 km" in visible(custom)
+        assert "Opgeslagen gegevens beginnen op" not in custom
+        before = request(server, "/summary?period=custom&from=2020-01-01&date=2023-12-31")[2]
+        assert "Opgeslagen gegevens beginnen op 1 juni 2023." in visible(before)
+
+        # Bulk zone refreshes stay limited to a year, also when posted directly.
+        refresh = request(
+            server,
+            "/summary/zones",
+            body={
+                "csrf": server.csrf,
+                "period": "years3",
+                "date": "2026-12-07",
+                "from": "",
+            },
+        )
+        assert refresh[0] == 400
+        assert not list(tmp_path.glob("*zone*"))
+
+
+def test_custom_ranges_carry_between_pages_with_filters(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    seed(tmp_path)
+    with configure(tmp_path, monkeypatch) as server:
+        page = request(server, "/performance?period=custom&from=2024-02-01&date=2026-01-31")[2]
+        carried = "?period=custom&amp;date=2026-01-31&amp;from=2024-02-01"
+        for path in ("/", "/summary", "/performance", "/health"):
+            assert f'<a href="{path}{carried}"' in page
+        assert '<a href="/planner">Agenda</a>' in page
+        for path in ("/", "/summary", "/health"):
+            status, _, view = request(server, path + carried.replace("&amp;", "&"))
+            assert status == 200, path
+            assert "1 februari 2024 – 31 januari 2026" in visible(view)
+
+        indoor = request(server, "/performance?period=years2&surface=indoor")[2]
+        assert '<input type="hidden" name="surface"' not in indoor
+        assert '<option value="indoor" selected>' in indoor
+        assert '<option value="years2" selected>Laatste 2 jaar</option>' in indoor
+        # A custom range moves by its own length and keeps its filters.
+        sleep = request(server, "/health?period=custom&from=2025-01-01&date=2025-12-31&view=sleep")[
+            2
+        ]
+        assert (
+            'href="/health?date=2024-12-31&amp;period=custom&amp;from=2024-01-02&amp;view=sleep"'
+            in sleep
+        )
+        assert 'name="view" value="sleep"' in sleep
+
+
+def test_legacy_period_urls_and_validation_remain_supported(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    seed(tmp_path)
+    with configure(tmp_path, monkeypatch) as server:
+        for path in (
+            "/performance?days=1096",
+            "/performance?days=365&surface=indoor",
+            "/health?days=180",
+            "/health?date=2026-12-01",
+            "/health?period=archive",
+            "/?period=previous-week",
+            "/?period=rolling28",
+            "/summary?period=weeks12",
+            "/summary?period=custom&date=2026-11-25",
+            "/weeks/2026-11-30",
+        ):
+            assert request(server, path)[0] == 200, path
+        legacy = request(server, "/performance?days=1096")[2]
+        # Unlisted spans continue as the equivalent custom range in the form.
+        assert '<option value="custom" selected>' in legacy
+        for path in (
+            "/summary?period=years4",
+            "/performance?period=all&date=2026-12-08",
+            "/health?period=custom&from=2026-12-01&date=2026-11-01",
+            "/?period=custom&from=1990-01-01&date=2026-12-07",
+            "/performance?days=200",
+        ):
+            assert request(server, path)[0] == 400, path
+        # The calendar keeps its short periods.
+        assert "Laatste 2 jaar" not in request(server, "/planner?period=week")[2]
+
+
+def test_long_health_periods_average_measured_days_per_bucket(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    seed(tmp_path)
+    with configure(tmp_path, monkeypatch) as server:
+        page = request(server, "/health?period=all")[2]
+        text = visible(page)
+        # Health history starts with its own first reading, not with the first activity.
+        assert "Alle historie · 6 januari 2025 – 7 december 2026" in text
+        assert "Gemiddelden per week" in text
+        assert "Dagen zonder meting tellen niet mee." in text
+        charts = [
+            json.loads(unescape(item)) for item in re.findall(r'data-health-chart="([^"]+)"', page)
+        ]
+        hrv = next(chart for chart in charts if chart["label"] == "Nachtelijke HRV")
+        assert hrv["resolution"] == "week"
+        assert len(hrv["points"]) == len(hrv["dates"]) == len(hrv["counts"]) < 110
+        assert hrv["dates"][0] == "2025-01-06"
+        # Every second day is measured, so weeks have three or four readings and no zeros.
+        assert set(hrv["counts"]) <= {0, 3, 4}
+        assert all(value is None or value >= 40 for value in hrv["points"])
+        assert "/health?date=2025-01-06&amp;period=week" in page
+        steps = visible(request(server, "/health?period=all&metric=steps")[2])
+        # Totals keep using daily readings: 350 measured days of 1,000 steps.
+        assert "Stappen totaal 350.000 stappen 350 van 701 meetdagen" in steps
+
+        english = request(
+            server, "/health?period=years2", request_headers=(("Cookie", "gra_language=en"),)
+        )[2]
+        assert "Last 2 years · 8 December 2024 – 7 December 2026" in visible(english)
+        assert "Averages per week" in visible(english)
+
+
+def test_dashboard_keeps_current_panels_and_bounds_historical_queries(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    seed(tmp_path)
+    calls: list[tuple[float, float]] = []
+    original = __import__("garmin_run_analyzer.store", fromlist=["Store"]).Store.activities_between
+
+    def recorded(self, start, end):
+        calls.append((start, end))
+        return original(self, start, end)
+
+    monkeypatch.setattr("garmin_run_analyzer.store.Store.activities_between", recorded)
+    with configure(tmp_path, monkeypatch) as server:
+        page = visible(request(server, "/?period=year&date=2024-06-01")[2])
+        current, selected = page.split("Gekozen periode", 1)
+        # Current panels stay current while the selected period lies in 2024.
+        assert "Laatste activiteit" in current and "6 december 2026" in current
+        assert "Jaar 2024" in selected or "2024" in selected
+        assert "Hardloopsessies 1" in page
+        # The 2024 period and the current twelve weeks are separate bounded queries.
+        # Baseline windows start at the first stored activity (1 June 2023).
+        assert min(start for start, _ in calls) >= datetime(2022, 12, 31, tzinfo=UTC).timestamp()
+        assert all(
+            end <= datetime(2025, 1, 1, tzinfo=UTC).timestamp() or end >= NOW.timestamp() - 1
+            for _, end in calls
+        )
+        calls.clear()
+        three = visible(request(server, "/?period=years3")[2])
+        assert "Hardloopsessies 4" in three and "Laatste activiteit" in three
+        # No baseline windows: the query covers only the three years themselves.
+        assert max(round((end - start) / 86400) for start, end in calls) <= 1100
