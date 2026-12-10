@@ -2,7 +2,7 @@
 
 Garmin Training Hub is a self-hosted Garmin MCP server and training dashboard for one athlete. It brings activities, health and recovery, performance trends, race goals, and workouts into one place. Use it alongside Garmin Connect to compare training over time, understand a session in the context of your recovery, and review what you planned against what you did.
 
-![Garmin Training Hub dashboard with current fitness, recovery and weekly progress](docs/screenshots/dashboard-en.png)
+![Garmin Training Hub dashboard with current fitness, recovery, latest activity and body composition](docs/screenshots/dashboard-en.png)
 
 *Dashboard with synthetic activity and health data. The interface is available in English and Dutch.*
 
@@ -64,17 +64,31 @@ Keep the dashboard on a trusted network or behind an authenticated proxy. It has
 
 All examples use synthetic data. Select an image to open it at full size.
 
+### Desktop
+
 | Training calendar | Performance |
 | --- | --- |
-| [![Weekly calendar with running, cycling, rowing, and a coaching update](docs/screenshots/calendar-en.png)](docs/screenshots/calendar-en.png) | [![Performance view for the last three years with weekly VO₂ max, threshold, and aerobic efficiency trends](docs/screenshots/performance-en.png)](docs/screenshots/performance-en.png) |
+| [![Weekly calendar with running, cycling, rowing, and a coaching update](docs/screenshots/calendar-en.png)](docs/screenshots/calendar-en.png) | [![Performance view with range shortcuts, current fitness, and a three-year VO₂ max chart](docs/screenshots/performance-en.png)](docs/screenshots/performance-en.png) |
 | See the training plan beside completed sessions. | Review current fitness and its development over months or years. |
 
 | Activity details | Health and recovery |
 | --- | --- |
-| [![Cycling activity with speed, cadence, power, and a recording timeline](docs/screenshots/cycling-activity-en.png)](docs/screenshots/cycling-activity-en.png) | [![Health view for the last two years with current recovery, body composition, and period averages](docs/screenshots/health-en.png)](docs/screenshots/health-en.png) |
+| [![Cycling activity with speed, heart rate, power, and cadence over the recording](docs/screenshots/cycling-activity-en.png)](docs/screenshots/cycling-activity-en.png) | [![30-day health overview with current recovery, body composition, and period averages](docs/screenshots/health-en.png)](docs/screenshots/health-en.png) |
 | Inspect sport-specific measurements and recording coverage. | Open a measurement to review its history and recorded days. |
 
 [View a structured workout with step targets and estimated distance](docs/screenshots/workout-en.png).
+
+### Small screens
+
+On phones, the bottom navigation provides quick access to the Dashboard, Calendar, Activities, and Health. Open **More** for the other pages. Use a period shortcut or choose **Custom** to enter dates. Slide a finger across a chart to read individual values. The button at the top right switches between light and dark mode.
+
+| Dashboard | Calendar |
+| --- | --- |
+| [![Mobile dashboard with today's workout, recovery readings, and bottom navigation](docs/screenshots/dashboard-mobile-en.png)](docs/screenshots/dashboard-mobile-en.png) | [![Mobile calendar with stacked days and workout statuses](docs/screenshots/calendar-mobile-en.png)](docs/screenshots/calendar-mobile-en.png) |
+
+| Performance | Health in light mode |
+| --- | --- |
+| [![Compact mobile period picker with range shortcuts and performance filters](docs/screenshots/performance-mobile-en.png)](docs/screenshots/performance-mobile-en.png) | [![Mobile body composition charts with one date selected across weight, body fat, and muscle mass](docs/screenshots/health-mobile-en.png)](docs/screenshots/health-mobile-en.png) |
 
 ## Limitations and license
 
