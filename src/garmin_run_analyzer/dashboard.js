@@ -32,8 +32,30 @@ document.addEventListener("keydown", (event) => {
   navigationOpen?.focus();
 });
 
+// Dark is the default theme. The theme button stores the choice in a cookie,
+// which the server renders as data-theme so pages load without a flash.
+const themeButton = document.querySelector("[data-theme-toggle]");
+const darkTheme = () => document.documentElement.dataset.theme !== "light";
+function labelThemeButton() {
+  if (!themeButton) return;
+  const label = darkTheme()
+    ? ui("Lichte weergave inschakelen", "Switch to light mode")
+    : ui("Donkere weergave inschakelen", "Switch to dark mode");
+  themeButton.setAttribute("aria-label", label);
+  themeButton.title = label;
+}
+labelThemeButton();
+themeButton?.addEventListener("click", () => {
+  const next = darkTheme() ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  document.cookie = `gra_theme=${next}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  labelThemeButton();
+  document.dispatchEvent(new Event("themechange"));
+});
+// Charts redraw with the colors of the new theme.
+const onThemeChange = (redraw) => document.addEventListener("themechange", redraw);
+
 // Chart colors follow the light or dark theme defined in dashboard.css.
-const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
 const chartColor = (name) =>
   getComputedStyle(document.documentElement).getPropertyValue(`--chart-${name}`).trim();
 
@@ -513,7 +535,7 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
   timeline.hidden = false;
   addExpandButton(timeline, timeline.querySelector("h2"));
   new ResizeObserver(() => tracks.forEach(draw)).observe(timeline);
-  darkScheme.addEventListener("change", () => tracks.forEach(draw));
+  onThemeChange(() => tracks.forEach(draw));
 }
 
 const healthCharts = Array.from(document.querySelectorAll("[data-health-chart]"), (chart) =>
@@ -804,5 +826,5 @@ for (const [chart, data] of healthCharts) {
   addExpandButton(chart, chart.querySelector("h3"));
   draw();
   new ResizeObserver(draw).observe(chart);
-  darkScheme.addEventListener("change", draw);
+  onThemeChange(draw);
 }

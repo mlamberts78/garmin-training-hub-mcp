@@ -29,6 +29,8 @@ from .dashboard_language import (
     language,
     request_path,
     select_language,
+    select_theme,
+    theme,
     translate,
     translate_page,
 )
@@ -5506,10 +5508,12 @@ class Handler(BaseHTTPRequestHandler):
     def handle_one_request(self) -> None:
         token = language.set("nl")
         path_token = request_path.set("/")
+        theme_token = theme.set("")
         self.saved_language: str | None = None
         try:
             super().handle_one_request()
         finally:
+            theme.reset(theme_token)
             request_path.reset(path_token)
             language.reset(token)
 
@@ -5521,6 +5525,7 @@ class Handler(BaseHTTPRequestHandler):
         )
         language.set(selected)
         request_path.set(self.path)
+        theme.set(select_theme(self.headers.get("Cookie", "")))
         return True
 
     def setup(self) -> None:

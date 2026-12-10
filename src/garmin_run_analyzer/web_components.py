@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from markdown_it import MarkdownIt
 
 from .config import AthleteProfile
-from .dashboard_language import language, language_url, request_path, translate
+from .dashboard_language import language, language_url, request_path, theme, translate
 from .intelligence import Distribution, assess_distribution
 from .util import calendar_period_start, compact, iso_timestamp
 
@@ -759,7 +759,10 @@ ICONS = {
     "database": '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
     "more": '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
     "close": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    "moon": '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
 }
+THEME_COLORS = {"light": "#f5f7f4", "dark": "#111915"}
 NAVIGATION = (
     ("/", "Dashboard", "house"),
     ("/planner", "Agenda", "calendar"),
@@ -815,6 +818,8 @@ def layout(title: str, body: str, *, section: str = "") -> str:
     )
     more = "" if section in MOBILE_TABS else " aria-current=page"
     current = next((name for href, name, _ in NAVIGATION if href == section), "")
+    # Dark is the default; the theme button stores light as an explicit choice.
+    chosen = theme.get() or "dark"
     selected = language.get()
     languages = "".join(
         f'<option value="{text(language_url(code))}" lang="{code}" aria-label="{name}"'
@@ -822,11 +827,10 @@ def layout(title: str, body: str, *, section: str = "") -> str:
         for code, name, short in (("nl", "Nederlands", "NLD"), ("en", "English", "ENG"))
     )
     return f"""<!doctype html>
-<html lang="{selected}"><head><meta charset="utf-8">
+<html lang="{selected}" data-theme="{chosen}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f5f7f4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#111915" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="{chosen}">
+<meta name="theme-color" content="{THEME_COLORS[chosen]}">
 <title>{text(translate(title))} · Garmin Training Hub</title>
 <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -841,7 +845,8 @@ def layout(title: str, body: str, *, section: str = "") -> str:
 <button class="icon-button sidebar-close" type="button" data-navigation-close aria-label="Navigatie sluiten">{icon("close", 20)}</button></div>
 <nav aria-label="Hoofdnavigatie"><p class="nav-heading">Werkruimte</p>{links}</nav></aside>
 <div class="workspace-body"><header class="topbar"><div class="breadcrumbs"><span class="crumb-parent">Training Hub</span><span class="crumb-divider" aria-hidden="true">/</span><strong>{current}</strong></div>
-<div class="topbar-actions"><select class="language-switch" aria-label="Taal">{languages}</select></div></header>
+<div class="topbar-actions"><select class="language-switch" aria-label="Taal">{languages}</select>
+<button class="icon-button theme-button" type="button" data-theme-toggle aria-label="Licht of donker thema kiezen">{icon("moon")}{icon("sun", 19)}</button></div></header>
 <main id="main" class="content" tabindex="-1">{body}</main>
 <footer class="main-footer"><span>Garmin Training Hub</span><span>Gegevens van Garmin. Afgeleide waarden worden lokaal berekend.</span></footer></div>
 <nav class="mobile-nav" aria-label="Snelle navigatie">{tabs}<button type="button" data-navigation-open aria-controls="main-navigation" aria-expanded="false"{more}>{icon("more", 22)}<span>Meer</span></button></nav>

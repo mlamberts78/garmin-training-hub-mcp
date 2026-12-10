@@ -1,4 +1,4 @@
-/* Palette and layout follow the Investment Hub: light by default, dark with the system setting. */
+/* Palette and layout follow the Investment Hub. Light tokens; dark ones follow below. */
 :root {
   color-scheme: light;
   font-family: 'Inter Variable', Inter, system-ui, -apple-system, sans-serif;
@@ -71,72 +71,71 @@
   --chart-stack-4: #b07800;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --canvas: #111915;
-    --panel: #1b2520;
-    --inset: #222e28;
-    --field: #16201b;
-    --hover: #24342a;
-    --ink: #eef4ed;
-    --muted: #b2c2b8;
-    --quiet: #a3b8ad;
-    --border: #2e3e34;
-    --border-strong: #394b3f;
-    --accent: #a5e1c2;
-    --accent-hover: #b9efd3;
-    --accent-light: #263d30;
-    --accent-line: #344b3b;
-    --on-accent: #111915;
-    --nav-active: #283d30;
-    --warning: #e8c986;
-    --warning-bg: #362d1b;
-    --warning-line: #53452c;
-    --negative: #f0a2a3;
-    --negative-bg: #392626;
-    --track: #2e3e34;
-    --blue: #9dcaff;
-    --blue-bg: #23384e;
-    --amber: #ffd78b;
-    --orange: #f3a373;
-    --pink: #ffa2ad;
-    --purple: #c9a6ff;
-    --cyan: #4fc3d9;
-    --z1: #8ab6fb;
-    --z2: #71e6bc;
-    --z3: #f2d077;
-    --z4: #f3a373;
-    --z5: #ffa2ad;
-    --band-poor: #e78177;
-    --band-fair: #efb16b;
-    --band-good: #83d6a1;
-    --band-excellent: #75b8ed;
-    --band-superior: #b7a0ed;
-    --backdrop: rgb(5 10 8 / 70%);
-    --shadow: 0 1px 2px rgb(0 0 0 / 12%);
-    --chart-text: #b2c2b8;
-    --chart-grid: #34463b;
-    --chart-marker: #7d9488;
-    --chart-cursor: #eef4ed;
-    --chart-line: #77d0ab;
-    --chart-overlay: #ffda8f;
-    --chart-work: #233e38;
-    --chart-rest: #233142;
-    --chart-track-1: #74efbf;
-    --chart-track-2: #f4a8ab;
-    --chart-track-3: #ffda8f;
-    --chart-track-4: #9ebdff;
-    --chart-track-5: #dfbaff;
-    --chart-track-6: #7edddc;
-    --chart-track-7: #ffa889;
-    --chart-track-8: #c5e28c;
-    --chart-track-9: #f6b6e0;
-    --chart-stack-1: #78aaff;
-    --chart-stack-2: #74efbf;
-    --chart-stack-3: #caafff;
-    --chart-stack-4: #ffda8f;
-  }
+/* Dark is the default theme; the theme button can switch to the light tokens above. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #111915;
+  --panel: #1b2520;
+  --inset: #222e28;
+  --field: #16201b;
+  --hover: #24342a;
+  --ink: #eef4ed;
+  --muted: #b2c2b8;
+  --quiet: #a3b8ad;
+  --border: #2e3e34;
+  --border-strong: #394b3f;
+  --accent: #a5e1c2;
+  --accent-hover: #b9efd3;
+  --accent-light: #263d30;
+  --accent-line: #344b3b;
+  --on-accent: #111915;
+  --nav-active: #283d30;
+  --warning: #e8c986;
+  --warning-bg: #362d1b;
+  --warning-line: #53452c;
+  --negative: #f0a2a3;
+  --negative-bg: #392626;
+  --track: #2e3e34;
+  --blue: #9dcaff;
+  --blue-bg: #23384e;
+  --amber: #ffd78b;
+  --orange: #f3a373;
+  --pink: #ffa2ad;
+  --purple: #c9a6ff;
+  --cyan: #4fc3d9;
+  --z1: #8ab6fb;
+  --z2: #71e6bc;
+  --z3: #f2d077;
+  --z4: #f3a373;
+  --z5: #ffa2ad;
+  --band-poor: #e78177;
+  --band-fair: #efb16b;
+  --band-good: #83d6a1;
+  --band-excellent: #75b8ed;
+  --band-superior: #b7a0ed;
+  --backdrop: rgb(5 10 8 / 70%);
+  --shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  --chart-text: #b2c2b8;
+  --chart-grid: #34463b;
+  --chart-marker: #7d9488;
+  --chart-cursor: #eef4ed;
+  --chart-line: #77d0ab;
+  --chart-overlay: #ffda8f;
+  --chart-work: #233e38;
+  --chart-rest: #233142;
+  --chart-track-1: #74efbf;
+  --chart-track-2: #f4a8ab;
+  --chart-track-3: #ffda8f;
+  --chart-track-4: #9ebdff;
+  --chart-track-5: #dfbaff;
+  --chart-track-6: #7edddc;
+  --chart-track-7: #ffa889;
+  --chart-track-8: #c5e28c;
+  --chart-track-9: #f6b6e0;
+  --chart-stack-1: #78aaff;
+  --chart-stack-2: #74efbf;
+  --chart-stack-3: #caafff;
+  --chart-stack-4: #ffda8f;
 }
 
 * { box-sizing: border-box; }
@@ -178,6 +177,12 @@ select.language-switch { min-height: 2rem; margin: 0; padding: .15rem .4rem; col
 .icon-button { display: inline-grid; place-items: center; width: 36px; height: 36px; min-height: 0; padding: 0; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 8px; }
 .icon-button:hover { color: var(--accent); background: var(--accent-light); border-color: transparent; filter: none; }
 .mobile-nav { display: none; }
+/* The theme button shows the moon in light mode and the sun in dark mode. */
+.theme-button { border-color: var(--border); background: var(--inset); }
+.theme-button:hover { border-color: var(--accent-line); }
+.theme-button .icon:last-child { display: none; }
+:root[data-theme="dark"] .theme-button .icon:first-child { display: none; }
+:root[data-theme="dark"] .theme-button .icon:last-child { display: inline; }
 nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.2rem; }
 nav a { color: var(--muted); text-decoration: none; font-weight: 550; }
 nav a:hover, nav a[aria-current] { color: var(--accent); }

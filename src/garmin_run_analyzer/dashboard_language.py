@@ -14,6 +14,9 @@ COOKIE_NAME = "gra_language"
 language: ContextVar[str] = ContextVar("dashboard_language", default="nl")
 request_path: ContextVar[str] = ContextVar("dashboard_request_path", default="/")
 LANGUAGES = {"nl", "en"}
+THEME_COOKIE = "gra_theme"
+# The theme button stores an explicit choice; without one, pages use the default dark theme.
+theme: ContextVar[str] = ContextVar("dashboard_theme", default="")
 PLACEHOLDER = re.compile(r"\{(\d+)\}")
 ATTRIBUTES = re.compile(r"""(\b(?:aria-label|data-label|data-confirm|placeholder)=)(["'])(.*?)\2""")
 VOID_TAGS = frozenset(
@@ -48,6 +51,14 @@ def select_language(path: str, cookies: str, *, get: bool) -> tuple[str, str | N
     except CookieError:
         preference = None
     return (preference.value if preference and preference.value in LANGUAGES else "nl"), None
+
+
+def select_theme(cookies: str) -> str:
+    try:
+        choice = SimpleCookie(cookies).get(THEME_COOKIE)
+    except CookieError:
+        return ""
+    return choice.value if choice and choice.value in {"light", "dark"} else ""
 
 
 def language_url(selected: str) -> str:

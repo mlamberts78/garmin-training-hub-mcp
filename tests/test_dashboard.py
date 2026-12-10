@@ -533,7 +533,9 @@ def test_dashboard_run_details_and_download(tmp_path, monkeypatch):
             store.export_pending()
         status, headers, overview = request(server, "/")
         assert status == 200 and "Cache-Control: no-store" in headers
-        assert '<html lang="nl">' in overview and "Gegevens van Garmin." in overview
+        assert (
+            '<html lang="nl" data-theme="dark">' in overview and "Gegevens van Garmin." in overview
+        )
         assert f"/runs/{run.id}" in overview and "Laatste activiteit" in overview
         assert "Geschiedenis importeren en analysevoortgang" in request(server, "/activities")[2]
         assert "Werkt normaal" in request(server, "/status")[2]
@@ -554,6 +556,25 @@ def test_dashboard_run_details_and_download(tmp_path, monkeypatch):
         assert request(server, "/runs/9999999999999999999")[0] == 404
         assert request(server, "/runs/999")[0] == 404
         assert request(server, "/dashboard.css")[0] == 200
+
+
+def test_dark_theme_is_default_until_the_theme_button_stores_a_choice(tmp_path, monkeypatch):
+    with configure(tmp_path, monkeypatch) as server:
+        page = request(server, "/summary")[2]
+        assert '<html lang="nl" data-theme="dark"><head>' in page
+        assert '<meta name="theme-color" content="#111915">' in page
+        assert '<button class="icon-button theme-button" type="button" data-theme-toggle' in page
+        for choice, color in (("light", "#f5f7f4"), ("dark", "#111915")):
+            cookie = (("Cookie", f"gra_language=en; gra_theme={choice}"),)
+            _, headers, page = request(server, "/summary", request_headers=cookie)
+            assert f'<html lang="en" data-theme="{choice}"><head>' in page
+            assert f'<meta name="color-scheme" content="{choice}">' in page
+            assert f'<meta name="theme-color" content="{color}">' in page
+            assert 'aria-label="Choose light or dark theme"' in page
+            assert "Set-Cookie:" not in headers
+        for invalid in ("gra_theme=blue", 'gra_theme="light', "gra_theme="):
+            page = request(server, "/summary", request_headers=(("Cookie", invalid),))[2]
+            assert 'data-theme="dark"' in page
 
 
 def test_home_screen_assets_and_mobile_navigation(tmp_path, monkeypatch):
@@ -614,7 +635,7 @@ def test_dashboard_remembers_language_and_preserves_filters(tmp_path, monkeypatc
         assert status == 200
         assert "Content-Language: en" in headers
         assert "Set-Cookie: gra_language=en;" in headers
-        assert '<html lang="en">' in page
+        assert '<html lang="en" data-theme="dark">' in page
         assert "<h1>Health and recovery</h1>" in page
         assert "Week of 30 November – 6 December 2026" in page
         assert '<h2 id="period-picker-title" class="period-heading">Selected period</h2>' in page
@@ -633,7 +654,7 @@ def test_dashboard_remembers_language_and_preserves_filters(tmp_path, monkeypatc
             status, headers, page = request(server, route, request_headers=english)
             assert status == 200
             assert f"<h1>{heading}</h1>" in page
-            assert '<html lang="en">' in page and "Set-Cookie:" not in headers
+            assert '<html lang="en" data-theme="dark">' in page and "Set-Cookie:" not in headers
 
         summary = request(server, "/summary", request_headers=english)[2]
         assert (
@@ -646,10 +667,13 @@ def test_dashboard_remembers_language_and_preserves_filters(tmp_path, monkeypatc
         status, _, page = request(server, "/missing", request_headers=english)
         assert status == 404 and "<h1>Page not found</h1>" in page
         _, headers, page = request(server, path + "&lang=nl", request_headers=english)
-        assert '<html lang="nl">' in page and "Set-Cookie: gra_language=nl;" in headers
+        assert (
+            '<html lang="nl" data-theme="dark">' in page
+            and "Set-Cookie: gra_language=nl;" in headers
+        )
         assert 'lang="nl" aria-label="Nederlands" selected>NLD</option>' in page
         _, headers, page = request(server, path + "&lang=invalid")
-        assert '<html lang="nl">' in page and "Set-Cookie:" not in headers
+        assert '<html lang="nl" data-theme="dark">' in page and "Set-Cookie:" not in headers
 
 
 def test_english_activity_localizes_measurements_and_preserves_saved_data(tmp_path, monkeypatch):
