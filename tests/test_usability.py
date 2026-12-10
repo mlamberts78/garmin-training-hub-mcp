@@ -453,7 +453,7 @@ def test_navigation_carries_supported_periods_between_pages(tmp_path, monkeypatc
         carried = "?period=month&amp;date=2026-11-15"
         for path in ("/", "/summary", "/performance", "/health"):
             assert f'<a href="{path}{carried}"' in page
-        assert '<a href="/planner">Agenda</a>' in page
+        assert '<a href="/planner"><svg class="icon"' in page
         assert carried not in request(server, "/summary")[2]
         assert carried not in request(server, "/planner/events")[2]
         health = request(server, f"/health{carried.replace('&amp;', '&')}")[0]

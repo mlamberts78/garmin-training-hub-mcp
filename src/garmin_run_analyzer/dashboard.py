@@ -5469,6 +5469,18 @@ def run_detail(
     )
 
 
+# Files served from the package; the icons and manifest let iOS add the hub to the home screen.
+STATIC_ASSETS = {
+    "dashboard.css": "text/css; charset=utf-8",
+    "dashboard.js": "text/javascript; charset=utf-8",
+    "manifest.webmanifest": "application/manifest+json",
+    "icon.svg": "image/svg+xml",
+    "apple-touch-icon.png": "image/png",
+    "icon-192.png": "image/png",
+    "icon-512.png": "image/png",
+}
+
+
 class Dashboard(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -5480,8 +5492,11 @@ class Dashboard(ThreadingHTTPServer):
         self.calendar = CalendarFeed(config, utcnow)
         self.workouts = WorkoutManager(config, lambda: utcnow())
         self.csrf = secrets.token_hex(32)
-        self.css = files(__package__).joinpath("dashboard.css").read_bytes()
-        self.script = files(__package__).joinpath("dashboard.js").read_bytes()
+        package = files(__package__)
+        self.assets = {
+            f"/{name}": (package.joinpath(name).read_bytes(), content_type)
+            for name, content_type in STATIC_ASSETS.items()
+        }
         super().__init__(address, Handler)
 
 
@@ -5544,7 +5559,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
+            "manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
         )
         for key, value in (headers or {}).items():
             self.send_header(key, value)
@@ -5569,10 +5585,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         route = urlsplit(self.path)
         try:
-            if route.path == "/dashboard.css":
-                self.reply(self.server.css, content_type="text/css; charset=utf-8")
-            elif route.path == "/dashboard.js":
-                self.reply(self.server.script, content_type="text/javascript; charset=utf-8")
+            if route.path in self.server.assets:
+                body, content_type = self.server.assets[route.path]
+                self.reply(body, content_type=content_type)
             elif route.path == "/health":
                 query = parse_qs(route.query, keep_blank_values=True)
                 config = self.server.config

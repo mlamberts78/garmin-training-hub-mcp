@@ -7,6 +7,36 @@ const ui = (dutch, englishLabel) => english ? englishLabel : dutch;
 const languageSwitch = document.querySelector(".language-switch");
 languageSwitch?.addEventListener("change", () => window.location.assign(languageSwitch.value));
 
+// On phones the sidebar opens as a bottom sheet from the "More" tab.
+const navigationSheet = document.querySelector("#main-navigation");
+const navigationOpen = document.querySelector("[data-navigation-open]");
+const navigationScrim = document.querySelector(".nav-scrim");
+function showNavigation(open) {
+  if (!navigationSheet || !navigationOpen) return;
+  navigationSheet.classList.toggle("sidebar-open", open);
+  navigationOpen.setAttribute("aria-expanded", String(open));
+  if (navigationScrim) navigationScrim.hidden = !open;
+  if (open) navigationSheet.querySelector(".sidebar-close")?.focus();
+}
+navigationOpen?.addEventListener("click", () =>
+  showNavigation(!navigationSheet.classList.contains("sidebar-open")));
+for (const button of document.querySelectorAll("[data-navigation-close]")) {
+  button.addEventListener("click", () => {
+    showNavigation(false);
+    navigationOpen?.focus();
+  });
+}
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !navigationSheet?.classList.contains("sidebar-open")) return;
+  showNavigation(false);
+  navigationOpen?.focus();
+});
+
+// Chart colors follow the light or dark theme defined in dashboard.css.
+const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+const chartColor = (name) =>
+  getComputedStyle(document.documentElement).getPropertyValue(`--chart-${name}`).trim();
+
 const vo2Profile = document.querySelector("#vo2-profile");
 if (vo2Profile) {
   document.querySelector("[data-vo2-profile-open]").addEventListener("click", () => vo2Profile.showModal());
@@ -308,7 +338,6 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
   const output = timeline.querySelector("output");
   const instructions = output.textContent;
   const tracks = Array.from(timeline.querySelectorAll("canvas"));
-  const colors = ["", "#74efbf", "#f4a8ab", "#ffda8f", "#9ebdff", "#dfbaff", "#7edddc", "#ffa889", "#c5e28c", "#f6b6e0"];
   const specs = Object.fromEntries(tracks.map(({dataset}) => [dataset.track, dataset]));
   const isPace = (track) => specs[track].unit.startsWith("/");
   const formatters = Object.fromEntries(tracks.map(({dataset: {track, decimals}}) => [
@@ -363,12 +392,12 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
     }
 
     for (const [begin, finish, work] of intervals) {
-      context.fillStyle = work ? "#233e38" : "#233142";
+      context.fillStyle = chartColor(work ? "work" : "rest");
       context.fillRect(x(begin), margin.top, Math.max(0, x(Math.min(end, finish)) - x(begin)), height);
     }
     context.font = "11px system-ui, sans-serif";
-    context.fillStyle = "#aebfcb";
-    context.strokeStyle = "#34434f";
+    context.fillStyle = chartColor("text");
+    context.strokeStyle = chartColor("grid");
     context.textAlign = "right";
     for (const value of [min, (min + max) / 2, max]) {
       const row = y(value);
@@ -384,15 +413,15 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
     }
     drawAxisTicks(context, ticks, x, startX, startX + width, bottom);
 
-    context.strokeStyle = "#657784";
+    context.strokeStyle = chartColor("marker");
     context.setLineDash([3, 4]);
     for (const lap of laps) {
       if (lap >= 0 && lap <= end) line(x(lap), margin.top, x(lap), bottom);
     }
     context.setLineDash([]);
 
-    context.strokeStyle = colors[track];
-    context.fillStyle = colors[track];
+    context.strokeStyle = chartColor(`track-${track}`);
+    context.fillStyle = context.strokeStyle;
     context.lineWidth = 2;
     let previous = null;
     for (const point of points) {
@@ -409,7 +438,7 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
 
     if (selected !== null) {
       const cursor = x(selected);
-      context.strokeStyle = "#eef4f7";
+      context.strokeStyle = chartColor("cursor");
       context.lineWidth = 1;
       line(cursor, margin.top, cursor, bottom);
     }
@@ -484,6 +513,7 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
   timeline.hidden = false;
   addExpandButton(timeline, timeline.querySelector("h2"));
   new ResizeObserver(() => tracks.forEach(draw)).observe(timeline);
+  darkScheme.addEventListener("change", () => tracks.forEach(draw));
 }
 
 const healthCharts = Array.from(document.querySelectorAll("[data-health-chart]"), (chart) =>
@@ -586,8 +616,8 @@ for (const [chart, data] of healthCharts) {
     const x = (index) => plotX(index, width);
     const y = (value) => bottom - (bottom - 10) * (value - low + padding) / (high - low + 2 * padding);
     context.font = "11px system-ui, sans-serif";
-    context.fillStyle = "#aebfcb";
-    context.strokeStyle = "#34434f";
+    context.fillStyle = chartColor("text");
+    context.strokeStyle = chartColor("grid");
     context.textAlign = "right";
     const middle = high - low > 0 && (bottom - 10) > 70 ? [(low + high) / 2] : [];
     const range = high - low;
@@ -621,7 +651,7 @@ for (const [chart, data] of healthCharts) {
       context.fillText(ui("Geen metingen in deze periode", "No readings in this period"), (left + right) / 2, bottom / 2);
     }
 
-    context.strokeStyle = "#7994a6";
+    context.strokeStyle = chartColor("marker");
     context.setLineDash([3, 4]);
     for (const [index] of markers) {
       context.beginPath();
@@ -658,12 +688,12 @@ for (const [chart, data] of healthCharts) {
       });
     }
     const drawOverlays = () => overlays.forEach((values, index) =>
-      plot(values, index === 0 ? "#ffda8f" : "#7994a6", index !== 0 && !scatter,
+      plot(values, chartColor(index === 0 ? "overlay" : "marker"), index !== 0 && !scatter,
         !scatter && values.filter((value) => value !== null).length === 1));
     if (!scatter) drawOverlays();
     if (stacks.length) {
       const barWidth = Math.max(2, Math.min(20, (right - left) / points.length * 0.7));
-      const colors = ["#78aaff", "#74efbf", "#caafff", "#ffda8f"];
+      const colors = [1, 2, 3, 4].map((phase) => chartColor(`stack-${phase}`));
       stacks.forEach((stage, index) => {
         if (!stage) return;
         let total = 0;
@@ -674,20 +704,20 @@ for (const [chart, data] of healthCharts) {
         });
       });
     } else {
-      plot(points, "#74efbf", false, true, !scatter);
+      plot(points, chartColor("line"), false, true, !scatter);
     }
     if (scatter) drawOverlays();  // The trend stays visible on top of the observations.
     context.lineWidth = 1;
     if (selected !== null) {
       const cursor = x(selected);
       context.setLineDash([]);
-      context.strokeStyle = "#eef4f7";
+      context.strokeStyle = chartColor("cursor");
       context.beginPath();
       context.moveTo(cursor, 9);
       context.lineTo(cursor, bottom);
       context.stroke();
       if (points[selected] !== null && !stacks.length) {
-        context.fillStyle = "#eef4f7";
+        context.fillStyle = context.strokeStyle;
         context.beginPath();
         context.arc(cursor, y(points[selected]), 3, 0, Math.PI * 2);
         context.fill();
@@ -774,4 +804,5 @@ for (const [chart, data] of healthCharts) {
   addExpandButton(chart, chart.querySelector("h3"));
   draw();
   new ResizeObserver(draw).observe(chart);
+  darkScheme.addEventListener("change", draw);
 }

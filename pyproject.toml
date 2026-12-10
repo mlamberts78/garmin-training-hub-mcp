@@ -27,7 +27,17 @@ workouts = ["garminconnect[workout]==0.3.21"]
 garmin-run-analyzer = "garmin_run_analyzer.cli:main"
 
 [tool.setuptools.package-data]
-garmin_run_analyzer = ["payload.schema.json", "dashboard.css", "dashboard.js", "dashboard.en.json"]
+garmin_run_analyzer = [
+  "payload.schema.json",
+  "dashboard.css",
+  "dashboard.js",
+  "dashboard.en.json",
+  "manifest.webmanifest",
+  "icon.svg",
+  "apple-touch-icon.png",
+  "icon-192.png",
+  "icon-512.png",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

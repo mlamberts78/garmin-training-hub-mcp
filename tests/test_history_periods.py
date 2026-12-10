@@ -192,7 +192,7 @@ def test_custom_ranges_carry_between_pages_with_filters(tmp_path, monkeypatch):
         carried = "?period=custom&amp;date=2026-01-31&amp;from=2024-02-01"
         for path in ("/", "/summary", "/performance", "/health"):
             assert f'<a href="{path}{carried}"' in page
-        assert '<a href="/planner">Agenda</a>' in page
+        assert '<a href="/planner"><svg class="icon"' in page
         for path in ("/", "/summary", "/health"):
             status, _, view = request(server, path + carried.replace("&amp;", "&"))
             assert status == 200, path

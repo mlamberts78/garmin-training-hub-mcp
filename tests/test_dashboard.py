@@ -150,8 +150,11 @@ def test_training_planner_requires_local_access_and_exact_website_approval(tmp_p
         assert request(server, "/planner?period=month")[0] == 200
         calendar = request(server, "/planner?period=month&date=2026-12-15")[2]
         today = manager.today().isoformat()
-        assert '<a href="/planner" aria-current=page>Agenda</a>' in calendar
-        assert '<a href="/summary">Training</a>' in calendar
+        assert '<a href="/planner" aria-current=page><svg class="icon"' in calendar
+        assert (
+            '<a href="/summary"><svg class="icon"' in calendar
+            and "<span>Training</span>" in calendar
+        )
         assert calendar.count('class="planner-day planner-today') == 1
         assert f'<time datetime="{today}" aria-current="date">' in calendar
         assert '<span class="today-badge">Vandaag</span>' in calendar
@@ -551,6 +554,55 @@ def test_dashboard_run_details_and_download(tmp_path, monkeypatch):
         assert request(server, "/runs/9999999999999999999")[0] == 404
         assert request(server, "/runs/999")[0] == 404
         assert request(server, "/dashboard.css")[0] == 200
+
+
+def test_home_screen_assets_and_mobile_navigation(tmp_path, monkeypatch):
+    with configure(tmp_path, monkeypatch) as server:
+        for path, content_type, signature in (
+            ("/apple-touch-icon.png", "image/png", b"\x89PNG"),
+            ("/icon-192.png", "image/png", b"\x89PNG"),
+            ("/icon-512.png", "image/png", b"\x89PNG"),
+            ("/icon.svg", "image/svg+xml", b"<svg"),
+            ("/manifest.webmanifest", "application/manifest+json", b"{"),
+        ):
+            sock = Request(f"GET {path} HTTP/1.0\r\nHost: 127.0.0.1:2000\r\n\r\n".encode())
+            Handler(sock, ("127.0.0.1", 12345), server)
+            headers, content = bytes(sock.output).split(b"\r\n\r\n", 1)
+            assert headers.startswith(b"HTTP/1.0 200"), path
+            assert f"Content-Type: {content_type}".encode() in headers, path
+            assert content.startswith(signature), path
+        assert request(server, "/apple-touch-icon.png", peer="8.8.8.8")[0] == 403
+        manifest = json.loads(request(server, "/manifest.webmanifest")[2])
+        assert manifest["display"] == "standalone" and manifest["start_url"] == "/"
+        assert {icon["src"] for icon in manifest["icons"]} == {
+            "/icon-192.png",
+            "/icon-512.png",
+            "/icon.svg",
+        }
+
+        _, headers, page = request(server, "/summary")
+        assert "img-src 'self'; manifest-src 'self'" in headers
+        assert '<link rel="apple-touch-icon" href="/apple-touch-icon.png">' in page
+        assert 'href="/manifest.webmanifest" crossorigin="use-credentials"' in page
+        assert '<meta name="apple-mobile-web-app-capable" content="yes">' in page
+        assert "viewport-fit=cover" in page and "<img" not in page
+        tabs = page.split('<nav class="mobile-nav" aria-label="Snelle navigatie">', 1)[1]
+        tabs = tabs.split("</nav>", 1)[0]
+        assert re.findall(r'<a href="([^"?]*)', tabs) == ["/", "/planner", "/activities", "/health"]
+        # Pages without their own tab mark "Meer", which opens the full navigation.
+        assert 'aria-expanded="false" aria-current=page>' in tabs and "<span>Meer</span>" in tabs
+        assert "<strong>Training</strong></div>" in page
+        assert page.count("<span>Systeem</span>") == 1
+
+        health = request(server, "/health")[2]
+        tabs = health.split('class="mobile-nav"', 1)[1].split("</nav>", 1)[0]
+        assert (
+            '<a href="/health" aria-current=page>' in tabs
+            and "aria-current=page>" not in (tabs.split("<button", 1)[1])
+        )
+        english = request(server, "/health?lang=en")[2]
+        assert '<nav class="mobile-nav" aria-label="Quick navigation">' in english
+        assert "<span>More</span>" in english and 'aria-label="Close navigation"' in english
 
 
 def test_dashboard_remembers_language_and_preserves_filters(tmp_path, monkeypatch):

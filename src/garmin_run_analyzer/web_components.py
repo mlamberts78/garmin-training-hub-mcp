@@ -4,6 +4,7 @@ from calendar import monthrange
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from html import escape
+from importlib.resources import files
 from itertools import pairwise
 from math import cos, pi, sin
 from sqlite3 import Row
@@ -747,16 +748,50 @@ def shared_period() -> str:
     return "?" + urlencode(params)
 
 
-def layout(title: str, body: str, *, section: str = "") -> str:
-    navigation = (
-        ("/", "Dashboard"),
-        ("/planner", "Agenda"),
-        ("/summary", "Training"),
-        ("/activities", "Activiteiten"),
-        ("/performance", "Prestaties"),
-        ("/health", "Gezondheid"),
-        ("/status", "Systeem"),
+# Lucide icons (ISC licence), inlined so the strict CSP needs no extra image requests.
+ICONS = {
+    "house": '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    "calendar": '<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M8 13h.01"/><path d="M12 13h.01"/><path d="M16 13h.01"/><path d="M8 17h.01"/><path d="M12 17h.01"/><path d="M16 17h.01"/>',
+    "chart": '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+    "activity": '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+    "trophy": '<path d="M10 14.66V17a1 1 0 0 1-1 1 2 2 0 0 0-2 2v2"/><path d="M14 14.66V17a1 1 0 0 0 1 1 2 2 0 0 1 2 2v2"/><path d="M17.916 10H19.5A2.5 2.5 0 0 0 22 7.5V5a1 1 0 0 0-1-1h-3"/><path d="M4 22h16"/><path d="M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z"/><path d="M6.084 10H4.5A2.5 2.5 0 0 1 2 7.5V5a1 1 0 0 1 1-1h3"/>',
+    "heart": '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/>',
+    "database": '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
+    "more": '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    "close": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+}
+NAVIGATION = (
+    ("/", "Dashboard", "house"),
+    ("/planner", "Agenda", "calendar"),
+    ("/summary", "Training", "chart"),
+    ("/activities", "Activiteiten", "activity"),
+    ("/performance", "Prestaties", "trophy"),
+    ("/health", "Gezondheid", "heart"),
+    ("/status", "Systeem", "database"),
+)
+# Phone tab bar; "Meer" opens the full navigation as a sheet.
+MOBILE_TABS = ("/", "/planner", "/activities", "/health")
+
+
+# The app icon doubles as the sidebar brand mark; inline, so pages contain no image elements.
+BRAND_MARK = (
+    files(__package__)
+    .joinpath("icon.svg")
+    .read_text(encoding="utf-8")
+    .strip()
+    .replace("<svg ", '<svg width="38" height="38" aria-hidden="true" focusable="false" ', 1)
+)
+
+
+def icon(name: str, size: int = 18) -> str:
+    return (
+        f'<svg class="icon" width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" '
+        'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+        f'aria-hidden="true" focusable="false">{ICONS[name]}</svg>'
     )
+
+
+def layout(title: str, body: str, *, section: str = "") -> str:
     section = section or {
         "Dashboard": "/",
         "Trainingsoverzicht": "/summary",
@@ -768,11 +803,18 @@ def layout(title: str, body: str, *, section: str = "") -> str:
         "Status": "/status",
     }.get(title, "/activities")
     carried = shared_period()
-    links = "".join(
-        f'<a href="{text(href + carried if href in PERIOD_PAGES else href)}"'
-        f"{' aria-current=page' if href == section else ''}>{name}</a>"
-        for href, name in navigation
+
+    def link(href: str, name: str, symbol: str, size: int = 18) -> str:
+        target = href + carried if href in PERIOD_PAGES else href
+        current = " aria-current=page" if href == section else ""
+        return f'<a href="{text(target)}"{current}>{icon(symbol, size)}<span>{name}</span></a>'
+
+    links = "".join(link(href, name, symbol) for href, name, symbol in NAVIGATION)
+    tabs = "".join(
+        link(href, name, symbol, 22) for href, name, symbol in NAVIGATION if href in MOBILE_TABS
     )
+    more = "" if section in MOBILE_TABS else " aria-current=page"
+    current = next((name for href, name, _ in NAVIGATION if href == section), "")
     selected = language.get()
     languages = "".join(
         f'<option value="{text(language_url(code))}" lang="{code}" aria-label="{name}"'
@@ -780,15 +822,30 @@ def layout(title: str, body: str, *, section: str = "") -> str:
         for code, name, short in (("nl", "Nederlands", "NLD"), ("en", "English", "ENG"))
     )
     return f"""<!doctype html>
-<html lang="{selected}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{text(translate(title))} · Garmin Training Hub</title><link rel="stylesheet" href="/dashboard.css"></head>
-<body><a class="skip" href="#main">Naar de inhoud</a><header class="top"><div class="shell">
-<a class="brand" href="/"><span class="mark" aria-hidden="true">G</span> Garmin Training Hub</a>
-<nav aria-label="Hoofdnavigatie">{links}</nav>
-<select class="language-switch" aria-label="Taal">{languages}</select>
-</div></header>
-<main id="main" class="shell">{body}</main><footer class="shell">Gegevens van Garmin. Afgeleide waarden worden lokaal berekend.</footer>
-<script src="/dashboard.js" defer></script></body></html>"""
+<html lang="{selected}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f7f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111915" media="(prefers-color-scheme: dark)">
+<title>{text(translate(title))} · Garmin Training Hub</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Training Hub">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="/dashboard.css"></head>
+<body><a class="skip" href="#main">Naar de inhoud</a><div class="workspace">
+<button class="nav-scrim" type="button" data-navigation-close hidden aria-label="Navigatie sluiten"></button>
+<aside id="main-navigation" class="sidebar"><div class="sidebar-head">
+<a class="brand" href="/">{BRAND_MARK}<span><strong>Training Hub</strong><small>Persoonlijke trainingsdata</small></span></a>
+<button class="icon-button sidebar-close" type="button" data-navigation-close aria-label="Navigatie sluiten">{icon("close", 20)}</button></div>
+<nav aria-label="Hoofdnavigatie"><p class="nav-heading">Werkruimte</p>{links}</nav></aside>
+<div class="workspace-body"><header class="topbar"><div class="breadcrumbs"><span class="crumb-parent">Training Hub</span><span class="crumb-divider" aria-hidden="true">/</span><strong>{current}</strong></div>
+<div class="topbar-actions"><select class="language-switch" aria-label="Taal">{languages}</select></div></header>
+<main id="main" class="content" tabindex="-1">{body}</main>
+<footer class="main-footer"><span>Garmin Training Hub</span><span>Gegevens van Garmin. Afgeleide waarden worden lokaal berekend.</span></footer></div>
+<nav class="mobile-nav" aria-label="Snelle navigatie">{tabs}<button type="button" data-navigation-open aria-controls="main-navigation" aria-expanded="false"{more}>{icon("more", 22)}<span>Meer</span></button></nav>
+</div><script src="/dashboard.js" defer></script></body></html>"""
 
 
 def table(headers: tuple[str, ...], rows: Sequence[tuple[str, ...]]) -> str:
