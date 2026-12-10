@@ -65,6 +65,66 @@ for (const tabs of document.querySelectorAll(".tabs")) {
 // Chart colors follow the light or dark theme defined in dashboard.css.
 const chartColor = (name) =>
   getComputedStyle(document.documentElement).getPropertyValue(`--chart-${name}`).trim();
+// Phones get larger chart text, like the Investment Hub charts.
+const phoneScreen = window.matchMedia("(max-width: 42rem)");
+const chartFont = () => `${phoneScreen.matches ? 12 : 11}px ${getComputedStyle(document.body).fontFamily}`;
+
+function withAlpha(color, alpha) {
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return color;
+  const value = parseInt(color.slice(1), 16);
+  return `rgba(${value >> 16}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+}
+
+// A soft gradient under each connected run of a line: runs are lists of [x, y] points.
+function fillArea(context, runs, top, bottom, color) {
+  const gradient = context.createLinearGradient(0, top, 0, bottom);
+  gradient.addColorStop(0, withAlpha(color, 0.22));
+  gradient.addColorStop(1, withAlpha(color, 0.02));
+  context.fillStyle = gradient;
+  for (const run of runs) {
+    if (run.length < 2) continue;
+    context.beginPath();
+    context.moveTo(run[0][0], bottom);
+    for (const [px, py] of run) context.lineTo(px, py);
+    context.lineTo(run.at(-1)[0], bottom);
+    context.closePath();
+    context.fill();
+  }
+}
+
+// Dashed horizontal grid line with its axis label, the style of the Investment Hub charts.
+function gridLine(context, label, left, right, row) {
+  context.setLineDash([3, 3]);
+  context.beginPath();
+  context.moveTo(left, row);
+  context.lineTo(right, row);
+  context.stroke();
+  context.setLineDash([]);
+  context.fillText(label, left - 6, row + 4);
+}
+
+// The selected moment: a dashed pointer line and a ringed point on each series.
+function drawPointer(context, cursor, top, bottom, dots) {
+  context.save();
+  context.setLineDash([4, 4]);
+  context.lineWidth = 1;
+  context.strokeStyle = chartColor("text");
+  context.beginPath();
+  context.moveTo(cursor, top);
+  context.lineTo(cursor, bottom);
+  context.stroke();
+  context.setLineDash([]);
+  context.lineWidth = 2;
+  context.strokeStyle = chartColor("surface");
+  for (const [py, color] of dots) {
+    context.fillStyle = color;
+    context.beginPath();
+    context.arc(cursor, py, 4.5, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+  }
+  context.restore();
+}
 
 const vo2Profile = document.querySelector("#vo2-profile");
 if (vo2Profile) {
@@ -298,6 +358,10 @@ function dateTicks(days, capacity) {
 
 // Draws two-line axis labels, keeping them inside the plot and skipping collisions.
 function drawAxisTicks(context, ticks, x, left, right, baseline) {
+  context.beginPath();
+  context.moveTo(left, baseline);
+  context.lineTo(right, baseline);
+  context.stroke();
   context.textAlign = "center";
   let previousEnd = -Infinity;
   for (const tick of ticks) {
@@ -306,10 +370,6 @@ function drawAxisTicks(context, ticks, x, left, right, baseline) {
     const center = Math.min(Math.max(x(tick.index), left + half), right - half);
     if (center - half < previousEnd + 6) continue;
     previousEnd = center + half;
-    context.beginPath();
-    context.moveTo(x(tick.index), baseline);
-    context.lineTo(x(tick.index), baseline + 4);
-    context.stroke();
     context.fillText(tick.main, center, baseline + 16);
     if (tick.sub) context.fillText(tick.sub, center, baseline + 29);
   }
@@ -424,14 +484,12 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
       context.fillStyle = chartColor(work ? "work" : "rest");
       context.fillRect(x(begin), margin.top, Math.max(0, x(Math.min(end, finish)) - x(begin)), height);
     }
-    context.font = "11px system-ui, sans-serif";
+    context.font = chartFont();
     context.fillStyle = chartColor("text");
     context.strokeStyle = chartColor("grid");
     context.textAlign = "right";
     for (const value of [min, (min + max) / 2, max]) {
-      const row = y(value);
-      line(startX, row, startX + width, row);
-      context.fillText(reading(track, value), startX - 7, row + 4);
+      gridLine(context, reading(track, value), startX, startX + width, y(value));
     }
     const capacity = Math.max(2, Math.floor(width / 64));
     const step = [15, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 5400, 7200, 10800]
@@ -449,27 +507,41 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
     }
     context.setLineDash([]);
 
-    context.strokeStyle = chartColor(`track-${track}`);
-    context.fillStyle = context.strokeStyle;
-    context.lineWidth = 2;
+    // Recorded runs without gaps; a gap longer than the interval starts a new run.
+    const color = chartColor(`track-${track}`);
+    const runs = [];
     let previous = null;
     for (const point of points) {
       if (point[track] === null) {
         previous = null;
         continue;
       }
-      if (previous !== null && point[0] - previous[0] <= interval) {
-        line(x(previous[0]), y(previous[track]), x(point[0]), y(point[track]));
-      }
-      context.fillRect(x(point[0]) - 1, y(point[track]) - 1, 2, 2);
+      if (previous === null || point[0] - previous[0] > interval) runs.push([]);
+      runs.at(-1).push([x(point[0]), y(point[track])]);
       previous = point;
+    }
+    fillArea(context, runs, margin.top, bottom, color);
+    context.strokeStyle = color;
+    context.fillStyle = color;
+    context.lineWidth = 2;
+    context.lineJoin = "round";
+    for (const run of runs) {
+      if (run.length === 1) {
+        context.beginPath();
+        context.arc(run[0][0], run[0][1], 2.5, 0, Math.PI * 2);
+        context.fill();
+        continue;
+      }
+      context.beginPath();
+      context.moveTo(...run[0]);
+      for (const [px, py] of run.slice(1)) context.lineTo(px, py);
+      context.stroke();
     }
 
     if (selected !== null) {
-      const cursor = x(selected);
-      context.strokeStyle = chartColor("cursor");
-      context.lineWidth = 1;
-      line(cursor, margin.top, cursor, bottom);
+      const sample = points.findLast((point) => point[0] <= selected);
+      const recorded = sample && sample[track] !== null && selected < sample[0] + interval;
+      drawPointer(context, x(selected), margin.top, bottom, recorded ? [[y(sample[track]), color]] : []);
     }
   }
 
@@ -513,11 +585,19 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
         / (bounds.width - margin.left - margin.right);
       select(canvas, end * fraction);
     }
+    let touch = null;
+    canvas.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "touch") touch = event.pointerId;
+    });
     canvas.addEventListener("pointermove", (event) => {
-      if (event.pointerType !== "touch") inspect(event);
+      if (event.pointerType !== "touch" || touch === event.pointerId) inspect(event);
+    });
+    canvas.addEventListener("pointercancel", () => {
+      touch = null;
     });
     canvas.addEventListener("pointerup", (event) => {
       if (event.pointerType === "touch") inspect(event);
+      touch = null;
     });
     canvas.addEventListener("pointerleave", (event) => {
       if (event.pointerType !== "touch") clear(canvas);
@@ -644,7 +724,7 @@ for (const [chart, data] of healthCharts) {
     const right = width - rightMargin;
     const x = (index) => plotX(index, width);
     const y = (value) => bottom - (bottom - 10) * (value - low + padding) / (high - low + 2 * padding);
-    context.font = "11px system-ui, sans-serif";
+    context.font = chartFont();
     context.fillStyle = chartColor("text");
     context.strokeStyle = chartColor("grid");
     context.textAlign = "right";
@@ -655,11 +735,7 @@ for (const [chart, data] of healthCharts) {
     });
     for (const tick of readings.length ? new Set([low, ...middle, high]) : []) {
       const format = middle.includes(tick) ? rounded : number;
-      context.fillText(unit.startsWith("min/") ? clockLabel(tick) : format.format(tick), left - 5, y(tick) + 4);
-      context.beginPath();
-      context.moveTo(left, y(tick));
-      context.lineTo(right, y(tick));
-      context.stroke();
+      gridLine(context, unit.startsWith("min/") ? clockLabel(tick) : format.format(tick), left + 1, right, y(tick));
     }
     const capacity = Math.max(2, Math.floor((right - left) / 56));
     if (intraday) {
@@ -689,36 +765,53 @@ for (const [chart, data] of healthCharts) {
       context.stroke();
     }
     // Scatter charts show independent observations as points and never bridge trend gaps.
-    function plot(values, color, baseline, showPoints, connect = true) {
-      context.strokeStyle = color;
-      context.fillStyle = color;
-      context.lineWidth = scatter && !showPoints ? 3 : 1;
+    // Lines bridge days without a reading with a dotted segment; a lone reading shows as a point.
+    function plot(values, color, baseline, showPoints, connect = true, area = false) {
+      const runs = [];
       let previous = null;
       values.forEach((value, index) => {
         if (value === null) return;
-        if (connect && previous !== null && (!timestamps || index - previous === 1)
-          && (!scatter || index - previous === 1)) {
-          const gap = index - previous > 1;
-          context.setLineDash(gap ? [2, 4] : baseline ? [5, 3] : []);
+        const linked = connect && previous !== null && (!timestamps || index - previous === 1)
+          && (!scatter || index - previous === 1);
+        if (!linked) runs.push([]);
+        runs.at(-1).push(index);
+        previous = index;
+      });
+      if (area) fillArea(context, runs.map((run) => run.map((index) => [x(index), y(values[index])])), 10, bottom, color);
+      context.strokeStyle = color;
+      context.fillStyle = color;
+      context.lineWidth = scatter && !showPoints ? 3 : area ? 2 : 1.5;
+      context.lineJoin = "round";
+      context.lineCap = "round";
+      for (const run of runs) {
+        run.slice(1).forEach((index, position) => {
+          const before = run[position];
+          context.setLineDash(index - before > 1 ? [2, 4] : baseline ? [5, 3] : []);
           context.beginPath();
-          context.moveTo(x(previous), y(values[previous]));
-          context.lineTo(x(index), y(value));
+          context.moveTo(x(before), y(values[before]));
+          context.lineTo(x(index), y(values[index]));
           context.stroke();
-        }
+        });
+        context.setLineDash([]);
         if (showPoints && scatter) {
           // Individual runs stay visible but subdued, so the trend line carries the message.
           context.globalAlpha = 0.55;
-          context.beginPath();
-          context.arc(x(index), y(value), 2.5, 0, Math.PI * 2);
-          context.fill();
+          for (const index of run) {
+            context.beginPath();
+            context.arc(x(index), y(values[index]), 2.5, 0, Math.PI * 2);
+            context.fill();
+          }
           context.globalAlpha = 1;
-        } else if (showPoints) context.fillRect(x(index) - 1.5, y(value) - 1.5, 3, 3);
-        previous = index;
-      });
+        } else if (run.length === 1) {
+          context.beginPath();
+          context.arc(x(run[0]), y(values[run[0]]), 3, 0, Math.PI * 2);
+          context.fill();
+        }
+      }
     }
+    const overlayColor = (index) => chartColor(index === 0 ? "overlay" : "marker");
     const drawOverlays = () => overlays.forEach((values, index) =>
-      plot(values, chartColor(index === 0 ? "overlay" : "marker"), index !== 0 && !scatter,
-        !scatter && values.filter((value) => value !== null).length === 1));
+      plot(values, overlayColor(index), index !== 0 && !scatter, false));
     if (!scatter) drawOverlays();
     if (stacks.length) {
       const barWidth = Math.max(2, Math.min(20, (right - left) / points.length * 0.7));
@@ -733,24 +826,17 @@ for (const [chart, data] of healthCharts) {
         });
       });
     } else {
-      plot(points, chartColor("line"), false, true, !scatter);
+      plot(points, chartColor("line"), false, scatter, !scatter, !scatter);
     }
     if (scatter) drawOverlays();  // The trend stays visible on top of the observations.
     context.lineWidth = 1;
     if (selected !== null) {
       const cursor = x(selected);
-      context.setLineDash([]);
-      context.strokeStyle = chartColor("cursor");
-      context.beginPath();
-      context.moveTo(cursor, 9);
-      context.lineTo(cursor, bottom);
-      context.stroke();
-      if (points[selected] !== null && !stacks.length) {
-        context.fillStyle = context.strokeStyle;
-        context.beginPath();
-        context.arc(cursor, y(points[selected]), 3, 0, Math.PI * 2);
-        context.fill();
-      }
+      const dots = stacks.length ? [] : [
+        ...overlays.flatMap((series, index) => series[selected] === null ? [] : [[y(series[selected]), overlayColor(index)]]),
+        ...(points[selected] === null ? [] : [[y(points[selected]), chartColor("line")]]),
+      ];
+      drawPointer(context, cursor, 9, bottom, dots);
       showTooltip(canvas, tooltipText(selected), cursor);
     }
   }
@@ -771,11 +857,12 @@ for (const [chart, data] of healthCharts) {
     }
   }
 
+  // The nearest reading anywhere along the axis; links only open close to their point.
   function hit(event) {
     const bounds = canvas.getBoundingClientRect();
     const offset = event.clientX - bounds.left;
     let index = null;
-    let distance = 13;
+    let distance = Infinity;
     for (const point of indices) {
       const separation = Math.abs(plotX(point, bounds.width) - offset);
       if (separation < distance) {
@@ -784,12 +871,24 @@ for (const [chart, data] of healthCharts) {
       }
     }
     const marker = markers.find(([position]) => Math.abs(plotX(position, bounds.width) - offset) < 8);
-    return { index, link: marker?.[1] ?? links[index] };
+    return { index, link: marker?.[1] ?? (distance < 13 ? links[index] : undefined) };
   }
 
   if (links.length || markers.length) canvas.classList.add("clickable-chart");
+  // A finger sliding sideways moves the selection; a vertical swipe still scrolls the page.
+  let touch = null;
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "touch") touch = { id: event.pointerId, x: event.clientX, moved: false };
+  });
+  canvas.addEventListener("pointercancel", () => {
+    touch = null;
+  });
   canvas.addEventListener("pointermove", (event) => {
-    if (event.pointerType === "touch") return;
+    if (event.pointerType === "touch") {
+      if (touch?.id !== event.pointerId) return;
+      if (!touch.moved && Math.abs(event.clientX - touch.x) < 4) return;
+      touch.moved = true;
+    }
     touchSelection = null;
     inspect(hit(event).index);
   });
@@ -797,8 +896,14 @@ for (const [chart, data] of healthCharts) {
     if (event.pointerType !== "touch") inspect(null);
   });
   canvas.addEventListener("pointerup", (event) => {
+    const slid = touch?.moved;
+    touch = null;
     if (event.button !== 0) return;
     const { index, link } = hit(event);
+    if (slid) {
+      touchSelection = index;
+      return;
+    }
     if (event.pointerType === "touch" && index !== null && touchSelection !== index) {
       touchSelection = index;
       inspect(index);

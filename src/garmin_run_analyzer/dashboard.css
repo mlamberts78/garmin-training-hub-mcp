@@ -51,7 +51,8 @@
   --chart-text: #596c63;
   --chart-grid: #e4eae3;
   --chart-marker: #93a49a;
-  --chart-cursor: #172620;
+  /* Ring around the selected point; follows the panel of the active theme. */
+  --chart-surface: var(--panel);
   --chart-line: #24765f;
   --chart-overlay: #a86a00;
   --chart-work: #e3f1e8;
@@ -118,7 +119,6 @@
   --chart-text: #b2c2b8;
   --chart-grid: #34463b;
   --chart-marker: #7d9488;
-  --chart-cursor: #eef4ed;
   --chart-line: #77d0ab;
   --chart-overlay: #ffda8f;
   --chart-work: #233e38;
@@ -326,6 +326,8 @@ button.vo2-profile-link:hover { background: none; }
 .chart-note { margin-block: 0.2rem 0.7rem; font-size: 0.875rem; }
 .chart-frame { position: relative; }
 .chart canvas { display: block; height: 9rem; width: 100%; touch-action: pan-y; }
+/* Sliding a finger over a chart selects readings without selecting text or opening a callout. */
+canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .chart, .timeline { position: relative; }
 .chart h3 { padding-inline-end: 2.65rem; min-height: 1.5rem; }
 .chart-expand { position: absolute; top: .45rem; right: 0; min-height: 2rem; min-width: 2rem; padding: .1rem; font-size: 1.08rem; line-height: 1; }
