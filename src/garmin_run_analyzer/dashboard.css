@@ -395,11 +395,29 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .period-summary { margin: 0; padding-top: .85rem; border-top: 1px solid var(--border); font-size: 1.05rem; }
 .range-picker .period-picker-actions { margin-top: -.4rem; }
 .period-coverage { margin: -.4rem 0 0; }
+/* Phones: a compact picker that leaves most of the screen for the data. */
 @media (max-width: 40rem) {
-  .range-picker { padding: 1rem; }
-  .period-chip { min-width: 0; padding-inline: .7rem; }
-  .period-form label { flex-basis: 9rem; }
-  .period-form button { flex: 1 1 100%; justify-content: center; }
+  .range-picker { gap: .55rem; padding: .75rem .8rem; }
+  .range-picker .period-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .period-chips { gap: .35rem; }
+  .period-chip { min-width: 0; min-height: 2.25rem; padding: .2rem .6rem; font-size: .88rem; border-radius: 7px; }
+  .period-calendar { gap: .35rem .5rem; }
+  .period-calendar > .muted { font-size: .8rem; }
+  .period-calendar .period-chip { min-height: 2.25rem; padding-inline: .6rem; font-size: .88rem; }
+  .period-steps { display: grid; flex: 1 1 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+  .period-steps .button, .period-steps button { justify-content: center; min-height: 2.25rem; padding: .2rem .4rem; font-size: .88rem; }
+  .period-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: .45rem .5rem; }
+  .period-form label { gap: .15rem; min-width: 0; font-size: .78rem; }
+  /* 16px keeps iOS Safari from zooming in on focus. */
+  .period-form input[type="date"], .period-form select { display: block; min-width: 0; min-height: 2.5rem; padding: .3rem .5rem; font-size: 16px; }
+  .period-form button { justify-content: center; min-height: 2.5rem; padding-block: .3rem; font-size: 1rem; }
+  /* "Tonen" shares the row with an odd last filter and otherwise spans the full width. */
+  .period-form label:nth-of-type(even) + button { grid-column: 1 / -1; }
+  .range-picker:not([data-custom]) .period-date { display: none; }
+  .range-picker:not([data-custom]) .period-form:not(:has(label:not(.period-date))) { display: none; }
+  .period-summary { padding-top: .5rem; font-size: .9rem; }
+  .range-picker .period-picker-actions { margin-top: -.2rem; }
+  .range-picker .period-coverage { margin-top: -.2rem; }
 }
 #archive { margin-bottom: 1.15rem; }
 #archive h3 { margin-block: 0 .4rem; }
@@ -746,8 +764,16 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   #archive td, #archive th { padding-inline: .35rem; }
   #archive td:first-child, #archive th:first-child { padding-inline-start: 0; }
   .comparison-table th, .comparison-table td { padding-inline: .5rem; }
-  .cards { grid-template-columns: 1fr; gap: 0; }
-  .import-tools { grid-template-columns: 1fr; }
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .import-tools { grid-template-columns: minmax(0, 1fr); }
   .panel { padding: .95rem; }
   .panel .planner-day { padding: .45rem; }
+  h1 { font-size: 1.65rem; }
+  h2, summary { font-size: 1.05rem; }
+  .heading { margin-bottom: 1rem; }
+  /* Tabs stay on one scrollable row instead of wrapping over several lines. */
+  .tabs { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs a { flex: 0 0 auto; white-space: nowrap; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; }
 }

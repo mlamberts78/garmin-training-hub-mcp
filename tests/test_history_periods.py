@@ -193,6 +193,10 @@ def test_custom_ranges_carry_between_pages_with_filters(tmp_path, monkeypatch):
         for path in ("/", "/summary", "/performance", "/health"):
             assert f'<a href="{path}{carried}"' in page
         assert '<a href="/planner"><svg class="icon"' in page
+        # Phones only show the date fields for a custom range.
+        assert 'aria-labelledby="period-picker-title" data-custom>' in page
+        assert page.count('<label class="period-date">') == 2
+        assert "data-custom" not in request(server, "/performance?period=months6")[2]
         for path in ("/", "/summary", "/health"):
             status, _, view = request(server, path + carried.replace("&amp;", "&"))
             assert status == 200, path

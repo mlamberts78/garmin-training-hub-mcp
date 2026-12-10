@@ -55,6 +55,13 @@ themeButton?.addEventListener("click", () => {
 // Charts redraw with the colors of the new theme.
 const onThemeChange = (redraw) => document.addEventListener("themechange", redraw);
 
+// Scrollable tab rows on phones keep the current tab in view.
+for (const tabs of document.querySelectorAll(".tabs")) {
+  const current = tabs.querySelector("[aria-current]");
+  if (!current || tabs.scrollWidth <= tabs.clientWidth) continue;
+  tabs.scrollLeft += current.getBoundingClientRect().left - tabs.getBoundingClientRect().left - 16;
+}
+
 // Chart colors follow the light or dark theme defined in dashboard.css.
 const chartColor = (name) =>
   getComputedStyle(document.documentElement).getPropertyValue(`--chart-${name}`).trim();

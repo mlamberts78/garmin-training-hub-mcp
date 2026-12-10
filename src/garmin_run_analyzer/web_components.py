@@ -540,13 +540,15 @@ def range_picker(
             f"{display_date(coverage)}.</p>"
         )
     maximum = today.isoformat()
-    return f"""<section class="panel period-picker range-picker" aria-labelledby="period-picker-title">
+    # Phones show the date fields only for a custom range; the shortcuts cover the other periods.
+    custom = " data-custom" if current == "custom" else ""
+    return f"""<section class="panel period-picker range-picker" aria-labelledby="period-picker-title"{custom}>
 <h2 id="period-picker-title" class="period-heading">Gekozen periode</h2>
 <nav class="period-chips" aria-label="Periode">{ranges}</nav>
 <div class="period-calendar"><span class="muted">Kalender</span><nav class="period-chips" aria-label="Kalenderperiode">{calendar}</nav>{navigation}</div>
 <form class="period-form" action="{text(path)}"><input type="hidden" name="period" value="{text(current)}">{hidden}
-<label>Vanaf <input type="date" name="from" value="{start.isoformat()}" max="{maximum}" required></label>
-<label>Tot en met <input type="date" name="date" value="{last.isoformat()}" max="{maximum}" required></label>{"".join(fields.values())}
+<label class="period-date">Vanaf <input type="date" name="from" value="{start.isoformat()}" max="{maximum}" required></label>
+<label class="period-date">Tot en met <input type="date" name="date" value="{last.isoformat()}" max="{maximum}" required></label>{"".join(fields.values())}
 <button type="submit">Tonen</button></form>
 <p class="period-summary"><strong><span>{label}</span> · <span>{count}</span></strong></p>{notes}</section>"""
 
