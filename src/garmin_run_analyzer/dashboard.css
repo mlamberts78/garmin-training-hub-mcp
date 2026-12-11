@@ -1101,10 +1101,11 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   .period-picker:not(.range-picker) .tabs a:nth-child(n + 5) { grid-column: span 4; }
   .period-picker:not(.range-picker) .tabs a[aria-current] { color: var(--ink); background: var(--thumb, var(--panel)); }
   .period-picker:not(.range-picker) .period-picker-actions { margin-top: .2rem; }
-  /* The narrowest phones give the period name the full row between the arrows. */
+  /* The narrowest phones keep one row with a smaller "Vandaag" button. */
   @media (max-width: 24rem) {
-    .period-picker:not(.range-picker) .period-navigation { grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; }
-    .period-picker:not(.range-picker) .period-navigation > :nth-child(4) { grid-column: 1 / -1; justify-content: center; }
+    .period-picker:not(.range-picker) .period-navigation { grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem auto; gap: .25rem; }
+    .period-picker:not(.range-picker) .period-navigation > :nth-child(4) { padding-inline: .45rem; font-size: .8rem; }
+    .period-picker:not(.range-picker) .period-current { font-size: .82rem; }
   }
   /* Range picker steps: arrows and "Vandaag" in one short row. */
   .period-steps { grid-template-columns: 2.75rem 2.75rem auto; justify-content: start; }
@@ -1123,4 +1124,12 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   .planner-nav + .heading .button { min-height: 2.5rem; padding-block: .25rem; }
   .period-picker:not(.range-picker) .tabs a { min-height: 2.25rem; }
   .period-picker:not(.range-picker) .period-current { font-size: .88rem; }
+  /* The agenda on phones: previous and next with only the week and month views. The other
+     periods and the date field remain available on wider screens. */
+  .content:has(> .planner-calendar-panel) .period-picker-line > form.controls { display: none; }
+  .content:has(> .planner-calendar-panel) .period-picker .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: .35rem; }
+  .content:has(> .planner-calendar-panel) .period-picker .tabs a { grid-column: auto; }
+  .content:has(> .planner-calendar-panel) .period-picker .tabs a:not([data-period="week"], [data-period="month"]) { display: none; }
+  .content:has(> .planner-calendar-panel) .period-picker .period-picker-actions { margin-top: .1rem; font-size: .84rem; }
+  .content:has(> .planner-calendar-panel) .period-picker .period-picker-actions a { min-height: 2.25rem; }
 }

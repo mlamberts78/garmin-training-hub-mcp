@@ -172,6 +172,9 @@ def test_calendar_coaching_update_starts_closed_on_phones_with_its_full_text(tmp
         english = request(server, "/planner?period=week&date=2026-11-30&lang=en")[2]
         assert '<span class="when-closed">Read</span>' in english
         assert ">Library</a>" in english and ">Preferences</a>" in english
+        # Phones keep only the week and month views of the calendar picker by their key.
+        assert 'data-period="week" aria-current="page">Week</a>' in week
+        assert 'data-period="month">Maand</a>' in week and 'data-period="day">Dag</a>' in week
 
 
 def test_date_ranges_name_a_shared_month_once():

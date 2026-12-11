@@ -401,7 +401,7 @@ def period_picker(
 
     active = next((key for key, days in ROLLING_DAYS.items() if days == period), period)
     tabs = "".join(
-        f'<a href="{url(key, selected)}"{' aria-current="page"' if key == active else ""}>{label}</a>'
+        f'<a href="{url(key, selected)}" data-period="{key}"{' aria-current="page"' if key == active else ""}>{label}</a>'
         for key, label in PERIOD_CHOICES.items()
     )
     line = ""
