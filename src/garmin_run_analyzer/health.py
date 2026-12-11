@@ -255,6 +255,7 @@ class HealthReports:
         worker_wait: Callable[[float], None] | None = None,
         sync_started: float | None = None,
         missing_only: bool = False,
+        checked_since: float | None = None,
     ) -> dict[str, Any]:
         now = self.clock()
         today = now.astimezone(self.zone).date()
@@ -274,6 +275,9 @@ class HealthReports:
             entry = cache.get((day, dataset))
             if missing_only:
                 return entry is None
+            # A resumed worker batch only retries dates it did not finish in that batch.
+            if entry and checked_since is not None and entry[0] >= checked_since:
+                return False
             return needs_health_check(entry, dataset, day, today, now_s, sync_started)
 
         def jobs() -> list[tuple[str, date, date]]:
@@ -294,14 +298,15 @@ class HealthReports:
         failures: dict[tuple[date, str], str] = {}
         warnings: set[str] = set()
         retry = None
+        checked = False
         if worker_wait is not None:
-            # Dashboard requests are already running inside the worker lock.
-            failures, warnings, retry = self.refresh(cache, jobs(), worker_wait)
+            # Worker requests are already running inside the worker lock.
+            failures, warnings, retry, checked = self.refresh(cache, jobs(), worker_wait)
         elif jobs():
             try:
                 with process_lock(self.config.data / ".worker.lock"):
                     cache = self.load_cache(start, end)
-                    failures, warnings, retry = self.refresh(cache, jobs())
+                    failures, warnings, retry, _ = self.refresh(cache, jobs())
             except AppError as exc:
                 if exc.code != "worker_lock_busy":
                     raise
@@ -363,6 +368,7 @@ class HealthReports:
             "warnings": sorted(warnings),
             "retry_after_seconds": retry,
             "days": output,
+            **({"checked": checked} if worker_wait is not None else {}),
         }
 
     def refresh(
@@ -370,15 +376,16 @@ class HealthReports:
         cache: Cache,
         jobs: list[tuple[str, date, date]],
         worker_wait: Callable[[float], None] | None = None,
-    ) -> tuple[dict[tuple[date, str], str], set[str], int | None]:
+    ) -> tuple[dict[tuple[date, str], str], set[str], int | None, bool]:
         failures: dict[tuple[date, str], str] = {}
         warnings: set[str] = set()
+        checked = False
         if not jobs:
-            return failures, warnings, None
+            return failures, warnings, None, checked
         with self.stored() as store:
             retry_at = store.garmin_retry_at() if store else 0
         if (left := ceil(retry_at - self.clock().timestamp())) > 0:
-            return failures, {"garmin_backoff"}, left
+            return failures, {"garmin_backoff"}, left, checked
         deadline = monotonic() + 50
 
         def wait(seconds: float) -> None:
@@ -410,7 +417,12 @@ class HealthReports:
                             now = self.clock().timestamp()
                             with open_store(self.config.data, write=True) as store, store.db:
                                 store.defer_garmin(now, exc)
-                                return failures, warnings, ceil(store.garmin_retry_at() - now)
+                                return (
+                                    failures,
+                                    warnings,
+                                    ceil(store.garmin_retry_at() - now),
+                                    checked,
+                                )
                         if exc.status == 403:
                             forbidden.add(dataset)
                         if exc.status == 401 or exc.code in {
@@ -449,7 +461,8 @@ class HealthReports:
                 if records:
                     with open_store(self.config.data, write=True) as store, store.db:
                         store.save_health(records)
-        return failures, warnings, None
+                    checked |= dataset != "fitness_age"
+        return failures, warnings, None, checked
 
     def get_daily_health(self, day: str | None) -> dict[str, Any]:
         target = self.day(day)

@@ -1110,6 +1110,7 @@ class Store:
             "history_request_result": json.loads(self.meta("history_request_result") or "null"),
             "archive_result": json.loads(self.meta("archive_result") or "null"),
             "sync_request_result": json.loads(self.meta("sync_request_result") or "null"),
+            "automatic_health_sync": json.loads(self.meta("automatic_health_sync") or "null"),
             "garmin_retry_at": iso(str(self.garmin_retry_at())) if self.garmin_retry_at() else None,
             "last_successful_poll": iso(self.meta("watermark")),
             "last_listing_error": self.meta("listing_error"),

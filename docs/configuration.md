@@ -24,7 +24,7 @@ These settings are optional. Apply polling and retention settings to `analyzer`.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `POLL_SECONDS` | `900` | Seconds between normal activity checks. Set under `x-settings`. |
+| `POLL_SECONDS` | `900` | Seconds between scheduled activity and current health checks. Set under `x-settings`. |
 | `HISTORY_DAYS` | `42` | First-start summary import window, 1–365 days. The dashboard's historical import is a separate operation. |
 | `OVERLAP_DAYS` | `7` | Days to recheck behind the last complete listing to catch late uploads. Must be at most `MAX_LOOKBACK_DAYS`. |
 | `MAX_LOOKBACK_DAYS` | `90` | Maximum range for a normal poll. The dashboard can request a longer history import separately. |

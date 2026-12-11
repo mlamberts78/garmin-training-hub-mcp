@@ -230,6 +230,12 @@ def rows_for(dataset: str, raw: object) -> list[object]:
         raw = raw.get("data" if dataset == "daily_summary" else "hrvSummaries")
     elif dataset == "sleep" and isinstance(raw, dict):
         raw = raw.get("dailySleepDTO", raw)
+    if (
+        dataset == "fitness_age"
+        and isinstance(raw, dict)
+        and ("fitnessAge" in raw or "invalidReason" in raw)
+    ):
+        return [raw]
     if isinstance(raw, dict) and dataset in {"sleep", "heart_rate", "pulse_ox"}:
         return [raw]
     if isinstance(raw, list) and len(raw) <= 500:

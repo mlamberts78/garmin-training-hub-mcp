@@ -48,7 +48,9 @@ Expect `"initialized":true`, a populated `last_successful_poll`, and `"worker":"
 2. For older data, go to **System → Garmin imports** and start a history import for the desired window, up to three years. It checks activity summaries and available daily health data in batches and preserves the existing listing watermark. It resumes after restarts and rate limits. Garmin determines which dates and measurements are still available.
 3. The worker enriches new and historical summaries in bounded batches. Check **System** for the queue, recent errors, and retries. The activity's import panel can request or retry details for one activity. After Garmin returns usable FIT data, refresh to see available laps, charts, and zone time. Coverage and partial labels explain gaps.
 
-Health history imports daily summaries, HRV, sleep, VO₂max, and body composition where Garmin returns them. Intraday detail uses separate date requests. Use **Health → Update now** to refresh recent health or open the [health history view](user-guide.md#health-and-recovery) for a specific day. A repeating full archive import is unnecessary once the range was checked. Retry gaps using the controls shown in **System**.
+Each scheduled poll checks today's health and rechecks yesterday's daily summaries, sleep, HRV, VO₂ max, and body composition when due. Dates follow the configured local time zone. The worker reuses data checked in the last five minutes for today and the last hour for yesterday, including checks made by the dashboard or MCP. Health can therefore update without a page or MCP request and can pick up delayed device uploads on later polls. The existing Garmin backoff and refresh time budget also apply. **System → Synchronization** shows the last successful automatic health refresh, errors by dataset, and retry timing separately from activity checks. An isolated Fitness Age response error leaves existing readings in place and the other datasets can still update.
+
+Health history imports daily summaries, HRV, sleep, VO₂ max, and body composition where Garmin returns them. Intraday detail uses separate date requests. Use **Health → Update now** to refresh recent health or open the [health history view](user-guide.md#health-and-recovery) for a specific day. A full archive import only needs to run once for each available range. Retry gaps using the controls shown in **System**.
 
 ## Private dashboard
 
@@ -72,7 +74,7 @@ docker compose exec analyzer garmin-run-analyzer health
 docker compose run --rm --no-deps -T analyzer doctor
 ```
 
-`status` reports the latest successful listing, gaps and pending requests, recent errors, and worker status. `health` exits successfully when the worker is healthy. `doctor` checks local configuration, data permissions, and SQLite. Add `--online` only when you want an authenticated Garmin list check. Use `docker compose stop` to stop services without removing data. Restart the same services with `docker compose up -d analyzer dashboard`, adding `mcp` and `mcp-tunnel` only as used by your setup.
+`status` reports the latest successful activity listing and automatic health refresh, gaps and pending requests, recent errors, and worker status. `health` exits successfully when the worker is healthy. `doctor` checks local configuration, data permissions, and SQLite. Add `--online` only when you want an authenticated Garmin list check. Use `docker compose stop` to stop services without removing data. Restart the same services with `docker compose up -d analyzer dashboard`, adding `mcp` and `mcp-tunnel` only as used by your setup.
 
 ### Troubleshooting
 

@@ -126,6 +126,7 @@ def read_status(cfg: Config) -> dict[str, Any]:
             "archive_result": None,
             "archive_queued": (cfg.data / ARCHIVE_REQUEST).is_file(),
             "sync_request_result": None,
+            "automatic_health_sync": None,
             "garmin_retry_at": None,
             "tunnel": tunnel,
             "requests": requests,

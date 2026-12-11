@@ -100,6 +100,32 @@ def configure(tmp_path, monkeypatch, *, calendar_url="", workouts=False):
     return Dashboard(("127.0.0.1", 0), config, lambda: {**read_status(config), "worker": "healthy"})
 
 
+def test_system_reports_automatic_health_separately_from_activity_checks(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: START)
+    with configure(tmp_path, monkeypatch) as server:
+        with open_store(tmp_path, write=True) as store, store.db:
+            store.set_meta("initialized", str(START.timestamp()))
+            store.set_meta("watermark", str((START - timedelta(hours=2)).timestamp()))
+            store.set_meta(
+                "automatic_health_sync",
+                json.dumps(
+                    {
+                        "last_success_at": (START - timedelta(minutes=15)).isoformat(),
+                        "checked_at": START.isoformat(),
+                        "retry_at": START.timestamp() + 60,
+                        "errors": {"fitness_age": "invalid_health_response"},
+                        "warnings": ["invalid_health_response"],
+                    }
+                ),
+            )
+        _, _, page = request(server, "/status?lang=en")
+        assert "Last activity check" in page
+        assert "Last successful automatic health refresh" in page
+        assert "Health refresh resumes after" in page
+        assert "Fitness age</span> · invalid_health_response" in page
+        assert page.count("invalid_health_response") == 1
+
+
 def test_login_free_dashboard_accepts_lan_and_cloudflare_access(tmp_path, monkeypatch):
     with configure(tmp_path, monkeypatch) as server:
         assert not (tmp_path / "dashboard_password").exists()

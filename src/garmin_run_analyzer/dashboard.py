@@ -472,7 +472,7 @@ def system_status(
         (
             "Verwerking",
             CONDITIONS.get(condition, "Onbekend"),
-            f"Laatste Garmin-controle {clock_time(status['last_successful_poll'], zone)}",
+            f"Laatste activiteitencontrole {clock_time(status['last_successful_poll'], zone)}",
             tone,
         ),
         (
@@ -1932,9 +1932,35 @@ def sync_panel(status: dict[str, Any], csrf: str, zone: ZoneInfo) -> str:
     note = (
         f'<p class="muted sync-result" role="status">{text(" ".join(notes))}</p>' if notes else ""
     )
+    health = status.get("automatic_health_sync") or {}
+    last = clock_time(health.get("last_success_at"), zone)
+    health_note = (
+        f"<p><span>Laatste succesvolle automatische gezondheidscontrole</span> · {text(last)}</p>"
+    )
+    if health.get("checked_at"):
+        health_note += f'<p class="muted"><span>Laatst gecontroleerd</span> · {text(clock_time(health["checked_at"], zone))}</p>'
+    errors = health.get("errors", {})
+    problems = [
+        f"<span>{text(HEALTH_SYNC_DATASETS.get(dataset, dataset))}</span> · {text(error)}"
+        for dataset, error in errors.items()
+    ]
+    problems.extend(
+        text(code) for code in health.get("warnings", []) if code not in errors.values()
+    )
+    if problems:
+        health_note += (
+            '<ul class="muted">' + "".join(f"<li>{problem}</li>" for problem in problems) + "</ul>"
+        )
+    if health_retry := health.get("retry_at"):
+        resume_time = datetime.fromtimestamp(health_retry, UTC)
+        health_note += (
+            f'<p class="muted"><span>Gezondheidscontrole hervat na</span> {text(clock_time(resume_time.isoformat(), zone))}</p>'
+            if resume_time > utcnow()
+            else '<p class="muted">Gezondheidscontrole wacht op de worker.</p>'
+        )
     return (
         f'<section class="panel"><div class="heading"><h2>Synchronisatie</h2>{action}</div>{note}'
-        '<p><a href="/health#health-sync">Gezondheidssynchronisatie en meetdekking</a></p></section>'
+        f'{health_note}<p><a href="/health#health-sync">Gezondheidssynchronisatie en meetdekking</a></p></section>'
     )
 
 

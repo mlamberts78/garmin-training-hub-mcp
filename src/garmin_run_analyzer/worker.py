@@ -63,6 +63,7 @@ ARCHIVE_YEARS = 3
 ARCHIVE_ACTIVITY_DAYS = 90
 ARCHIVE_HEALTH_DAYS = 30
 ARCHIVE_STEP_SECONDS = 2
+HEALTH_STEP_SECONDS = 2
 PERSONAL_RECORDS_REFRESH_S = 86400
 PERSONAL_RECORDS_RETRY_S = 3600
 EFFORT_BATCH = 200  # Best efforts need no Garmin request; the batch only bounds one cycle.
@@ -610,6 +611,7 @@ class Worker:
             self.imports(self.clock().timestamp(), priority)
         self.store.export_pending()
         self.process_health_request()
+        self.process_current_health(scheduled=False)
         self.process_training_request()
         self.process_archive()
         self.backfill_analyses()
@@ -725,7 +727,7 @@ class Worker:
         )
         warnings = result["warnings"]
         retry = result["retry_after_seconds"] or (
-            2 if "health_refresh_time_budget" in warnings else 0
+            HEALTH_STEP_SECONDS if "health_refresh_time_budget" in warnings else 0
         )
         self.health_retry_at = self.clock().timestamp() + retry if retry else 0.0
         errors: dict[str, dict[str, str]] = {}
@@ -744,6 +746,58 @@ class Worker:
             self.store.set_meta("health_sync_result", compact(progress))
         if not retry:
             marker.unlink(missing_ok=True)
+
+    def process_current_health(self, *, scheduled: bool) -> None:
+        """Refresh current health on each poll and resume interrupted work between polls."""
+        if self.health_retry_at > self.clock().timestamp():
+            return  # A manual refresh has priority while it has work left.
+        previous = json.loads(self.store.meta("automatic_health_sync") or "{}")
+        resume_at = previous.get("resume_at", 0)
+        if not scheduled and not resume_at:
+            return
+        now = self.clock()
+        if resume_at > now.timestamp():
+            self.health_retry_at = resume_at
+            return
+        reports = HealthReports(self.cfg, self.health_source, self.clock)
+        today = now.astimezone(reports.zone).date()
+        continuing = bool(resume_at and previous.get("date") == today.isoformat())
+        started = previous["started_at"] if continuing else now.timestamp()
+        result = reports.query(
+            previous_date(today, 1),
+            today,
+            extra=DETAIL_DATASETS,
+            worker_wait=self.wait,
+            checked_since=started if continuing else None,
+        )
+        warnings = result["warnings"]
+        retry = result["retry_after_seconds"] or (
+            HEALTH_STEP_SECONDS if "health_refresh_time_budget" in warnings else 0
+        )
+        self.health_retry_at = self.clock().timestamp() + retry if retry else 0.0
+        errors: dict[str, str] = {}
+        for day in result["days"]:
+            for dataset, status in day["datasets"].items():
+                if error := status.get("error"):
+                    errors[dataset] = error
+        last_success = previous.get("last_success_at")
+        checked = result["checked"] or bool(continuing and previous.get("checked"))
+        if checked and not retry and not errors.keys() - {"fitness_age"}:
+            last_success = result["as_of"]
+        progress = {
+            "date": today.isoformat(),
+            "last_success_at": last_success,
+            "checked_at": result["as_of"],
+            "warnings": warnings,
+            "errors": errors,
+            "retry_at": self.health_retry_at
+            or (self.clock().timestamp() + self.cfg.poll if warnings else 0),
+            "resume_at": self.health_retry_at,
+            "started_at": started,
+            "checked": checked,
+        }
+        with self.store.db:
+            self.store.set_meta("automatic_health_sync", compact(progress))
 
     def process_archive(self) -> None:
         marker = self.cfg.data / ARCHIVE_REQUEST
@@ -985,6 +1039,7 @@ class Worker:
         )
         self.store.export_pending()
         self.process_health_request()
+        self.process_current_health(scheduled=True)
         self.process_training_request()
         self.process_archive()
         self.backfill_analyses()

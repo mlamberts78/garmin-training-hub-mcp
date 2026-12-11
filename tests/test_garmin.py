@@ -158,6 +158,35 @@ def test_fitness_age_and_sport_thresholds_use_documented_personal_api_fields(
     assert source.details(8, activity_kind="rowing") == {"lactate_threshold_hr_bpm": 152}
 
 
+def test_fitness_age_accepts_one_dated_record_and_rejects_an_unrelated_object(
+    synthetic_key, monkeypatch
+):
+    day = START.date()
+    source, _ = fake_garmin(
+        synthetic_key.parent,
+        monkeypatch,
+        [
+            response(200, jwt(time() + 12000)),
+            response(
+                200, '{"fitnessAge":43.5,"lastUpdated":"2026-10-24","components":{"ignored":12}}'
+            ),
+            response(200, '{"invalidReason":"USER_EMPTY_AGE"}'),
+            response(200, '{"unexpected":"object"}'),
+        ],
+    )
+    assert source.health("fitness_age", day, day) == {
+        day.isoformat(): {
+            "values": {"fitness_age": 43.5},
+            "measurement_date": "2026-10-24",
+            "timestamps": {},
+            "series": {},
+        }
+    }
+    assert source.health("fitness_age", day, day) == {}
+    with pytest.raises(AppError, match="invalid_health_response"):
+        source.health("fitness_age", day, day)
+
+
 def test_token_expiry_and_401_retries_once(synthetic_key, monkeypatch):
     expired = jwt(time() - 10)
     first = jwt(time() + 12_000)

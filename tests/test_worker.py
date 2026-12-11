@@ -8,7 +8,7 @@ import subprocess
 import sys
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 from time import monotonic, sleep
@@ -16,11 +16,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from conftest import START, synthetic_fit
+from test_health import SyntheticHealth
 
 from garmin_run_analyzer import cli
 from garmin_run_analyzer.cli import main
 from garmin_run_analyzer.config import AppError, Config
 from garmin_run_analyzer.garmin import Activity, Run
+from garmin_run_analyzer.health import HealthReports, read_health_cache
 from garmin_run_analyzer.health_data import HISTORY_DATASETS
 from garmin_run_analyzer.sports import activity_sport
 from garmin_run_analyzer.store import MIGRATIONS, open_store
@@ -505,6 +507,165 @@ def test_watch_resumes_health_sync_without_waiting_for_next_poll(tmp_path, monke
     assert len(source.requested) == 2  # Bootstrap and the first scheduled listing.
     with open_store(tmp_path) as store:
         assert json.loads(store.meta("health_sync_result"))["state"] == "complete"
+
+
+def test_scheduled_health_refresh_tracks_midnight_and_delayed_uploads(tmp_path):
+    cfg = Config(data=tmp_path, timezone="Europe/Amsterdam")
+    clock = Clock(datetime(2026, 11, 30, 22, 55, tzinfo=UTC))
+    old, yesterday, today = date(2026, 10, 1), date(2026, 11, 30), date(2026, 12, 1)
+
+    class DelayedHealth(SyntheticHealth):
+        def health(self, dataset, start, end):
+            readings = super().health(dataset, start, end)
+            if dataset == "sleep" and clock.now.hour == 22:
+                readings.pop(yesterday.isoformat(), None)
+            return readings
+
+    health = DelayedHealth()
+    with open_store(tmp_path, write=True) as store:
+        worker = Worker(cfg, store, Source(), lambda _: None, clock, health_source=health.connect)
+        worker.bootstrap(42)
+        saved = '{"values":{"steps":3456},"timestamps":{},"series":{}}'
+        with store.db:
+            store.save_health([(cfg.timezone, old.isoformat(), "daily_summary", 1, saved)])
+        assert worker.once() and not health_request_path(tmp_path, yesterday, 2).exists()
+        assert len(health.calls) == 10
+        assert ("sleep", yesterday - timedelta(days=1), yesterday) in health.calls
+        assert read_health_cache(store, cfg.timezone, yesterday, yesterday)[yesterday, "sleep"] == (
+            clock.now.timestamp(),
+            None,
+        )
+        prior_success = store.status(clock.now.timestamp())["automatic_health_sync"][
+            "last_success_at"
+        ]
+
+        clock.now += timedelta(
+            minutes=10
+        )  # 00:05 in the configured time zone, still November in UTC.
+        health.calls.clear()
+        assert worker.once()
+        assert ("sleep", today, today) in health.calls
+        assert all(start == end == today for _, start, end in health.calls)
+        reports = HealthReports(cfg, health.connect, clock)
+        health.calls.clear()
+        daily = reports.get_daily_health(None)
+        assert daily["day"]["date"] == today.isoformat() and daily["day"]["values"]["steps"] == 0
+        assert (
+            worker.once() and not health.calls
+        )  # The worker and MCP share the same fresh entries.
+        assert "checked" not in daily
+        assert (
+            store.status(clock.now.timestamp())["automatic_health_sync"]["last_success_at"]
+            != prior_success
+        )
+
+        # A late upload replaces yesterday's empty sleep check without touching the archive.
+        clock.now += timedelta(minutes=51)
+        assert worker.once()
+        assert ("sleep", yesterday, today) in health.calls and (
+            "hrv",
+            yesterday,
+            today,
+        ) in health.calls
+        cache = read_health_cache(store, cfg.timezone, old, today)
+        assert cache[yesterday, "sleep"][0] == clock.now.timestamp()
+        assert cache[yesterday, "sleep"][1]["values"]["sleep_duration"] == 27600
+        assert cache[old, "daily_summary"][1]["values"]["steps"] == 3456
+
+        health.calls.clear()
+        clock.now += timedelta(seconds=1)
+        request = health_request_path(tmp_path, today, 2)
+        request.touch()
+        assert worker.once() and not request.exists()
+        assert health.calls == [("weight", yesterday, today)]
+
+        clock.now += timedelta(minutes=6)
+        health.calls.clear()
+        assert reports.get_daily_health(None)["day"]["values"]["sleep_duration"] == 27600
+        assert health.calls and all(start == end == today for _, start, end in health.calls)
+        health.calls.clear()
+        assert worker.once() and not health.calls
+
+
+@pytest.mark.parametrize("failed", ["hrv", "fitness_age"])
+def test_automatic_health_isolates_a_malformed_dataset(tmp_path, failed):
+    cfg = Config(data=tmp_path)
+    clock = Clock(START)
+
+    class MalformedHealth(SyntheticHealth):
+        def health(self, dataset, start, end):
+            if dataset == failed:
+                raise AppError("invalid_health_response")
+            return super().health(dataset, start, end)
+
+    with open_store(tmp_path, write=True) as store:
+        worker = Worker(
+            cfg, store, Source(), lambda _: None, clock, health_source=MalformedHealth().connect
+        )
+        worker.bootstrap(42)
+        local_day = clock.now.astimezone(ZoneInfo(cfg.timezone)).date()
+        saved = {
+            "values": {"fitness_age": 44.5}
+            if failed == "fitness_age"
+            else {"hrv_nightly_average": 48},
+            "timestamps": {},
+            "series": {},
+            "measurement_date": local_day.isoformat(),
+        }
+        fetched = clock.now.timestamp() - 600
+        with store.db:
+            store.save_health(
+                [(cfg.timezone, local_day.isoformat(), failed, fetched, json.dumps(saved))]
+            )
+        assert worker.once()
+        cache = read_health_cache(store, cfg.timezone, local_day, local_day)
+        assert cache[local_day, "daily_summary"][1] and cache[local_day, "pulse_ox"][1]
+        assert cache[local_day, failed] == (fetched, saved)
+        status = store.status(clock.now.timestamp())["automatic_health_sync"]
+        assert status["errors"] == {failed: "invalid_health_response"}
+        assert status["retry_at"] == clock.now.timestamp() + cfg.poll
+        assert bool(status["last_success_at"]) == (failed == "fitness_age")
+
+
+@pytest.mark.parametrize(
+    ("pause", "seconds"),
+    [
+        (AppError("garmin_http_429", status=429, retry_after=1200), 1200),
+        (AppError("health_refresh_time_budget"), 2),
+    ],
+)
+def test_automatic_health_resumes_paused_work_without_duplicate_requests(tmp_path, pause, seconds):
+    cfg = Config(data=tmp_path)
+    clock, source = Clock(START), Source()
+
+    class PausedHealth(SyntheticHealth):
+        def health(self, dataset, start, end):
+            if dataset == "hrv" and len(self.calls) == 1:
+                self.calls.append((dataset, start, end))
+                raise pause
+            return super().health(dataset, start, end)
+
+    health = PausedHealth()
+    with open_store(tmp_path, write=True) as store:
+        worker = Worker(cfg, store, source, lambda _: None, clock, health_source=health.connect)
+        worker.bootstrap(42)
+        assert worker.once()
+        assert worker.health_retry_at == clock.now.timestamp() + seconds
+        if pause.status == 429:
+            assert store.garmin_retry_at() == worker.health_retry_at
+            clock.now += timedelta(seconds=seconds - 1)
+            assert not worker.once() and len(source.requested) == 2
+            clock.now -= timedelta(seconds=seconds - 1)
+        worker.process_dashboard_requests()
+        assert [dataset for dataset, _, _ in health.calls] == ["daily_summary", "hrv"]
+        clock.now += timedelta(seconds=seconds)
+        resumed = Worker(cfg, store, source, lambda _: None, clock, health_source=health.connect)
+        resumed.process_dashboard_requests()
+        status = store.status(clock.now.timestamp())["automatic_health_sync"]
+        assert status["last_success_at"] == clock.now.isoformat() and not status["retry_at"]
+        datasets = [dataset for dataset, _, _ in health.calls]
+        assert datasets.count("daily_summary") == 1 and datasets.count("hrv") == 2
+        assert len(source.requested) == 2
 
 
 def test_three_year_archive_resumes_and_retries_only_unchecked_data(tmp_path):
