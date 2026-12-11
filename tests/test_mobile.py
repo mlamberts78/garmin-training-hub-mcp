@@ -152,7 +152,7 @@ def test_health_overview_lists_measurements_before_the_weekly_update(tmp_path, m
         assert '<p class="muted period-title">' in page
 
 
-def test_calendar_coaching_update_starts_closed_on_phones_with_its_full_text(tmp_path, monkeypatch):
+def test_calendar_coaching_update_starts_closed_with_its_full_text(tmp_path, monkeypatch):
     now = datetime(2026, 12, 2, 10, tzinfo=UTC)
     monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: now)
     with configure(tmp_path, monkeypatch, workouts=True) as server:
@@ -163,8 +163,8 @@ def test_calendar_coaching_update_starts_closed_on_phones_with_its_full_text(tmp
         week = request(server, "/planner?period=week&date=2026-11-30")[2]
         panel = week.split('<details class="panel coaching-update" data-collapsible', 1)[1]
         panel = panel.split("</details>", 1)[0]
-        # Open on wide screens; dashboard.js closes "data-phone-closed" sections on phones.
-        assert panel.startswith(" open data-phone-closed>")
+        # Closed on every screen; "Lezen" opens the complete update.
+        assert panel.startswith(">") and " open" not in panel.split(">", 1)[0]
         assert '<summary><span class="update-title"><h2>Coachupdate</h2>' in panel
         assert '<span class="when-closed">Lezen</span>' in panel
         assert "Rest on Friday." in panel and "Volledige update tonen" not in panel

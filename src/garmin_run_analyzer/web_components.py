@@ -697,7 +697,7 @@ def update_panel(
     section_id: str = "",
     collapsible: bool = False,
 ) -> str:
-    """Render an update; a collapsible one starts closed on phones behind a "Lezen" row."""
+    """Render an update; a collapsible one starts closed behind a "Lezen" row."""
     updated = iso_timestamp(update["updated_at"])
     # Previews stay short so current information remains on the first screen of a phone.
     head, rest = markdown_preview(update["markdown"], 240) if compact else (update["markdown"], "")
@@ -710,7 +710,7 @@ def update_panel(
     anchor = f' id="{text(section_id)}"' if section_id else ""
     content = f'<div class="chatgpt-analysis-content" translate="no">{ANALYSIS_MARKDOWN.render(head)}</div>{more}'
     if collapsible:
-        return f"""<details class="panel coaching-update" data-collapsible open data-phone-closed{anchor}>
+        return f"""<details class="panel coaching-update" data-collapsible{anchor}>
 <summary><span class="update-title"><h2>{heading}</h2><span class="coaching-period">{label}{coaching_period(update)}</span></span>
 <span class="update-toggle" aria-hidden="true"><span class="when-closed">Lezen</span><span class="when-open">Verbergen</span></span></summary>
 <p class="muted chart-note">Bijgewerkt <time datetime="{updated}">{clock_time(updated, zone)}</time></p>{content}
