@@ -87,9 +87,9 @@ for (const select of document.querySelectorAll(".period-form select, form[data-a
 // Chart colors follow the light or dark theme defined in dashboard.css.
 const chartColor = (name) =>
   getComputedStyle(document.documentElement).getPropertyValue(`--chart-${name}`).trim();
-// Phones get larger chart text, like the Investment Hub charts.
+// Phones get larger chart text so axis labels stay readable.
 const phoneScreen = window.matchMedia("(max-width: 42rem)");
-const chartFont = () => `${phoneScreen.matches ? 12 : 11}px ${getComputedStyle(document.body).fontFamily}`;
+const chartFont = () => `${phoneScreen.matches ? 13 : 11}px ${getComputedStyle(document.body).fontFamily}`;
 
 function withAlpha(color, alpha) {
   if (!/^#[0-9a-f]{6}$/i.test(color)) return color;

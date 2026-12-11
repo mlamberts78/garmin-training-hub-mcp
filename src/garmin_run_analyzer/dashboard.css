@@ -856,7 +856,7 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   .activity-rows .analysis-link { position: relative; z-index: 1; }
   .activity-rows tr::after { content: "›"; position: absolute; top: 50%; right: .35rem; transform: translateY(-50%); color: var(--quiet); font-size: 1.25rem; }
   .activity > .heading { align-items: stretch; }
-  .activity-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); width: 100%; gap: .5rem; }
+  .activity-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); width: 100%; gap: .5rem; }
   .activity-filters label { display: grid; gap: .15rem; font-size: .78rem; }
   .activity-filters select { width: 100%; margin: 0; }
   .activity-filters > button[type="submit"] { display: none; }
@@ -949,4 +949,25 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   .analysis-link::after { content: ""; position: absolute; inset: -12px -6px; }
   button.vo2-profile-link { min-height: 44px; }
   .workout-entry .entry-links a { min-height: 2.75rem; }
+}
+/* Phones: slightly larger text (17px, the iOS body size) and a floor for small notes,
+   so dates, statuses and explanations stay easy to read. Placed last to override the
+   compact sizes above. */
+@media (max-width: 42rem) {
+  html { font-size: 106.25%; }
+  .label, th, dt, .chart-note, .muted.chart-note, .period-calendar > .muted, .entry-status { font-size: .9rem; }
+  .kpi-strip small, .kpi-strip .kpi-change, .zone-row small, .summary-note, .fitness-detail,
+  .chart-reading, .period-summary, .period-form label, .activity-filters label,
+  .progress-row, .comparison-health-link, .coaching-period .pill, .group-label,
+  .health-sections .health-metric-grid dd .summary-note, .activity-rows td:nth-child(2),
+  .planner-day h3, .planner-month .entry-status, .planner-month .workout-entry small,
+  .workout-entry > small, #health-sync > p[role="status"] { font-size: .84rem; }
+  .analysis-link, .today-badge, .planner-today .today-badge, .chart-tooltip { font-size: .8rem; }
+  .fitness-dial .fitness-vo2-value small { font-size: .7rem; }
+  /* Muted notes keep enough weight to stay crisp on dark backgrounds. */
+  small, .muted, .summary-note, .fitness-detail, .chart-note { font-weight: 500; }
+  .mobile-nav span { font-size: clamp(10px, 2.8vw, 11.5px); }
+}
+@media (max-width: 22.5rem) {
+  .mobile-nav span { font-size: 10px; }
 }
