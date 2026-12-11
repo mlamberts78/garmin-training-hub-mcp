@@ -920,7 +920,7 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   /* Health groups: one row per measurement with the reading at the end, like Apple Health. */
   .health-sections { gap: .75rem; margin-bottom: .75rem; }
   .health-sections .metrics.health-metric-grid { grid-template-columns: minmax(0, 1fr); gap: 1px; overflow: hidden; border-radius: 10px; }
-  .health-sections .health-metric-grid > div, .health-sections .health-metric-grid > :last-child:nth-child(odd) { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: baseline; gap: 0 .75rem; grid-column: auto; padding: .55rem .7rem; border-radius: 0; }
+  .health-sections .health-metric-grid > div, .health-sections .health-metric-grid > :last-child:nth-child(odd) { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: baseline; gap: 0 .75rem; grid-column: auto; padding: .55rem .7rem; border-radius: 0; }
   .health-sections .health-metric-grid dt { font-size: .92rem; }
   .health-sections .health-metric-grid dd { margin: 0; font-size: 1.2rem; text-align: end; }
   .health-sections .health-metric-grid dd .summary-note { color: var(--muted); font-size: .74rem; }
@@ -1066,4 +1066,61 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   /* Today and completed entries keep a tint; the classification bar carries the color. */
   .planner-today .workout-entry { background: var(--accent-light); }
   .kpi-strip .kpi-change { color: var(--muted); }
+}
+/* A collapsible update: its summary is the heading row with a "Lezen" / "Verbergen" action. */
+.coaching-update[data-collapsible] > summary { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; list-style: none; margin: 0; }
+.coaching-update[data-collapsible] > summary::-webkit-details-marker { display: none; }
+.coaching-update[data-collapsible] .update-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .6rem; }
+.coaching-update[data-collapsible] h2 { margin: 0; }
+.coaching-update[data-collapsible] .coaching-period { font-size: .95rem; font-weight: 450; letter-spacing: 0; }
+.update-toggle { flex-shrink: 0; color: var(--accent); font-size: .95rem; font-weight: 600; }
+.coaching-update[data-collapsible][open] .when-closed, .coaching-update[data-collapsible]:not([open]) .when-open { display: none; }
+.coaching-update[data-collapsible][open] > summary { margin-bottom: .35rem; }
+.coaching-update[data-collapsible] > .chart-note { margin-bottom: .65rem; }
+
+@media (max-width: 42rem) {
+  /* Page menus: all choices visible as a grid instead of a row that scrolls sideways. */
+  .tabs, .tabs.health-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; overflow: visible; }
+  .tabs a { justify-content: center; min-height: 2.75rem; padding: .3rem .25rem; border-radius: 10px; background: var(--panel); color: var(--ink); font-size: .86rem; font-weight: 560; line-height: 1.2; text-align: center; text-decoration: none; white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
+  .tabs a[aria-current] { color: var(--accent); background: var(--accent-light); font-weight: 700; }
+  .planner-nav { margin-bottom: .75rem; }
+  /* The calendar picker: one compact row with arrows, the period name and "Vandaag". */
+  .period-picker:not(.range-picker) { padding: .5rem .6rem; }
+  .period-picker:not(.range-picker) .period-navigation { grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem auto; align-items: center; gap: .3rem; }
+  .period-picker:not(.range-picker) .period-current { grid-column: auto; order: 0; font-size: .92rem; line-height: 1.25; }
+  .period-navigation :is(.button, button), .period-steps :is(.button, button) { min-height: 2.75rem; padding-inline: .6rem; font-size: .9rem; }
+  /* "Vorige" and "Volgende" become arrows; their text stays the accessible name. */
+  .period-navigation > :is(:nth-child(1), :nth-child(3)), .period-steps > :nth-child(-n + 2) { justify-content: center; min-width: 2.75rem; padding: 0; font-size: 0; }
+  .period-navigation > :nth-child(1)::before, .period-steps > :nth-child(1)::before { content: "‹"; font-size: 1.6rem; line-height: 1; }
+  .period-navigation > :nth-child(3)::before, .period-steps > :nth-child(2)::before { content: "›"; font-size: 1.6rem; line-height: 1; }
+  .period-picker-line > form.controls { gap: .4rem; }
+  .period-picker-line > form.controls input[type="date"] { min-height: 2.5rem; padding-block: .2rem; }
+  .period-picker-line > form.controls button { min-height: 2.5rem; padding-inline: .75rem; }
+  .period-picker:not(.range-picker) .tabs { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 2px; margin-top: .4rem; padding: 2px; border-radius: 11px; background: var(--track); }
+  .period-picker:not(.range-picker) .tabs a { grid-column: span 3; min-height: 2.5rem; padding-inline: .1rem; background: none; font-size: .82rem; }
+  .period-picker:not(.range-picker) .tabs a:nth-child(n + 5) { grid-column: span 4; }
+  .period-picker:not(.range-picker) .tabs a[aria-current] { color: var(--ink); background: var(--thumb, var(--panel)); }
+  .period-picker:not(.range-picker) .period-picker-actions { margin-top: .2rem; }
+  /* The narrowest phones give the period name the full row between the arrows. */
+  @media (max-width: 24rem) {
+    .period-picker:not(.range-picker) .period-navigation { grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; }
+    .period-picker:not(.range-picker) .period-navigation > :nth-child(4) { grid-column: 1 / -1; justify-content: center; }
+  }
+  /* Range picker steps: arrows and "Vandaag" in one short row. */
+  .period-steps { grid-template-columns: 2.75rem 2.75rem auto; justify-content: start; }
+  /* Progress: the totals and bars only; the agenda's table below lists every planned value. */
+  .planner-progress .kpi-strip > div > small, .planner-progress > .chart-note { display: none; }
+  .planner-progress .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .planner-progress .kpi-strip dd { font-size: 1.15rem; }
+  .coaching-update[data-collapsible]:not([open]) { padding-block: .7rem; }
+  /* Calendar page: the agenda follows the picker directly; update and progress come after it. */
+  .content:has(> .planner-calendar-panel) { display: flex; flex-direction: column; }
+  .content:has(> .planner-calendar-panel) > :is(.coaching-update, .planner-progress) { order: 1; }
+  .content > .planner-calendar-panel ~ :not(.coaching-update, .planner-progress) { order: 2; }
+  /* A shorter page header and picker leave more of the first screen for the agenda. */
+  .planner-nav a { min-height: 2.5rem; }
+  .planner-nav + .heading { margin-bottom: .5rem; }
+  .planner-nav + .heading .button { min-height: 2.5rem; padding-block: .25rem; }
+  .period-picker:not(.range-picker) .tabs a { min-height: 2.25rem; }
+  .period-picker:not(.range-picker) .period-current { font-size: .88rem; }
 }

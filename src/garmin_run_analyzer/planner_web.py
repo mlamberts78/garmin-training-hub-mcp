@@ -83,8 +83,9 @@ def page(body: str, title: str = "Agenda", *, active: str = "/planner") -> str:
     links = (
         ("/planner", "Agenda"),
         ("/planner/events", "Evenementen"),
-        ("/planner/library", "Workoutbibliotheek"),
-        ("/planner/preferences", "Trainingsvoorkeuren"),
+        # Short tab labels fit side by side on phones; the pages keep their full titles.
+        ("/planner/library", "Bibliotheek"),
+        ("/planner/preferences", "Voorkeuren"),
     )
     nav = "".join(
         f'<a href="{path}"{" aria-current=page" if path == active else ""}>{label}</a>'

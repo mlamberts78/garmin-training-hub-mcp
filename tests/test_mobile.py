@@ -14,6 +14,7 @@ from garmin_run_analyzer.mcp_server import RunReports
 from garmin_run_analyzer.store import open_store
 from garmin_run_analyzer.web_components import (
     HISTORY_PERIODS,
+    display_range,
     layout,
     markdown_preview,
     period_bounds,
@@ -149,3 +150,35 @@ def test_health_overview_lists_measurements_before_the_weekly_update(tmp_path, m
         page = plain_units(request(server, "/health?period=week&date=2026-12-03")[2])
         assert page.index("Herstel rond de gekozen datum") < page.index('id="health-update"')
         assert '<p class="muted period-title">' in page
+
+
+def test_calendar_coaching_update_starts_closed_on_phones_with_its_full_text(tmp_path, monkeypatch):
+    now = datetime(2026, 12, 2, 10, tzinfo=UTC)
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: now)
+    with configure(tmp_path, monkeypatch, workouts=True) as server:
+        markdown = "## Focus\n\n" + "Steady week. " * 40 + "\n\n## Later\n\nRest on Friday.\n"
+        RunReports(server.config, clock=lambda: now).save_coaching_update(
+            "week", "2026-11-30", markdown
+        )
+        week = request(server, "/planner?period=week&date=2026-11-30")[2]
+        panel = week.split('<details class="panel coaching-update" data-collapsible', 1)[1]
+        panel = panel.split("</details>", 1)[0]
+        # Open on wide screens; dashboard.js closes "data-phone-closed" sections on phones.
+        assert panel.startswith(" open data-phone-closed>")
+        assert '<summary><span class="update-title"><h2>Coachupdate</h2>' in panel
+        assert '<span class="when-closed">Lezen</span>' in panel
+        assert "Rest on Friday." in panel and "Volledige update tonen" not in panel
+        assert week.index("<h2>Coachupdate</h2>") < week.index('class="planner-calendar"')
+        english = request(server, "/planner?period=week&date=2026-11-30&lang=en")[2]
+        assert '<span class="when-closed">Read</span>' in english
+        assert ">Library</a>" in english and ">Preferences</a>" in english
+
+
+def test_date_ranges_name_a_shared_month_once():
+    assert display_range(date(2026, 12, 7), date(2026, 12, 13)) == "7–13 december 2026"
+    assert display_range(date(2026, 11, 30), date(2026, 12, 6)) == "30 november – 6 december 2026"
+    assert display_range(date(2025, 12, 29), date(2026, 1, 4)) == (
+        "29 december 2025 – 4 januari 2026"
+    )
+    # A single day keeps its existing form; callers name single days themselves.
+    assert display_range(date(2026, 12, 7), date(2026, 12, 7)) == "7 december – 7 december 2026"

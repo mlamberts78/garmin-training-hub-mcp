@@ -1472,5 +1472,9 @@
   "Meer perioden ({0})": "More periods ({0})",
   "· afgelopen 12 weken": "· last 12 weeks",
   "Drempelhartslag": "Threshold heart rate",
-  "Drempeltempo": "Threshold pace"
+  "Drempeltempo": "Threshold pace",
+  "Lezen": "Read",
+  "Verbergen": "Hide",
+  "Bibliotheek": "Library",
+  "Voorkeuren": "Preferences"
 }

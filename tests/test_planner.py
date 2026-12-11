@@ -1332,7 +1332,10 @@ def test_calendar_shows_stored_metrics_status_and_compact_month_entries(tmp_path
         assert "<summary>Trainingsoverzicht per sport en intensiteit</summary>" in week
         month = request(server, f"/planner?date={DAY}&period=month")[2]
         grid = month.split('<div class="planner-calendar">', 1)[1]
-        assert 'class="panel planner-month"' in month and "<strong>December 2026</strong>" in month
+        assert (
+            'class="panel planner-calendar-panel planner-month"' in month
+            and "<strong>December 2026</strong>" in month
+        )
         linked = grid.split("entry-completed workout-threshold", 1)[1].split("</li>", 1)[0]
         assert 'title="Threshold 3 × 6"' in linked and "<small>10,00 km</small>" in linked
         # The workout type stays readable in the compact month view, not only as a color.

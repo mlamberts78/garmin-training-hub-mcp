@@ -491,7 +491,7 @@ def test_period_pages_share_choices_and_navigate_by_the_selected_range(tmp_path,
         sleep = request(server, "/health?date=2026-11-30&period=rolling30&view=sleep")[2]
         assert 'date=2026-11-30&amp;period=rolling90&amp;view=sleep"' in sleep
         assert 'name="view" value="sleep"' in sleep
-        assert "1 november – 30 november 2026" in sleep
+        assert "1–30 november 2026" in sleep  # One month is named once.
         assert "<span>30 dagen</span>" in sleep
         week = request(server, "/health?date=2026-11-30&period=week&view=sleep")[2]
         assert 'date=2026-11-29&amp;period=week&amp;view=sleep">Vorige' in week

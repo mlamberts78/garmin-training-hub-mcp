@@ -241,6 +241,9 @@ def short_date(day: date, reference: date) -> str:
 
 
 def display_range(start: date, end: date) -> str:
+    # A range within one month names the month once, such as "7–13 december 2026".
+    if (start.year, start.month) == (end.year, end.month) and start != end:
+        return f"{start.day}–{display_date(end)}"
     first = display_date(start, include_year=start.year != end.year)
     return f"{first} – {display_date(end)}"
 
@@ -650,6 +653,7 @@ def coaching_update_panel(
     calendar_link: bool = False,
     relation: str = "",
     compact: bool = False,
+    collapsible: bool = False,
 ) -> str:
     if update is None:
         return ""
@@ -659,7 +663,15 @@ def coaching_update_panel(
         link = f'<a href="{url}">Volledige update in agenda</a>'
     context = COACHING_RELATIONS.get(relation, "")
     label = f'<span class="pill">{context}</span> ' if context else ""
-    return update_panel(update, zone, "Coachupdate", link=link, label=label, compact=compact)
+    return update_panel(
+        update,
+        zone,
+        "Coachupdate",
+        link=link,
+        label=label,
+        compact=compact,
+        collapsible=collapsible,
+    )
 
 
 def health_update_panel(update: Row | None, zone: ZoneInfo, *, compact: bool = False) -> str:
@@ -683,7 +695,9 @@ def update_panel(
     label: str = "",
     compact: bool = False,
     section_id: str = "",
+    collapsible: bool = False,
 ) -> str:
+    """Render an update; a collapsible one starts closed on phones behind a "Lezen" row."""
     updated = iso_timestamp(update["updated_at"])
     # Previews stay short so current information remains on the first screen of a phone.
     head, rest = markdown_preview(update["markdown"], 240) if compact else (update["markdown"], "")
@@ -694,6 +708,13 @@ def update_panel(
         else ""
     )
     anchor = f' id="{text(section_id)}"' if section_id else ""
+    content = f'<div class="chatgpt-analysis-content" translate="no">{ANALYSIS_MARKDOWN.render(head)}</div>{more}'
+    if collapsible:
+        return f"""<details class="panel coaching-update" data-collapsible open data-phone-closed{anchor}>
+<summary><span class="update-title"><h2>{heading}</h2><span class="coaching-period">{label}{coaching_period(update)}</span></span>
+<span class="update-toggle" aria-hidden="true"><span class="when-closed">Lezen</span><span class="when-open">Verbergen</span></span></summary>
+<p class="muted chart-note">Bijgewerkt <time datetime="{updated}">{clock_time(updated, zone)}</time></p>{content}
+</details>"""
     return f"""<section class="panel coaching-update"{anchor}>
 <div class="heading"><div><h2>{heading}</h2>
 <p class="coaching-period">{label}{coaching_period(update)}</p>

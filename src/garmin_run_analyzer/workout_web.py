@@ -959,8 +959,8 @@ def calendar_html(
     weekdays = "".join(f"<span>{name}</span>" for name in WEEKDAYS_SHORT[language.get()])
     header = f'<div class="planner-weekdays" aria-hidden="true">{weekdays}</div>' if compact else ""
     calendar_class = " planner-month" if compact else " planner-single-day" if days == 1 else ""
-    return page(f"""{page_heading}{controls}{notice}{coaching_update_panel(update, service.zone, relation=relation, compact=True)}{progress_summary(report)}
-<section class="panel{calendar_class}" aria-label="Agenda {text(period_name)}">{event_link}{header}<div class="planner-calendar">{"".join(active_days)}</div></section>{period_progress(report, alternative_links)}{comparisons(entries)}
+    return page(f"""{page_heading}{controls}{notice}{coaching_update_panel(update, service.zone, relation=relation, collapsible=True)}{progress_summary(report)}
+<section class="panel planner-calendar-panel{calendar_class}" aria-label="Agenda {text(period_name)}">{event_link}{header}<div class="planner-calendar">{"".join(active_days)}</div></section>{period_progress(report, alternative_links)}{comparisons(entries)}
 <details class="panel"><summary>Publicatie en verzoeken</summary>{waiting}</details>""")
 
 
