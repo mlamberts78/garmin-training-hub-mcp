@@ -490,7 +490,8 @@ def event_facts(event: dict[str, Any], *, sport: bool = True) -> str:
         facts.append(distance(event["distance_m"]))
     if event["days_remaining"] >= 0:
         facts.append(days_until(event["days_remaining"]))
-    return " · ".join(facts)
+    # Separate text nodes keep every fact translatable.
+    return " · ".join(f"<span>{fact}</span>" for fact in facts)
 
 
 def event_card(event: dict[str, Any], service: WorkoutManager) -> str:

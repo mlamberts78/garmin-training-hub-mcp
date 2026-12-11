@@ -62,6 +62,28 @@ for (const tabs of document.querySelectorAll(".tabs")) {
   tabs.scrollLeft += current.getBoundingClientRect().left - tabs.getBoundingClientRect().left - 16;
 }
 
+// Extensive history starts closed on phones; charts inside draw once the section opens.
+if (window.matchMedia("(max-width: 40rem)").matches) {
+  for (const details of document.querySelectorAll("details[data-phone-closed]")) details.open = false;
+}
+
+// On phones "Meer" reveals the other periods, the calendar periods and the date fields.
+for (const toggle of document.querySelectorAll(".period-toggle")) {
+  const picker = toggle.closest(".range-picker");
+  toggle.addEventListener("click", () => {
+    const open = toggle.getAttribute("aria-expanded") !== "true";
+    toggle.setAttribute("aria-expanded", String(open));
+    picker.toggleAttribute("data-expanded", open);
+  });
+}
+// Filters apply immediately while the "Tonen" button is hidden, as on phones.
+for (const select of document.querySelectorAll(".period-form select, form[data-autosubmit] select")) {
+  select.addEventListener("change", () => {
+    const button = select.form.querySelector("button[type=submit]");
+    if (button && !button.getClientRects().length) select.form.requestSubmit();
+  });
+}
+
 // Chart colors follow the light or dark theme defined in dashboard.css.
 const chartColor = (name) =>
   getComputedStyle(document.documentElement).getPropertyValue(`--chart-${name}`).trim();
@@ -77,6 +99,9 @@ function withAlpha(color, alpha) {
 
 // A soft gradient under each connected run of a line: runs are lists of [x, y] points.
 function fillArea(context, runs, top, bottom, color) {
+  // Before the stylesheet applies the chart colors are empty; WebKit then rejects the color
+  // stop, which would stop every later chart. The fill follows on the redraw after layout.
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return;
   const gradient = context.createLinearGradient(0, top, 0, bottom);
   gradient.addColorStop(0, withAlpha(color, 0.22));
   gradient.addColorStop(1, withAlpha(color, 0.02));
@@ -671,6 +696,8 @@ for (const [chart, data] of healthCharts) {
     : ["Diepe slaap", "Lichte slaap", "REM-slaap", "Wakker"];
   let selected = null;
   let touchSelection = null;
+  // Linked charts show the same date; only the chart being inspected repeats it in its tooltip.
+  let inspecting = !group;
 
   function plotX(index, width) {
     return left + (width - left - rightMargin) * index / steps;
@@ -696,9 +723,9 @@ for (const [chart, data] of healthCharts) {
   }
 
   function tooltipText(index) {
-    const when = timestamp ? timestamp.format(Date.parse(timestamps[index])) : bucketLabel(index);
+    const when = !inspecting ? null : timestamp ? timestamp.format(Date.parse(timestamps[index])) : bucketLabel(index);
     if (stacks.length) {
-      return [when, ...stacks[index].map((value, phase) => `${phases[phase]}: ${readingLabel(value)}`)].join("\n");
+      return [when, ...stacks[index].map((value, phase) => `${phases[phase]}: ${readingLabel(value)}`)].filter((line) => line !== null).join("\n");
     }
     const values = [];
     if (points[index] !== null) {
@@ -709,7 +736,7 @@ for (const [chart, data] of healthCharts) {
     overlays.forEach((series, overlay) => {
       if (series[index] !== null) values.push(`${overlayLabels[overlay]}: ${readingLabel(series[index])}`);
     });
-    return [when, ...values].join("\n");
+    return (when === null ? values : [when, ...values]).join("\n");
   }
 
   function draw() {
@@ -841,9 +868,11 @@ for (const [chart, data] of healthCharts) {
     }
   }
 
-  function updateSelection(index) {
-    if (selected === index) return;
+  function updateSelection(index, source = chart) {
+    const active = !group || source === chart;
+    if (selected === index && inspecting === active) return;
     selected = index;
+    inspecting = active;
     if (index === null) showTooltip(canvas, null);
     draw();
   }
@@ -851,7 +880,7 @@ for (const [chart, data] of healthCharts) {
 
   function inspect(index) {
     if (group) {
-      group.listeners.forEach((update) => update(index));
+      group.listeners.forEach((update) => update(index, chart));
     } else {
       updateSelection(index);
     }

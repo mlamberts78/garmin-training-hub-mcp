@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
+from conftest import plain_units
 from test_dashboard import configure, request
 from test_planner import fake_events, indoor
 from test_workouts import NOW, setup, threshold
@@ -185,7 +186,9 @@ def test_dashboard_shows_the_latest_activity_of_any_sport(
             activity.id, "Saved analysis."
         )
         page = request(server, "/")[2]
-        latest = page.split('class="panel athlete-latest"', 1)[1].split("</section>", 1)[0]
+        latest = (
+            plain_units(page).split('class="panel athlete-latest"', 1)[1].split("</section>", 1)[0]
+        )
         assert "<h2>Laatste activiteit</h2>" in latest and f'href="{path}"' in latest
         assert f'href="{path}#chatgpt-analysis"' in latest
         assert all(value in latest for value in expected)
@@ -358,7 +361,8 @@ def test_progress_separates_required_optional_and_additional_training(tmp_path, 
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
         week = request(server, "/planner?date=2026-11-30&period=week")[2]
-        progress = week.split('class="panel planner-progress"', 1)[1].split("</section>", 1)[0]
+        progress = plain_units(week).split('class="panel planner-progress"', 1)[1]
+        progress = progress.split("</section>", 1)[0]
         assert "<dd>13,20 km</dd>" in progress
         assert "<span>Verplicht gepland 34,00 km</span>" in progress
         assert "<span>1 van 3 verplichte workouts</span>" in progress
@@ -534,7 +538,8 @@ def test_dashboard_progress_and_current_updates_layout(tmp_path, monkeypatch):
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
         home = request(server, "/")[2]
-        progress = home.split('class="panel planner-progress"', 1)[1].split("</section>", 1)[0]
+        progress = plain_units(home).split('class="panel planner-progress"', 1)[1]
+        progress = progress.split("</section>", 1)[0]
         # 41 km recorded (including the unlinked run) against 28 km planned: 146%.
         assert "<dd>41,00 km</dd>" in progress and "<small>146%</small>" in progress
         assert "<small>1/2</small>" in progress and "1 van 2 verplichte workouts" in progress

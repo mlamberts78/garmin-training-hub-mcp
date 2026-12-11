@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from conftest import START, synthetic_fit
+from conftest import START, plain_units, synthetic_fit
 
 from garmin_run_analyzer.cli import dashboard_requests, read_status
 from garmin_run_analyzer.config import Config, WorkoutConfig
@@ -898,7 +898,7 @@ def test_dashboard_labels_run_types_and_shows_other_activities(tmp_path, monkeyp
         assert "Recente activiteiten" in page
         assert '/activities/4">Binnen roeien</a>' in page
         assert '/activities/5">Wandelen</a>' in page
-        detail = request(server, "/activities/4")[2]
+        detail = plain_units(request(server, "/activities/4")[2])
         assert "27 spm" in detail and "Activiteitsdetails ophalen" in detail
         assert request(server, "/activities/4", peer="8.8.8.8")[0] == 403
         code, headers, _ = request(server, "/activities/4/retry", body={"csrf": server.csrf})
@@ -913,7 +913,7 @@ def test_dashboard_labels_run_types_and_shows_other_activities(tmp_path, monkeyp
             report = build_activity(rowing, {"heart_rate_bpm": 150}, fit, 60, [])
             store.finish_activity(4, report, (None, None))
         run_retry_path(tmp_path, 4).unlink()
-        detail = request(server, "/activities/4")[2]
+        detail = plain_units(request(server, "/activities/4")[2])
         assert (
             "Volledig rapport" in detail and "Tijdlijn activiteit" in detail and "27 spm" in detail
         )
@@ -1093,13 +1093,14 @@ def test_health_calendar_navigates_saved_dates_and_indexes_all_months(tmp_path, 
         assert (
             'aria-current="page">Week' in week and "Week van 30 november – 6 december 2026" in week
         )
+        week = plain_units(week)
         assert "5.000 stappen" in week and "Totaal · 2 meetdagen" in week
         assert "Gemiddeld per meetdag</span> · 2.500 stappen" in week
         assert "Gemiddelde · 2 meetdagen" in week
         assert 'period=week">Vorige' in week and 'period=week">Vandaag' in week
         assert 'select name="days"' not in week
 
-        month = request(server, "/health?period=month&date=2026-11-03")[2]
+        month = plain_units(request(server, "/health?period=month&date=2026-11-03")[2])
         picker = month.split('aria-labelledby="period-picker-title">', 1)[1].split("</section>", 1)[
             0
         ]
@@ -1120,7 +1121,7 @@ def test_health_calendar_navigates_saved_dates_and_indexes_all_months(tmp_path, 
         assert data["start"] == "2026-11-01" and data["end"] == "2026-11-30"
         assert data["points"][-2:] == [1000, 2000]
         assert data["links"][-1] == "/health?date=2026-11-30&period=day&metric=steps"
-        assert "Gem. stappen per meetdag</dt><dd>1.500 stappen" in detail
+        assert "Gem. stappen per meetdag</dt><dd>1.500 stappen" in plain_units(detail)
         compare = request(server, "/compare?period=week&date=2026-11-30&lang=en")[2]
         assert "Average steps per recorded day" in compare and "2,500 steps" in compare
 
@@ -1131,7 +1132,7 @@ def test_health_calendar_navigates_saved_dates_and_indexes_all_months(tmp_path, 
         filtered = request(server, "/health?period=archive&metric=stress_average")[2]
         assert "Juni 2024" not in filtered and "November 2026" in filtered
         assert "period=month&amp;metric=stress_average" in filtered
-        year = request(server, "/health?period=year")[2]
+        year = plain_units(request(server, "/health?period=year")[2])
         assert 'aria-current="page">Jaar' in year and "6.000 stappen" in year
         assert request(server, "/health?period=month&date=2026-12-03")[0] == 400
         assert not list(tmp_path.glob(".health-request-*"))
@@ -1408,7 +1409,8 @@ def test_summary_respects_calendar_periods_and_queues_only_missing_zone_time(tmp
         assert "Gemiddeld per meetdag</span> · 500 stappen" in month
         assert "Aeroob trainingseffect</td><td>3,5 / 5</td><td>3,5 / 5</td><td>1 van 2" in month
         assert "Anaeroob trainingseffect</td><td>0,0 / 5</td><td>0,0 / 5</td><td>1 van 2" in month
-        assert "Anaeroob trainingseffect</dt><dd>0,0 / 5" in request(server, "/activities/102")[2]
+        detail = plain_units(request(server, "/activities/102")[2])
+        assert "Anaeroob trainingseffect</dt><dd>0,0 / 5" in detail
         proxy = {"host": CLOUDFLARE_HOST, "request_headers": CLOUDFLARE_HEADERS}
         week_code, _, week = request(server, week_url, **proxy)
         assert week_code == 200
@@ -2001,7 +2003,7 @@ def test_sport_filter_uses_history_and_shows_only_relevant_figures(tmp_path, mon
         assert "/summary?period=month&amp;date=2026-12-03&amp;sport=cycling" in everything
         month = request(server, "/summary?period=month&date=2026-12-03&sport=cycling")[2]
         assert "Volume fietsen" in month and "Hardloopvolume" not in month
-        assert "<dt>Afstand</dt><dd>60,00 km</dd>" in month
+        assert "<dt>Afstand</dt><dd>60,00 km</dd>" in plain_units(month)
         assert "/activities/201" in month and "/activities/202" in month
         assert "/runs/100" not in month and "/activities/301" not in month
         assert "Trainingstypen" not in month and "Alle sporten en trainingstotalen" not in month

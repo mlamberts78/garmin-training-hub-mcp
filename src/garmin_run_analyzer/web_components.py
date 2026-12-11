@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from calendar import monthrange
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
@@ -234,6 +235,11 @@ def display_date(day: date, *, include_year: bool = True) -> str:
     return f"{label} {day.year}" if include_year else label
 
 
+def short_date(day: date, reference: date) -> str:
+    """Name a date without its year when it falls in the year of the reference date."""
+    return display_date(day, include_year=day.year != reference.year)
+
+
 def display_range(start: date, end: date) -> str:
     first = display_date(start, include_year=start.year != end.year)
     return f"{first} – {display_date(end)}"
@@ -462,6 +468,8 @@ RANGE_CHIPS = (
     ("custom", "Aangepast"),
 )
 CALENDAR_PERIODS = ("day", "week", "month", "year")
+# Ranges that phones show directly; the other periods sit behind "Meer".
+QUICK_RANGES = frozenset({"rolling7", "rolling30", "rolling90", "months12"})
 
 
 def range_picker(
@@ -493,11 +501,25 @@ def range_picker(
 
     def chip(key: str, label: str, href: str) -> str:
         state = ' aria-current="page"' if key == current else ""
-        return f'<a class="period-chip" href="{href}" aria-label="{HISTORY_PERIODS[key]}"{state}>{label}</a>'
+        kind = "period-chip" if key in QUICK_RANGES else "period-chip period-extra"
+        if key == "custom":
+            kind += " period-custom"
+        return f'<a class="{kind}" href="{href}" aria-label="{HISTORY_PERIODS[key]}"{state}>{label}</a>'
 
     ranges = "".join(
         chip(key, label, url(key, last, start) if key == "custom" else url(key, selected))
         for key, label in RANGE_CHIPS
+    )
+    # Phones show the common ranges; "Meer" reveals the other periods, the calendar and dates.
+    # The toggle names a selected period that is not one of the common ranges.
+    names = {**dict(RANGE_CHIPS), **PERIOD_CHOICES}
+    other = current not in QUICK_RANGES
+    description = f"Meer perioden ({HISTORY_PERIODS[str(current)]})" if other else "Meer perioden"
+    toggle = (
+        '<button type="button" class="period-chip period-toggle" aria-expanded="false" '
+        f'aria-controls="period-picker" aria-label="{description}"'
+        f"{' data-selected' if other else ''}>{names[str(current)] if other else 'Meer'}"
+        '<span class="period-toggle-mark" aria-hidden="true">▾</span></button>'
     )
     calendar = "".join(
         chip(key, PERIOD_CHOICES[key], url(key, selected)) for key in CALENDAR_PERIODS
@@ -542,10 +564,10 @@ def range_picker(
     maximum = today.isoformat()
     # Phones show the date fields only for a custom range; the shortcuts cover the other periods.
     custom = " data-custom" if current == "custom" else ""
-    return f"""<section class="panel period-picker range-picker" aria-labelledby="period-picker-title"{custom}>
+    return f"""<section class="panel period-picker range-picker" id="period-picker" aria-labelledby="period-picker-title"{custom}>
 <h2 id="period-picker-title" class="period-heading">Gekozen periode</h2>
-<nav class="period-chips" aria-label="Periode">{ranges}</nav>
-<div class="period-calendar"><span class="muted">Kalender</span><nav class="period-chips" aria-label="Kalenderperiode">{calendar}</nav>{navigation}</div>
+<nav class="period-chips" aria-label="Periode">{ranges}{toggle}</nav>
+<div class="period-calendar"><span class="muted period-extra">Kalender</span><nav class="period-chips period-extra" aria-label="Kalenderperiode">{calendar}</nav>{navigation}</div>
 <form class="period-form" action="{text(path)}"><input type="hidden" name="period" value="{text(current)}">{hidden}
 <label class="period-date">Vanaf <input type="date" name="from" value="{start.isoformat()}" max="{maximum}" required></label>
 <label class="period-date">Tot en met <input type="date" name="date" value="{last.isoformat()}" max="{maximum}" required></label>{"".join(fields.values())}
@@ -598,15 +620,26 @@ def coaching_period(update: Row) -> str:
 def markdown_preview(markdown: str, budget: int = 360) -> tuple[str, str]:
     """Split Markdown between top-level blocks so the first part stays within the budget."""
     lines = markdown.splitlines(keepends=True)
-    starts = [
-        token.map[0]
+    blocks = [
+        (token.map[0], token.type == "heading_open")
         for token in ANALYSIS_MARKDOWN.parse(markdown)
         if token.level == 0 and token.map and token.nesting >= 0
     ]
+    starts = [start for start, _ in blocks]
     if len(markdown) <= budget or len(starts) < 2:
         return markdown, ""
-    boundaries = [index for index in starts[1:] if len("".join(lines[:index])) <= budget]
-    cut = boundaries[-1] if boundaries else starts[1]
+    # A preview never ends with a heading whose content is only in the expandable rest.
+    headings = {next_start for (_, heading), (next_start, _) in pairwise(blocks) if heading}
+    boundaries = [
+        index
+        for index in starts[1:]
+        if len("".join(lines[:index])) <= budget and index not in headings
+    ]
+    cut = (
+        boundaries[-1]
+        if boundaries
+        else next((index for index in starts[1:] if index not in headings), starts[1])
+    )
     return "".join(lines[:cut]), "".join(lines[cut:])
 
 
@@ -652,7 +685,8 @@ def update_panel(
     section_id: str = "",
 ) -> str:
     updated = iso_timestamp(update["updated_at"])
-    head, rest = markdown_preview(update["markdown"]) if compact else (update["markdown"], "")
+    # Previews stay short so current information remains on the first screen of a phone.
+    head, rest = markdown_preview(update["markdown"], 240) if compact else (update["markdown"], "")
     more = (
         f'<details class="coaching-more"><summary>Volledige update tonen</summary>'
         f'<div class="chatgpt-analysis-content" translate="no">{ANALYSIS_MARKDOWN.render(rest)}</div></details>'
@@ -809,24 +843,38 @@ def layout(title: str, body: str, *, section: str = "") -> str:
     }.get(title, "/activities")
     carried = shared_period()
 
-    def link(href: str, name: str, symbol: str, size: int = 18) -> str:
+    def link(href: str, name: str, symbol: str, size: int = 18, tab: bool = False) -> str:
         target = href + carried if href in PERIOD_PAGES else href
         current = " aria-current=page" if href == section else ""
-        return f'<a href="{text(target)}"{current}>{icon(symbol, size)}<span>{name}</span></a>'
+        # Pages in the phone tab bar are left out of the "Meer" sheet on phones.
+        kind = ' class="nav-tab"' if tab and href in MOBILE_TABS else ""
+        return (
+            f'<a href="{text(target)}"{kind}{current}>{icon(symbol, size)}<span>{name}</span></a>'
+        )
 
-    links = "".join(link(href, name, symbol) for href, name, symbol in NAVIGATION)
+    links = "".join(link(href, name, symbol, tab=True) for href, name, symbol in NAVIGATION)
     tabs = "".join(
         link(href, name, symbol, 22) for href, name, symbol in NAVIGATION if href in MOBILE_TABS
     )
     more = "" if section in MOBILE_TABS else " aria-current=page"
     current = next((name for href, name, _ in NAVIGATION if href == section), "")
+    # Phones show the page title once: in the top bar when the page heading repeats it.
+    heading = re.search(r"<h1[^>]*>(.*?)</h1>", body)
+    repeated = " title-in-topbar" if current and heading and heading[1].startswith(current) else ""
     # Dark is the default; the theme button stores light as an explicit choice.
     chosen = theme.get() or "dark"
     selected = language.get()
+    choices = (("nl", "Nederlands", "NLD"), ("en", "English", "ENG"))
     languages = "".join(
         f'<option value="{text(language_url(code))}" lang="{code}" aria-label="{name}"'
         f"{' selected' if code == selected else ''}>{short}</option>"
-        for code, name, short in (("nl", "Nederlands", "NLD"), ("en", "English", "ENG"))
+        for code, name, short in choices
+    )
+    # On phones the language choice lives in the "Meer" sheet instead of the top bar.
+    language_links = "".join(
+        f'<a href="{text(language_url(code))}" lang="{code}" hreflang="{code}"'
+        f"{' aria-current=true' if code == selected else ''}>{name}</a>"
+        for code, name, _ in choices
     )
     return f"""<!doctype html>
 <html lang="{selected}" data-theme="{chosen}"><head><meta charset="utf-8">
@@ -845,11 +893,12 @@ def layout(title: str, body: str, *, section: str = "") -> str:
 <aside id="main-navigation" class="sidebar"><div class="sidebar-head">
 <a class="brand" href="/">{BRAND_MARK}<span><strong>Training Hub</strong><small>Persoonlijke trainingsdata</small></span></a>
 <button class="icon-button sidebar-close" type="button" data-navigation-close aria-label="Navigatie sluiten">{icon("close", 20)}</button></div>
-<nav aria-label="Hoofdnavigatie"><p class="nav-heading">Werkruimte</p>{links}</nav></aside>
+<nav aria-label="Hoofdnavigatie"><p class="nav-heading">Werkruimte</p>{links}</nav>
+<div class="sidebar-settings"><p class="nav-heading" id="language-heading">Taal</p><nav class="segmented" aria-labelledby="language-heading" translate="no">{language_links}</nav></div></aside>
 <div class="workspace-body"><header class="topbar"><div class="breadcrumbs"><span class="crumb-parent">Training Hub</span><span class="crumb-divider" aria-hidden="true">/</span><strong>{current}</strong></div>
 <div class="topbar-actions"><select class="language-switch" aria-label="Taal">{languages}</select>
 <button class="icon-button theme-button" type="button" data-theme-toggle aria-label="Licht of donker thema kiezen">{icon("moon")}{icon("sun", 19)}</button></div></header>
-<main id="main" class="content" tabindex="-1">{body}</main>
+<main id="main" class="content{repeated}" tabindex="-1">{body}</main>
 <footer class="main-footer"><span>Garmin Training Hub</span><span>Gegevens van Garmin. Afgeleide waarden worden lokaal berekend.</span></footer></div>
 <nav class="mobile-nav" aria-label="Snelle navigatie">{tabs}<button type="button" data-navigation-open aria-controls="main-navigation" aria-expanded="false"{more}>{icon("more", 22)}<span>Meer</span></button></nav>
 </div><script src="/dashboard.js" defer></script></body></html>"""
@@ -1040,6 +1089,28 @@ def mini_trend(values: Sequence[float | None]) -> str:
     return f'<svg class="mini-trend" viewBox="0 0 100 24" aria-hidden="true">{segments}{dots}</svg>'
 
 
+def reading_html(value: str) -> str:
+    """Escape a measured value and set its units apart, so the number carries the reading.
+
+    "52 ms" becomes "52 <span class="unit">ms</span>"; "85 / 100" keeps "/ 100" as the unit.
+    Values without a digit, such as "—" or a category, stay unchanged.
+    """
+    # Translate the whole value first; afterwards its parts are separate text nodes.
+    value = translate(value)
+    if not any(character.isdigit() for character in value):
+        return text(value)
+    parts = value.split(" ")
+    if "/" in parts:
+        index = parts.index("/")
+        parts[index:] = [" ".join(parts[index:])]
+    return " ".join(
+        text(part)
+        if any(character.isdigit() for character in part) and not part.startswith("/")
+        else f'<span class="unit">{text(part)}</span>'
+        for part in parts
+    )
+
+
 def kpi_strip(
     items: Iterable[tuple[str, str, str | Sequence[str]]],
     *,
@@ -1056,7 +1127,7 @@ def kpi_strip(
     return (
         '<dl class="kpi-strip">'
         + "".join(
-            f"<div><dt>{text(label)}</dt><dd>{text(value)}</dd>{trends.get(label, '')}"
+            f"<div><dt>{text(label)}</dt><dd>{reading_html(value)}</dd>{trends.get(label, '')}"
             f"{f'<small>{notes(note)}</small>' if note else ''}</div>"
             for label, value, note in items
         )

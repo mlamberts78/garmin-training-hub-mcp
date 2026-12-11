@@ -169,8 +169,12 @@ def next_event_panel(service: WorkoutManager) -> str:
         if snapshot["status"] == "stale"
         else ""
     )
+    # Events more than three weeks away stay listed but less prominent than today's training.
+    distant = (
+        " today-event-distant" if all(item["days_remaining"] > 21 for _, item in items) else ""
+    )
     return (
-        '<section class="panel today-event"><div class="heading"><h2>Evenementen</h2>'
+        f'<section class="panel today-event{distant}"><div class="heading"><h2>Evenementen</h2>'
         f'<a href="/planner/events">Alle evenementen</a></div>{content}{stale}</section>'
     )
 
@@ -955,7 +959,7 @@ def calendar_html(
     weekdays = "".join(f"<span>{name}</span>" for name in WEEKDAYS_SHORT[language.get()])
     header = f'<div class="planner-weekdays" aria-hidden="true">{weekdays}</div>' if compact else ""
     calendar_class = " planner-month" if compact else " planner-single-day" if days == 1 else ""
-    return page(f"""{page_heading}{controls}{notice}{coaching_update_panel(update, service.zone, relation=relation)}{progress_summary(report)}
+    return page(f"""{page_heading}{controls}{notice}{coaching_update_panel(update, service.zone, relation=relation, compact=True)}{progress_summary(report)}
 <section class="panel{calendar_class}" aria-label="Agenda {text(period_name)}">{event_link}{header}<div class="planner-calendar">{"".join(active_days)}</div></section>{period_progress(report, alternative_links)}{comparisons(entries)}
 <details class="panel"><summary>Publicatie en verzoeken</summary>{waiting}</details>""")
 

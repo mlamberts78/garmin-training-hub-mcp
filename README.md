@@ -80,15 +80,15 @@ All examples use synthetic data. Select an image to open it at full size.
 
 ### Small screens
 
-On phones, the bottom navigation provides quick access to the Dashboard, Calendar, Activities, and Health. Open **More** for the other pages. Use a period shortcut or choose **Custom** to enter dates. Slide a finger across a chart to read individual values. The button at the top right switches between light and dark mode.
+On phones, the bottom navigation provides quick access to the Dashboard, Calendar, Activities, and Health. Open **More** for the other pages and the language. Use a period shortcut, or open **More** in the period control for longer periods, the calendar, and custom dates. Slide a finger across a chart to read individual values; linked charts show the selected date once. The button at the top right switches between light and dark mode.
 
 | Dashboard | Calendar |
 | --- | --- |
-| [![Mobile dashboard with today's workout, recovery readings, and bottom navigation](docs/screenshots/dashboard-mobile-en.png)](docs/screenshots/dashboard-mobile-en.png) | [![Mobile calendar with stacked days and workout statuses](docs/screenshots/calendar-mobile-en.png)](docs/screenshots/calendar-mobile-en.png) |
+| [![Mobile dashboard with today's workout, recovery readings, and bottom navigation](docs/screenshots/dashboard-mobile-en.png)](docs/screenshots/dashboard-mobile-en.png) | [![Mobile agenda with dated rows, workout statuses, and analysis links](docs/screenshots/calendar-mobile-en.png)](docs/screenshots/calendar-mobile-en.png) |
 
 | Performance | Health in light mode |
 | --- | --- |
-| [![Compact mobile period picker with range shortcuts and performance filters](docs/screenshots/performance-mobile-en.png)](docs/screenshots/performance-mobile-en.png) | [![Mobile body composition charts with one date selected across weight, body fat, and muscle mass](docs/screenshots/health-mobile-en.png)](docs/screenshots/health-mobile-en.png) |
+| [![Segmented mobile period control, sport filters, and the current VO₂ max dial with threshold readings](docs/screenshots/performance-mobile-en.png)](docs/screenshots/performance-mobile-en.png) | [![Mobile body composition charts with one selected date shown once across weight, body fat, and muscle mass](docs/screenshots/health-mobile-en.png)](docs/screenshots/health-mobile-en.png) |
 
 ## Limitations and license
 

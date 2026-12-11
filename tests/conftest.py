@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -8,6 +9,12 @@ import pytest
 from garmin_fit_sdk import Encoder
 
 START = datetime(2026, 10, 25, 1, 15, tzinfo=UTC)
+UNIT = re.compile(r'<span class="unit">([^<]*)</span>')
+
+
+def plain_units(page: str) -> str:
+    """Remove the unit markup of readings, so assertions can name a value such as "52 ms"."""
+    return UNIT.sub(r"\1", page)
 
 
 def synthetic_fit(

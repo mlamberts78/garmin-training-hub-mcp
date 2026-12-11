@@ -1,9 +1,11 @@
 import json
+import re
 from datetime import date, datetime, timedelta
 from html import escape
 from pathlib import Path
 
 import pytest
+from conftest import plain_units
 from pydantic import ValidationError
 from test_dashboard import configure, request
 from test_workouts import DAY, NOW, approved, setup, step, threshold
@@ -1256,7 +1258,9 @@ def test_dashboard_shows_todays_workouts_and_distinct_garmin_events(tmp_path, mo
         assert escape(f"/planner/local-workout?id={local}") in top
         assert "Eerstvolgend · Primair in Garmin" in top
         assert top.count("Synthetic 10 Miles") == 1 and "Synthetic Marathon" not in top
-        assert "2 januari 2027 · Hardlopen · 16,09 km · over 31 dagen · 4 wk" in top
+        assert "2 januari 2027 · Hardlopen · 16,09 km · over 31 dagen · 4 wk" in re.sub(
+            r"</?span>", "", top
+        )
         assert "Doel 1:15:00 · 4:40 /km" in top
         primary[0] = 2
         refresh_events(service)
@@ -1318,7 +1322,8 @@ def test_calendar_shows_stored_metrics_status_and_compact_month_entries(tmp_path
             "0,00 km" not in walk and "0:00" not in walk and "Uitgevoerd · extra activiteit" in walk
         )
         assert "<strong>Week 49</strong>" in week and "30 november 2026 t/m 6 december 2026" in week
-        progress = week.split('class="panel planner-progress"', 1)[1].split("</section>", 1)[0]
+        progress = plain_units(week).split('class="panel planner-progress"', 1)[1]
+        progress = progress.split("</section>", 1)[0]
         assert "<dd>10,00 km</dd>" in progress and "Verplicht gepland ca." in progress
         assert "1 van 1 verplichte workouts" in progress
         assert "<dd>25:00</dd>" in progress and "1 niet gepland" in progress

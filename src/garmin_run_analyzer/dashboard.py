@@ -146,8 +146,10 @@ from .web_components import (
     period_bounds,
     period_label,
     period_picker,
+    reading_html,
     resample,
     running_distribution,
+    short_date,
     table,
     text,
     verbatim,
@@ -572,13 +574,21 @@ def overview(
                 distance(data.get("distance_m")),
                 duration(data.get("timer_s")),
                 per_km(speed),
-                f'<span class="pill">{quality}</span>' if quality != "Volledig" else quality,
+                f'<span class="pill">{quality}</span>'
+                if quality != "Volledig"
+                else f'<span class="quality-full">{quality}</span>',
             )
         )
+    headers, shown = relevant_columns(
+        ("Activiteit", "Start", "Afstand", "Tijd", "Tempo", "Gegevens"), rows
+    )
+    # Phones show each table row as one tappable row and leave out readings that are missing.
+    shown = [
+        tuple('<span class="no-reading">—</span>' if cell == "—" else cell for cell in row)
+        for row in shown
+    ]
     recent = (
-        table(
-            *relevant_columns(("Activiteit", "Start", "Afstand", "Tijd", "Tempo", "Gegevens"), rows)
-        )
+        f'<div class="activity-rows">{table(headers, shown)}</div>'
         if rows
         else '<p class="empty muted">Geen activiteiten op deze pagina.</p>'
     )
@@ -602,7 +612,7 @@ def overview(
         f"""<div class="heading"><h1>Activiteiten</h1><a class="button secondary" href="/activities?page={page}&amp;{view}">Vernieuwen</a></div>
 {message}
 <section class="panel activity"><div class="heading"><h2>Recente activiteiten</h2>
-<form class="controls" method="get" action="/activities">{sport_select(sports, sport)}<label>Gegevens <select name="quality">{quality_options}</select></label>
+<form class="controls activity-filters" method="get" action="/activities" data-autosubmit>{sport_select(sports, sport)}<label>Gegevens <select name="quality">{quality_options}</select></label>
 <label>Rijen <select name="size">{size_options}</select></label><button class="secondary" type="submit">Toepassen</button></form></div>
 {recent}{pagination}<p class="muted"><a href="/status#garmin-imports">Geschiedenis importeren en analysevoortgang</a></p></section>""",
     )
@@ -1255,7 +1265,7 @@ def health_sync_panel(
     warning_view = f'<p class="muted">{text(warnings)}</p>' if warnings else ""
     expanded = " open" if pending or warnings else ""
     return f"""<section class="panel" id="health-sync"><h2>Status gezondheidssynchronisatie</h2>
-<p role="status">{text(message)}</p>{warning_view}
+<p role="status">{" ".join(f"<span>{text(sentence)}</span>" for sentence in re.split(r"(?<=\.) ", message))}</p>{warning_view}
 <details{expanded}><summary>Dekking per gegevenssoort</summary>{coverage}</details></section>"""
 
 
@@ -1318,7 +1328,7 @@ def health_measurements(
             return health_value(value, unit), ""
         note = f"{basis} · {len(readings)} meetdagen"
         if basis == "Laatste":
-            note += f" · {display_date(readings[-1][0])}"
+            note += f" · {short_date(readings[-1][0], selected)}"
         notes = f'<span class="muted summary-note">{text(note)}</span>'
         if key == "steps":
             notes += steps_average_note([reading for _, reading in readings])
@@ -1336,7 +1346,7 @@ def health_measurements(
                 missing.append(link)
                 continue
             value, note = summary(key)
-            item = f"<div><dt>{link}</dt><dd>{value}{note}</dd></div>"
+            item = f"<div><dt>{link}</dt><dd>{reading_html(value)}{note}</dd></div>"
             (primary if key in PRIMARY_HEALTH_METRICS else secondary).append(item)
         heading = composition_link if title == BODY_COMPOSITION_LABEL else text(title)
         if not primary and not secondary:
@@ -1596,9 +1606,10 @@ def health_overview(
             ),
             definitions,
         )
-        trends = f"""<section class="panel"><h2>Trends</h2><div class="health-charts health-trends">{charts}</div>
+        # Phones start with the trends closed; each metric's own detail view has its chart.
+        trends = f"""<details class="panel health-trend-panel" open data-phone-closed><summary>Trends</summary><div class="health-charts health-trends">{charts}</div>
 {GAP_NOTE if has_gaps else ""}{resolution_note(resolution)}
-<details{" open" if not charts else ""}><summary>{history_summary(resolution)}</summary>{readings}</details></section>
+<details{" open" if not charts else ""}><summary>{history_summary(resolution)}</summary>{readings}</details></details>
 """
 
     recent_pending = health_request_path(config.data, today, RECENT_HEALTH_DAYS).is_file()
@@ -1646,7 +1657,8 @@ def health_overview(
             f'<h2 class="group-label"><span>Gekozen periode</span> · <span class="muted">{text(title)}</span></h2>'
             + panels
         )
-    content = f"{recovery}{weight}{panels}{trends}"
+    # Current readings and the measurements come first; the weekly health update follows them.
+    content = f"{recovery}{weight}{panels}{health_update_panel(update, zone)}{trends}"
     if view == "recovery":
         content = recovery + health_group_charts(
             history,
@@ -1697,10 +1709,10 @@ def health_overview(
         coverage=coverage,
     )
     heading = BODY_COMPOSITION_LABEL if composition else "Gezondheid en herstel"
-    main = f"{health_update_panel(update, zone)}{content}{status}"
+    main = f"{content}{status}"
     return layout(
         "Gezondheid",
-        f'''{back}<div class="heading"><div><h1>{heading}</h1><p class="muted">{text(title)}</p></div><a class="button secondary" href="{text(health_url(selected_date, period, metric, here))}">Vernieuwen</a></div>
+        f'''{back}<div class="heading"><div><h1>{heading}</h1><p class="muted period-title">{text(title)}</p></div><a class="button secondary" href="{text(health_url(selected_date, period, metric, here))}">Vernieuwen</a></div>
 {groups}{controls}
 {main}<details class="panel"><summary>Synchronisatie en beschikbare gegevens</summary>{sync}{sync_note}{other_sync}{day_detail}
 <p class="muted">De Garmin Personal API levert geen gegevens voor {text(unsupported)}.</p></details>''',
@@ -2692,7 +2704,7 @@ def recovery_overview(
         value = health_value(reading.latest, unit) if reading else "—"
         context = "Geen meting"
         if reading:
-            context = display_date(reading.day)
+            context = short_date(reading.day, today)
             if reading.baseline is not None:
                 context += f" · normaal {health_value(reading.baseline, unit)}"
                 if expanded:
@@ -2747,7 +2759,9 @@ def recent_composition(daily: dict[date, dict[str, Any]], today: date) -> str:
             change_unit = "procentpunt" if unit == "%" else unit
             change = change_note(daily, key, today, change_unit, decimals=1, minimum=2)
             changed |= bool(change)
-            cards.append((label, health_value(reading.latest, unit), display_date(reading.day)))
+            cards.append(
+                (label, health_value(reading.latest, unit), short_date(reading.day, today))
+            )
             trends[label] = mini_trend([daily.get(day, {}).get(key) for day in days])
             trends[label] += change_line(change)
     if not cards:
@@ -3152,7 +3166,7 @@ def latest_activity_panel(
         if (load := metrics.get("activity_training_load")) is not None:
             items.append(("Belasting", measure(load, "", 1), "Garmin-punten"))
         content = (
-            f'<p class="insight">{title} · {display_date(when.date())}'
+            f'<p class="insight">{title} · {short_date(when.date(), utcnow().astimezone(zone).date())}'
             + (analysis_link(href) if analysed else "")
             + "</p>"
             + (
@@ -3325,7 +3339,8 @@ def athlete_dashboard(
 {picker}{progress}
 <section class="panel athlete-training"><div class="heading"><h2>Hardlopen</h2><a href="{text(summary_url(period, anchor, start=start))}">Naar training</a></div>
 <div class="athlete-training-grid"><div>{volume}{targets}</div><div><h3>Trainingsintensiteit</h3>{intensity}</div></div></section>
-<section class="panel"><div class="heading"><div><h2>Trainingsontwikkeling</h2><p class="muted">Afgelopen 12 weken</p></div><a href="/performance">Naar prestaties</a></div>{weekly_charts(recent, now)}</section>{upcoming}''',
+<details class="panel development" open data-phone-closed><summary>Trainingsontwikkeling <span class="muted">· afgelopen 12 weken</span></summary>
+<p><a href="/performance">Naar prestaties</a></p>{weekly_charts(recent, now)}</details>{upcoming}''',
     )
 
 
@@ -3504,8 +3519,8 @@ def aerobic_section(report: dict[str, Any], dates: list[date], resolution: str =
 PERFORMANCE_SPORTS = {"running": "Hardlopen", "cycling": "Fietsen", "rowing": "Roeien"}
 FITNESS_LABELS = {
     "vo2_max": "Garmin VO₂max-schatting",
-    "threshold_hr": "Lactaatdrempelhartslag",
-    "threshold_pace": "Lactaatdrempeltempo",
+    "threshold_hr": "Drempelhartslag",
+    "threshold_pace": "Drempeltempo",
     "threshold_power": "Drempelvermogen",
     "threshold_power_per_kg": "Relatief drempelvermogen",
     "ftp": "Vastgelegde FTP",
@@ -3585,9 +3600,9 @@ def current_fitness_panel(
         }[key]
         if key == "threshold_pace":
             url = f"/performance?period=rolling90&date={item['date']}#threshold-pace-history"
-            value = f'<a href="{text(url)}">{per_km(item["value"])}</a>'
+            value = f'<a href="{text(url)}">{reading_html(per_km(item["value"]))}</a>'
         else:
-            value = measure(item["value"], item["unit"])
+            value = reading_html(measure(item["value"], item["unit"]))
         details = []
         source = item.get("input_source", item["source"])
         if source != common_source:
@@ -3792,7 +3807,13 @@ def fitness_history_panel(
                 f"<small>{' · '.join(notes)}</small></div>"
             )
             continue
-        context = f'<p class="muted chart-reading"><span>Laatste in deze periode</span> · <strong>{reading(latest_value)}</strong> · {display_date(latest_day)}</p>'
+        # The current fitness panel already shows a latest reading that is also the current one.
+        current = report.get("current", {}).get(key) or {}
+        context = (
+            ""
+            if current.get("date") == latest_day.isoformat()
+            else f'<p class="muted chart-reading"><span>Laatste in deze periode</span> · <strong>{reading(latest_value)}</strong> · {display_date(latest_day)}</p>'
+        )
         buckets, latest, counts = resample(dates, values, resolution, "last")
         chart = chart_series(
             label,
@@ -4131,7 +4152,7 @@ def performance_view(
                 )
         return layout(
             "Prestaties",
-            f"""<div class="heading page-intro"><div><h1>Prestaties</h1><p class="muted"><span>{text(PERFORMANCE_SPORTS[sport])}</span> · <span>{text(period_title(period, start, stop))}</span></p></div></div>{controls}
+            f"""<div class="heading page-intro"><div><h1>Prestaties</h1><p class="muted period-title"><span>{text(PERFORMANCE_SPORTS[sport])}</span> · <span>{text(period_title(period, start, stop))}</span></p></div></div>{controls}
 {fitness}{sport_section(report, dates, sport, extra, resolution)}{records_section(records)}""",
         )
     runs = [row for row in rows if row["is_run"] and running_surface(row["kind"]) == surface]
@@ -4178,7 +4199,7 @@ def performance_view(
             )
     return layout(
         "Prestaties",
-        f"""<div class="heading page-intro"><div><h1>Prestaties</h1><p class="muted">{text(period_title(period, start, stop))}</p></div></div>{controls}
+        f"""<div class="heading page-intro"><div><h1>Prestaties</h1><p class="muted period-title">{text(period_title(period, start, stop))}</p></div></div>{controls}
 {fitness}{efficiency_view}
 <section class="panel"><h2>Afstand en wedstrijden</h2><div class="health-charts performance-charts">{distance_chart}</div>
 <details><summary>Wedstrijden</summary>{races}</details></section>
@@ -5084,9 +5105,14 @@ def activity_detail(
     ]
     primary_keys = PRIMARY_MEASUREMENTS.get(sport, PRIMARY_MEASUREMENTS["other"])
 
+    def value(formatter: Callable[[Any], str], key: str) -> str:
+        formatted = formatter(metrics[key])
+        # Readings with markup, such as the training load rating, keep their own structure.
+        return formatted if "<" in formatted else reading_html(formatted)
+
     def values(primary: bool) -> str:
         return "".join(
-            f"<div><dt>{text(label)}</dt><dd>{formatter(metrics[key])}</dd></div>"
+            f"<div><dt>{text(label)}</dt><dd>{value(formatter, key)}</dd></div>"
             for label, key, formatter in available
             if (key in primary_keys) == primary
         )
@@ -5418,9 +5444,9 @@ def run_detail(
         ("Aeroob trainingseffect", "aerobic_training_effect", lambda n: measure(n, "", 1)),
         ("Anaeroob trainingseffect", "anaerobic_training_effect", lambda n: measure(n, "", 1)),
     )
-    summary = f"<div><dt>Gemiddeld tempo</dt><dd>{per_km(speed)}</dd></div>"
+    summary = f"<div><dt>Gemiddeld tempo</dt><dd>{reading_html(per_km(speed))}</dd></div>"
     summary += "".join(
-        f"<div><dt>{text(label)}</dt><dd>{formatter(metrics[key]['value'])}</dd></div>"
+        f"<div><dt>{text(label)}</dt><dd>{reading_html(formatter(metrics[key]['value']))}</dd></div>"
         for label, key, formatter in specifications
         if key in metrics and key in RUN_PRIMARY
     )

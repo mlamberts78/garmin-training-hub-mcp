@@ -188,37 +188,57 @@ nav a { color: var(--muted); text-decoration: none; font-weight: 550; }
 nav a:hover, nav a[aria-current] { color: var(--accent); }
 .main-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 7px; width: 100%; max-width: 92rem; margin-inline: auto; padding: 4px clamp(16px, 2.45vw, 37px) 24px; color: var(--quiet); font-size: .8rem; }
 
+.sidebar-settings { display: none; }
 @media (max-width: 890px) {
+  /* Phones use the native system font (San Francisco on iOS). */
+  :root { font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif; }
   .workspace { display: block; }
   /* The navigation becomes a bottom sheet opened by "Meer". */
   .sidebar { position: fixed; inset: auto 0 0; z-index: 25; height: auto; max-height: min(86dvh, 680px); padding: 14px calc(14px + env(safe-area-inset-right)) calc(72px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); border: 1px solid var(--border); border-radius: 18px 18px 0 0; overflow-y: auto; overscroll-behavior: contain; transform: translateY(105%); visibility: hidden; transition: transform .2s ease, visibility .2s ease; }
   .sidebar.sidebar-open { transform: none; visibility: visible; }
   .nav-scrim:not([hidden]) { display: block !important; position: fixed; inset: 0; z-index: 24; min-height: 0; padding: 0; background: var(--backdrop); border: 0; border-radius: 0; }
   .sidebar-close { display: inline-grid !important; }
-  .sidebar-head { padding-bottom: 16px; }
-  .sidebar nav { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; overflow: visible; }
-  .sidebar .nav-heading { grid-column: 1 / -1; font-size: 12px; }
-  .sidebar nav a { min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
-  .mobile-nav { position: fixed; inset: auto 0 0; z-index: 30; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding: 4px env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--panel); border-top: 1px solid var(--border); }
-  .mobile-nav :is(a, button), .mobile-nav button:hover { display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 0; min-height: 54px; padding: 4px 1px; color: var(--muted); background: none; border: 0; border-radius: 0; filter: none; font: inherit; font-size: clamp(11px, 3.4vw, 12px); font-weight: 640; letter-spacing: -.015em; text-decoration: none; }
+  .sidebar-head { padding-bottom: 12px; }
+  /* The sheet lists the pages without a tab as one grouped list, like iOS settings. */
+  .sidebar nav { gap: 0; overflow: visible; }
+  .sidebar .nav-heading { padding: 0 4px 6px; font-size: 12px; }
+  .sidebar nav .nav-tab { display: none; }
+  .sidebar nav a { min-width: 0; min-height: 48px; padding: 10px 12px; border-radius: 12px 12px 0 0; background: var(--inset); font-size: 16px; overflow-wrap: anywhere; }
+  .sidebar nav a:not(.nav-tab) ~ a:not(.nav-tab) { border-radius: 0; box-shadow: inset 0 1px 0 var(--border); }
+  .sidebar nav a:last-child { border-end-start-radius: 12px; border-end-end-radius: 12px; }
+  .sidebar nav a::after { content: "›"; margin-inline-start: auto; color: var(--quiet); font-size: 20px; line-height: 1; }
+  .sidebar nav a[aria-current] { color: var(--accent); background: var(--nav-active); }
+  .sidebar-settings { display: block; margin-top: 18px; }
+  .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 12px; background: var(--inset); }
+  .segmented a { display: grid; place-items: center; min-height: 44px; border-radius: 9px; color: var(--muted); font-weight: 620; text-decoration: none; }
+  .segmented a[aria-current] { color: var(--ink); background: var(--panel); box-shadow: 0 1px 3px rgb(0 0 0 / 18%); }
+  .mobile-nav { position: fixed; inset: auto 0 0; z-index: 30; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding: 2px env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: color-mix(in srgb, var(--panel) 92%, transparent); border-top: 1px solid var(--border); -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); }
+  .mobile-nav :is(a, button), .mobile-nav button:hover { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; min-height: 50px; padding: 4px 1px; color: var(--muted); background: none; border: 0; border-radius: 0; filter: none; font: inherit; font-size: clamp(10.5px, 3.2vw, 11.5px); font-weight: 600; letter-spacing: -.01em; text-decoration: none; }
   .mobile-nav span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mobile-nav [aria-current] { color: var(--accent); font-weight: 720; }
-  .topbar { position: sticky; top: 0; z-index: 15; min-height: calc(48px + env(safe-area-inset-top)); }
+  .mobile-nav [aria-current] { color: var(--accent); font-weight: 700; }
+  .topbar { position: sticky; top: 0; z-index: 15; min-height: calc(44px + env(safe-area-inset-top)); padding-inline: 16px 6px; background: color-mix(in srgb, var(--panel) 92%, transparent); -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); }
+  .topbar .language-switch { display: none; }
   .breadcrumbs { gap: 6px; }
-  .content { padding-top: 16px; }
-  .main-footer { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .content { padding-top: 14px; }
+  .main-footer { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  /* Anchors and focused controls stay clear of the sticky top bar and the tab bar. */
+  html { scroll-padding-block: calc(56px + env(safe-area-inset-top)) calc(64px + env(safe-area-inset-bottom)); }
+  /* The top bar names the page, so a repeated page heading only remains for assistive technology. */
+  .title-in-topbar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .title-in-topbar h1 + .muted { margin-top: 0; }
 }
 @media (max-width: 675px) {
   .crumb-parent, .crumb-divider { display: none; }
-  .breadcrumbs strong { font-size: 16px; }
+  .breadcrumbs strong { font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
 }
 @media (max-width: 375px) {
-  .topbar, .content, .main-footer { padding-inline: 10px; }
+  .content, .main-footer { padding-inline: 12px; }
+  .topbar { padding-inline: 12px 4px; }
 }
 @media (pointer: coarse) {
-  .icon-button { width: 40px; height: 40px; }
-  /* At least 16px so iOS Safari does not zoom in on focus. */
-  select.language-switch { font-size: 16px; }
+  .icon-button { width: 44px; height: 44px; }
+  /* At least 16px so iOS Safari does not zoom in on focus; browser zoom stays available. */
+  input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea { font-size: max(16px, 1em); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
@@ -397,28 +417,56 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .period-summary { margin: 0; padding-top: .85rem; border-top: 1px solid var(--border); font-size: 1.05rem; }
 .range-picker .period-picker-actions { margin-top: -.4rem; }
 .period-coverage { margin: -.4rem 0 0; }
-/* Phones: a compact picker that leaves most of the screen for the data. */
+.period-toggle { display: none; }
+/* Phones: the calendar picker keeps its navigation in one row of equal buttons. */
 @media (max-width: 40rem) {
-  .range-picker { gap: .55rem; padding: .75rem .8rem; }
+  .period-picker:not(.range-picker) { padding: .65rem .75rem; }
+  .period-picker:not(.range-picker) .period-picker-line { gap: .5rem; }
+  .period-picker:not(.range-picker) .period-navigation { display: grid; flex: 1 1 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+  .period-picker:not(.range-picker) .period-current { grid-column: 1 / -1; order: -1; padding: 0; text-align: center; font-size: 1rem; }
+  .period-navigation :is(.button, button) { justify-content: center; min-height: 2.75rem; padding-inline: .3rem; }
+  .period-picker-line > form.controls { display: grid; flex: 1 1 100%; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
+  .period-picker-line > form.controls label { display: flex; align-items: center; gap: .4rem; font-size: .85rem; }
+  .period-picker-line > form.controls input[type="date"] { flex: 1; min-width: 0; margin: 0; }
+  .period-picker:not(.range-picker) .tabs { margin-top: .45rem; }
+  /* The picker already names the selected period. */
+  .title-in-topbar .planner-period, .title-in-topbar:has(.range-picker) .period-title { display: none; }
+}
+/* Phones: a segmented control with the common ranges; "Meer" reveals the other periods,
+   the calendar periods and the date fields. Calendar navigation and filters stay visible. */
+@media (max-width: 40rem) {
+  .panel.range-picker { gap: .5rem; padding: 0; background: none; border: 0; box-shadow: none; }
   .range-picker .period-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .period-chips { gap: .35rem; }
-  .period-chip { min-width: 0; min-height: 2.25rem; padding: .2rem .6rem; font-size: .88rem; border-radius: 7px; }
-  .period-calendar { gap: .35rem .5rem; }
+  /* The fifth column fits the toggle, which can name a selected period such as "Aangepast". */
+  .range-picker > .period-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(3.6rem, auto); gap: 2px; padding: 2px; border-radius: 11px; background: var(--inset); }
+  .period-chip { min-width: 0; min-height: 2.75rem; padding: .2rem .25rem; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: .9rem; font-weight: 620; white-space: nowrap; }
+  .period-chip:hover { background: none; }
+  .period-chip[aria-current], .period-toggle[data-selected] { color: var(--ink); background: var(--panel); box-shadow: 0 1px 3px rgb(0 0 0 / 16%); }
+  .period-toggle { display: inline-flex; gap: .15rem; order: 1; font: inherit; font-size: .9rem; font-weight: 620; }
+  .period-toggle-mark { font-size: .7rem; transition: transform .15s ease; }
+  .period-toggle[aria-expanded="true"] .period-toggle-mark { transform: rotate(180deg); }
+  .range-picker > .period-chips > .period-extra { order: 2; }
+  .range-picker > .period-chips > .period-custom { grid-column: 1 / -1; order: 3; }
+  .range-picker:not([data-expanded]) .period-extra { display: none; }
+  .period-calendar { gap: .4rem .5rem; }
+  .range-picker:not([data-expanded]) .period-calendar:not(:has(.period-steps)) { display: none; }
   .period-calendar > .muted { font-size: .8rem; }
-  .period-calendar .period-chip { min-height: 2.25rem; padding-inline: .6rem; font-size: .88rem; }
+  .period-calendar > .period-chips { display: grid; flex: 1 1 auto; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: 11px; background: var(--inset); }
   .period-steps { display: grid; flex: 1 1 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
-  .period-steps .button, .period-steps button { justify-content: center; min-height: 2.25rem; padding: .2rem .4rem; font-size: .88rem; }
+  .period-steps .button, .period-steps button { justify-content: center; min-height: 2.75rem; padding: .2rem .4rem; font-size: .9rem; }
   .period-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: .45rem .5rem; }
   .period-form label { gap: .15rem; min-width: 0; font-size: .78rem; }
   /* 16px keeps iOS Safari from zooming in on focus. */
-  .period-form input[type="date"], .period-form select { display: block; min-width: 0; min-height: 2.5rem; padding: .3rem .5rem; font-size: 16px; }
-  .period-form button { justify-content: center; min-height: 2.5rem; padding-block: .3rem; font-size: 1rem; }
+  .period-form input[type="date"], .period-form select { display: block; min-width: 0; min-height: 2.75rem; padding: .3rem .5rem; font-size: 16px; }
+  .period-form button { justify-content: center; min-height: 2.75rem; padding-block: .3rem; font-size: 1rem; }
   /* "Tonen" shares the row with an odd last filter and otherwise spans the full width. */
   .period-form label:nth-of-type(even) + button { grid-column: 1 / -1; }
-  .range-picker:not([data-custom]) .period-date { display: none; }
-  .range-picker:not([data-custom]) .period-form:not(:has(label:not(.period-date))) { display: none; }
-  .period-summary { padding-top: .5rem; font-size: .9rem; }
-  .range-picker .period-picker-actions { margin-top: -.2rem; }
+  /* Filters apply on change; the dates and "Tonen" only appear for a custom range or after "Meer". */
+  .range-picker:not([data-custom], [data-expanded]) :is(.period-date, .period-form button) { display: none; }
+  .range-picker:not([data-custom], [data-expanded]) .period-form:not(:has(label:not(.period-date))) { display: none; }
+  .period-summary { padding: 0 .15rem; border: 0; color: var(--muted); font-size: .82rem; }
+  .period-summary strong { font-weight: 560; }
+  .range-picker .period-picker-actions { margin-top: 0; font-size: .85rem; }
   .range-picker .period-coverage { margin-top: -.2rem; }
 }
 #archive { margin-bottom: 1.15rem; }
@@ -512,6 +560,8 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 }
 .kpi-strip > div { background: var(--inset); border-radius: .45rem; padding: .6rem .65rem; min-width: 0; overflow-wrap: anywhere; }
 .kpi-strip dd { margin: .15rem 0 0; font-size: clamp(1.15rem, 1.45vw, 1.45rem); font-weight: 690; }
+/* Units stay readable but subordinate to the measured number. */
+dd .unit { color: var(--muted); font-size: .68em; font-weight: 560; letter-spacing: 0; }
 .athlete-recovery .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .athlete-recovery .kpi-strip > :last-child:nth-child(3n + 1) { grid-column: span 2; }
 .current-grid .kpi-strip { display: flex; flex-wrap: wrap; margin-bottom: 0; }
@@ -695,6 +745,36 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 @media (max-width: 31rem) {
   .planner-calendar { grid-template-columns: minmax(0, 1fr); }
   .planner-day { min-height: 0; }
+  /* Phones: a chronological agenda with the date beside the entries of each day. */
+  .planner-calendar { gap: 0; margin-top: 0; }
+  .panel .planner-calendar > .planner-day { display: grid; grid-template-columns: 3.6rem minmax(0, 1fr); gap: .55rem; padding: .55rem 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; box-shadow: none; }
+  .planner-calendar > .planner-day:first-of-type { border-top: 0; }
+  /* A month lists only the days with entries, plus today. */
+  .planner-month .planner-day.planner-empty:not(.planner-today) { display: none; }
+  .panel:has(> .planner-calendar) { padding-block: .35rem; }
+  .planner-day h3 { margin: .45rem 0 0; font-size: .82rem; line-height: 1.25; }
+  .planner-day h3 time { display: block; text-transform: capitalize; }
+  .planner-today h3 { flex-direction: column; align-items: flex-start; gap: .2rem; font-size: .85rem; }
+  .planner-today .today-badge { font-size: .68rem; }
+  .planner-day.planner-empty ul:empty::before { content: "—"; display: block; padding-top: .45rem; color: var(--quiet); }
+  .planner-day ul { display: grid; gap: .35rem; }
+  /* Each entry is one tappable row; its own secondary links stay separately tappable. */
+  .workout-entry { position: relative; margin: 0; padding: .5rem 1.6rem .5rem .65rem; border-radius: .55rem; }
+  .workout-entry > a:first-child { display: block; min-height: 1.5rem; }
+  .planner-month .workout-entry { padding-block: .45rem; font-size: .95rem; }
+  .planner-month .workout-entry > :is(a, strong, span) { white-space: normal; }
+  .planner-month .workout-entry small { font-size: .8rem; }
+  .workout-entry > a:first-child::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+  .workout-entry:has(> a:first-child)::before { content: "›"; position: absolute; top: 50%; right: .6rem; transform: translateY(-50%); color: var(--quiet); font-size: 1.2rem; line-height: 1; }
+  .workout-entry .entry-links { position: relative; z-index: 1; }
+  .workout-entry .entry-links a { display: inline-flex; align-items: center; min-height: 2.25rem; }
+  .workout-entry > small { display: inline; font-size: .8rem; }
+  .workout-entry > small:not(.entry-links, .entry-status) + small:not(.entry-links)::before { content: " · "; }
+  .workout-entry > .entry-status { display: block; }
+  .workout-entry > .entry-links { display: block; }
+  .planner-today { background: none; box-shadow: none; }
+  .planner-today .workout-entry { background: var(--accent-light); }
+  .planner-today .workout-entry.entry-hint { background: transparent; }
 }
 .compare-zones { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1.1rem; }
 @media (max-width: 68rem) {
@@ -762,6 +842,30 @@ button:hover, .button:hover { background: var(--accent-hover); border-color: var
 button:disabled { opacity: 0.6; cursor: default; filter: none; }
 
 @media (max-width: 42rem) {
+  /* Activities: each table row becomes one tappable row with the name above its readings. */
+  .activity-rows thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .activity-rows :is(table, tbody) { display: block; }
+  .activity-rows tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: .05rem .45rem; padding: .65rem 1.5rem .65rem 0; border-bottom: 1px solid var(--border); }
+  .activity-rows tr:last-child { border-bottom: 0; }
+  .activity-rows td { padding: 0; border: 0; color: var(--muted); font-size: .88rem; }
+  .activity-rows td:first-child { flex-basis: 100%; color: var(--ink); font-size: 1.02rem; }
+  .activity-rows td:nth-child(2) { flex-basis: 100%; font-size: .8rem; }
+  .activity-rows td:nth-child(n + 4)::before { content: "· "; }
+  .activity-rows td:has(> .quality-full), .activity-rows td:has(> .no-reading) { display: none; }
+  .activity-rows .run-link::after { content: ""; position: absolute; inset: 0; }
+  .activity-rows .analysis-link { position: relative; z-index: 1; }
+  .activity-rows tr::after { content: "›"; position: absolute; top: 50%; right: .35rem; transform: translateY(-50%); color: var(--quiet); font-size: 1.25rem; }
+  .activity > .heading { align-items: stretch; }
+  .activity-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); width: 100%; gap: .5rem; }
+  .activity-filters label { display: grid; gap: .15rem; font-size: .78rem; }
+  .activity-filters select { width: 100%; margin: 0; }
+  .activity-filters > button[type="submit"] { display: none; }
+  /* Detail pages: an iOS-style back link and one compact row of secondary page actions. */
+  .back { display: inline-flex; align-items: center; gap: .2rem; min-height: 2.75rem; margin-bottom: .1rem; font-weight: 600; text-decoration: none; }
+  .back::before { content: "‹"; font-size: 1.5rem; line-height: 1; }
+  .heading > .form-actions { flex-wrap: nowrap; width: 100%; margin-top: .25rem; overflow-x: auto; scrollbar-width: none; }
+  .heading > .form-actions::-webkit-scrollbar { display: none; }
+  .heading > .form-actions > .button { flex: 0 0 auto; min-height: 2.75rem; padding-inline: .75rem; font-size: .9rem; white-space: nowrap; }
   #health-archive td, #health-archive th { padding-inline-end: .4rem; white-space: normal; }
   #archive td, #archive th { padding-inline: .35rem; }
   #archive td:first-child, #archive th:first-child { padding-inline-start: 0; }
@@ -778,4 +882,71 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   .tabs::-webkit-scrollbar { display: none; }
   .tabs a { flex: 0 0 auto; white-space: nowrap; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; }
+}
+/* Phones: compact groups that keep the measured numbers prominent. */
+@media (max-width: 42rem) {
+  .panel { margin-bottom: .75rem; border-radius: 14px; }
+  .heading > div { min-width: 0; }
+  h1 { overflow-wrap: break-word; hyphens: auto; }
+  .group-label { margin: .9rem 0 .4rem; }
+  .current-grid, .dashboard-fitness-grid, .updates-grid, .today-grid { gap: .75rem; margin-bottom: .75rem; }
+  .panel .heading { gap: .25rem .75rem; }
+  .panel .heading > a, .period-picker-actions a { display: inline-flex; align-items: center; min-height: 2.75rem; font-size: .9rem; }
+  .period-picker-actions { gap: 0 1rem; }
+  .kpi-strip { gap: .45rem; margin-block: .6rem 0; }
+  .kpi-strip > div { padding: .5rem .6rem; }
+  .kpi-strip dd { font-size: 1.3rem; line-height: 1.2; overflow-wrap: normal; }
+  .current-grid .insight { font-size: .95rem; }
+  .today-state { font-size: 1.15rem; }
+  /* Distant events stay listed without competing with today's training. */
+  .today-event-distant .event-name, .event-summary + .event-summary .event-name { font-size: 1rem; }
+  .today-event-distant .event-summary p, .event-summary + .event-summary p { font-size: .88rem; }
+  .event-summary + .event-summary { margin-top: .5rem; padding-top: .5rem; }
+  /* Current fitness: the VO2 max dial beside its rating instead of a full-width block. */
+  .fitness-vo2 { display: grid; grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr); align-items: center; column-gap: .9rem; max-width: none; text-align: start; }
+  .fitness-vo2 > h3 { grid-column: 1 / -1; }
+  .fitness-vo2 > .fitness-dial, .fitness-vo2 > .fitness-vo2-value { grid-row: 2 / span 4; }
+  .fitness-vo2 .fitness-caption { justify-content: flex-start; flex-direction: column; }
+  .fitness-vo2 .mini-trend { margin-inline: 0; }
+  .fitness-vo2 .chart-note { margin: 0; }
+  .fitness-vo2-value { font-size: 1.8rem; }
+  .fitness-vo2 .fitness-dial { width: 100%; text-align: center; }
+  .fitness-dial .fitness-vo2-value { inset: auto 0 .1rem; font-size: 1.45rem; }
+  .fitness-dial .fitness-vo2-value small { font-size: .62rem; }
+  .fitness-kpis { gap: .45rem; }
+  .fitness-kpis > div { padding: .5rem .6rem; }
+  .fitness-kpis dd { font-size: 1.3rem; }
+  /* Health groups: one row per measurement with the reading at the end, like Apple Health. */
+  .health-sections { gap: .75rem; margin-bottom: .75rem; }
+  .health-sections .metrics.health-metric-grid { grid-template-columns: minmax(0, 1fr); gap: 1px; overflow: hidden; border-radius: 10px; }
+  .health-sections .health-metric-grid > div, .health-sections .health-metric-grid > :last-child:nth-child(odd) { display: grid; grid-template-columns: minmax(6.5rem, 1fr) minmax(0, auto); align-items: baseline; gap: 0 .75rem; grid-column: auto; padding: .55rem .7rem; border-radius: 0; }
+  .health-sections .health-metric-grid dt { font-size: .92rem; }
+  .health-sections .health-metric-grid dd { margin: 0; font-size: 1.2rem; text-align: end; }
+  .health-sections .health-metric-grid dd .summary-note { color: var(--muted); font-size: .74rem; }
+  .health-sections h2 { margin-bottom: .55rem; }
+  /* Synchronisation status stays available but below the readings in weight. */
+  #health-sync h2 { margin-bottom: .3rem; font-size: .95rem; }
+  #health-sync > p[role="status"] { color: var(--muted); font-size: .85rem; }
+  #health-sync summary { font-size: .9rem; }
+  /* The narrowest phones show two readings per row so numbers never break. */
+  @media (max-width: 22.5rem) {
+    .current-grid .kpi-strip > div, .current-grid .kpi-strip:has(> :nth-child(4):last-child) > div { flex-basis: 40%; }
+    .kpi-strip dd, .fitness-kpis dd { font-size: 1.2rem; }
+    .mobile-nav :is(a, button) { padding-inline: 0; letter-spacing: -.03em; }
+  }
+  /* The tab bar keeps full labels by tightening their size before truncating. */
+  .mobile-nav span { font-size: clamp(9.5px, 2.75vw, 11.5px); }
+}
+/* Touch screens: comfortable targets for chart and disclosure controls (after the base rules). */
+@media (pointer: coarse) {
+  .chart-expand { top: .1rem; min-width: 44px; min-height: 44px; }
+  .chart h3 { padding-inline-end: 3.1rem; min-height: 2.2rem; }
+  .chart-reading { margin-inline-end: 3.1rem; }
+  .chart-close { min-height: 44px; }
+  details > summary { min-height: 44px; align-content: center; }
+  /* Small inline controls get a larger invisible hit area instead of a larger appearance. */
+  .analysis-link { position: relative; }
+  .analysis-link::after { content: ""; position: absolute; inset: -12px -6px; }
+  button.vo2-profile-link { min-height: 44px; }
+  .workout-entry .entry-links a { min-height: 2.75rem; }
 }

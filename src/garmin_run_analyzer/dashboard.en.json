@@ -149,7 +149,7 @@
   "Wijs een meetpunt aan, tik erop of gebruik de pijltjestoetsen.": "Hover over a sample, tap it or use the arrow keys.",
   "Dit evenement is verwijderd of geannuleerd in Garmin Connect.": "This event was deleted or cancelled in Garmin Connect.",
   "{0} van {1} hardloopsessies · {2}% dekking · {3} · {4} met geschatte drempel": "{0} of {1} runs · {2}% coverage · {3} · {4} with estimated thresholds",
-  "Stippellijnen verbinden meetpunten over dagen zonder meting.": "Striking lines connect samples over days without measurement.",
+  "Stippellijnen verbinden meetpunten over dagen zonder meting.": "Dotted lines connect readings across days without a reading.",
   "{0} in de wachtrij. Vernieuw de pagina om de voortgang te zien.": "{0} queued. Refresh the page to see progress.",
   "Voor deze datum zijn geen metingen met tijdstip opgeslagen.": "No measurements with time are stored for this date.",
   "Voor deze hardlooptraining zijn deels gegevens beschikbaar.": "Part of the data is available for this run.",
@@ -770,7 +770,7 @@
   "Naar activiteiten": "Go to activities",
   "Nu synchroniseren": "Sync now",
   "Overwegend rustig": "Mainly easy",
-  "Primair in Garmin": "Primary in Garmin - AmarillasLatinas.net",
+  "Primair in Garmin": "Primary in Garmin",
   "Recente fouten ({0})": "Recent errors ({0})",
   "Sessie opgeslagen": "Session Saved",
   "Skiën op de piste": "Skiing on the slopes",
@@ -1042,7 +1042,7 @@
   "Vorige week": "Last week",
   "Wedstrijden": "Races",
   "Zelf kiezen": "Custom range",
-  "over {0} dagen{1}": "{0} days{1}",
+  "over {0} dagen{1}": "in {0} days{1}",
   "{0} · normaal {1}": "{0} · usual {1}",
   "Aangemaakt": "Created",
   "Activiteit": "Activity",
@@ -1467,5 +1467,10 @@
   "1 dag": "1 day",
   "1 j": "1 y",
   "2 j": "2 y",
-  "3 j": "3 y"
+  "3 j": "3 y",
+  "Meer perioden": "More periods",
+  "Meer perioden ({0})": "More periods ({0})",
+  "· afgelopen 12 weken": "· last 12 weeks",
+  "Drempelhartslag": "Threshold heart rate",
+  "Drempeltempo": "Threshold pace"
 }

@@ -6,6 +6,7 @@ from itertools import pairwise
 from zoneinfo import ZoneInfo
 
 import pytest
+from conftest import plain_units
 from test_dashboard import configure, request
 from test_workouts import setup
 
@@ -50,7 +51,7 @@ def test_current_fitness_distinguishes_dated_and_configured_thresholds(dated_hr,
         },
         "garmin_threshold": {"history_fetched_at": "2026-11-25T10:00:00+00:00"},
     }
-    page = current_fitness_panel(report, "running", ZONE, csrf="", profile=(None, ""))
+    page = plain_units(current_fitness_panel(report, "running", ZONE, csrf="", profile=(None, "")))
     primary, secondary = page.split('<details class="fitness-secondary">')
     assert primary.count("162 bpm") == 1 and "165 bpm" not in primary
     assert ("165 bpm" in secondary) == (dated_hr == 162 and configured_hr == 165)
@@ -96,7 +97,7 @@ def test_threshold_power_shows_only_a_matching_relative_value(relative_date, own
         },
         "references": {},
     }
-    page = current_fitness_panel(report, "running", ZONE, csrf="", profile=(None, ""))
+    page = plain_units(current_fitness_panel(report, "running", ZONE, csrf="", profile=(None, "")))
     assert expected in page
     # The independent estimate stays visible with its own date when it is not the matching one.
     assert ("<dt>Relatief drempelvermogen</dt>" in page) == (relative_date != "2026-11-20")
@@ -119,7 +120,7 @@ def test_dashboard_composition_shows_latest_available_measurements_and_trends():
         day - timedelta(days=1): values | {"muscle_mass_kg": 32.3},
         day: values,
     }
-    card = recent_composition(history, day)
+    card = plain_units(recent_composition(history, day))
     assert "<dt>Gewicht</dt><dd>73,4 kg</dd>" in card
     assert "<dt>Vetpercentage</dt><dd>18,5 %</dd>" in card
     assert "<dt>Spiermassa</dt><dd>32,6 kg</dd>" in card
@@ -133,7 +134,7 @@ def test_composition_change_compares_medians_of_recent_and_earlier_weigh_ins():
         history[day - timedelta(days=offset)] = {"weight_kg": weight, "body_fat_pct": fat}
     for offset, weight, fat in ((30, 73.0, 18.9), (36, 73.6, 19.1)):
         history[day - timedelta(days=offset)] = {"weight_kg": weight, "body_fat_pct": fat}
-    card = recent_composition(history, day)
+    card = plain_units(recent_composition(history, day))
     # Medians 72.2 vs 73.3 kg; a single outlier (73.4) does not define the change.
     assert '<small class="kpi-change">−1,1 kg t.o.v. 4 weken eerder</small>' in card
     assert "−0,8 procentpunt t.o.v. 4 weken eerder" in card
@@ -320,7 +321,7 @@ def test_dashboard_performance_and_coaching_share_the_cached_fitness(tmp_path, m
         empty = request(server, "/")[2]
         assert 'id="current-fitness"' not in empty and 'class="dashboard-fitness-grid"' not in empty
         seed_fitness(server.config)
-        home = request(server, "/?period=month&date=2026-10-15&lang=en")[2]
+        home = plain_units(request(server, "/?period=month&date=2026-10-15&lang=en")[2])
         assert "Current Fitness" in home and "49.7 <small>mL/kg/min</small>" in home
         assert "Excellent" in home and "27 November 2026" in home
         assert '<a href="/performance?sport=running">Go to performance</a>' in home
@@ -335,19 +336,19 @@ def test_dashboard_performance_and_coaching_share_the_cached_fitness(tmp_path, m
             "</section>", 1
         )[0]
         assert "<dt>Weight</dt>" in composition and "<dt>Muscle mass</dt>" not in composition
-        page = request(server, "/performance?period=month&date=2026-10-15&lang=en")[2]
+        page = plain_units(request(server, "/performance?period=month&date=2026-10-15&lang=en")[2])
         assert "49.7 <small>mL/kg/min</small>" in page and 'id="fitness-history"' not in page
         assert "4:10 /km" in page and "4.50 W/kg" in page
         url = "/performance?period=rolling90&date=2026-11-29"
         assert f'<a href="{url.replace("&", "&amp;")}#threshold-pace-history">4:10 /km</a>' in home
         history = request(server, f"{url}&lang=en")[2]
-        assert 'id="threshold-pace-history"' in history and "Lactate threshold pace" in history
+        assert 'id="threshold-pace-history"' in history and "Threshold pace" in history
         row_page = request(server, "/performance?sport=rowing&lang=en")[2]
         assert "42.8 <small>mL/kg/min</small>" in row_page and "14 July 2026" in row_page
         assert 'class="fitness-gauge"' not in row_page
         with open_store(tmp_path, write=True) as store, store.db:
             store.set_meta(PREFERENCES_KEY, '{"primary_sport":"cycling"}')
-        bike_home = request(server, "/?lang=en")[2]
+        bike_home = plain_units(request(server, "/?lang=en")[2])
         assert "47.2 <small>mL/kg/min</small>" in bike_home and "246 W" in bike_home
         assert '<a href="/performance?sport=cycling">Go to performance</a>' in bike_home
 

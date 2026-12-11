@@ -305,7 +305,8 @@ def test_dashboard_keeps_current_panels_and_bounds_historical_queries(tmp_path, 
         page = visible(request(server, "/?period=year&date=2024-06-01")[2])
         current, selected = page.split("Gekozen periode", 1)
         # Current panels stay current while the selected period lies in 2024.
-        assert "Laatste activiteit" in current and "6 december 2026" in current
+        # Current readings in the current year name their date without the year.
+        assert "Laatste activiteit" in current and "6 december" in current
         assert "Jaar 2024" in selected or "2024" in selected
         assert "Hardloopsessies 1" in page
         # The 2024 period and the current twelve weeks are separate bounded queries.

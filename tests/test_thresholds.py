@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from aerobic_data import Plan, store_run
+from conftest import plain_units
 from test_dashboard import configure, request
 from test_workouts import NOW, setup
 
@@ -153,7 +154,7 @@ def test_upgrade_reloads_discarded_garmin_history_and_keeps_saved_power(tmp_path
         assert "165 bpm" in body and "4:10 /km" in body and "4.40 W/kg" in body
         assert 'id="threshold-pace-history"' in body
         assert "Garmin thresholds last synced on" in body
-        home = request(server, "/?lang=en")[2]
+        home = plain_units(request(server, "/?lang=en")[2])
         assert "165 bpm" in home and "4:10 /km" in home and "4.40 W/kg" in home
         assert "Local LT1" not in body and "Local LT2" not in home
 
