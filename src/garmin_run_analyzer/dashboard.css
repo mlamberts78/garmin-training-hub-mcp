@@ -200,18 +200,19 @@ nav a:hover, nav a[aria-current] { color: var(--accent); }
   .sidebar-close { display: inline-grid !important; }
   .sidebar-head { padding-bottom: 12px; }
   /* The sheet lists the pages without a tab as one grouped list, like iOS settings. */
-  .sidebar nav { gap: 0; overflow: visible; }
+  .sidebar > nav { gap: 0; overflow: visible; }
   .sidebar .nav-heading { padding: 0 4px 6px; font-size: 12px; }
-  .sidebar nav .nav-tab { display: none; }
-  .sidebar nav a { min-width: 0; min-height: 48px; padding: 10px 12px; border-radius: 12px 12px 0 0; background: var(--inset); font-size: 16px; overflow-wrap: anywhere; }
-  .sidebar nav a:not(.nav-tab) ~ a:not(.nav-tab) { border-radius: 0; box-shadow: inset 0 1px 0 var(--border); }
-  .sidebar nav a:last-child { border-end-start-radius: 12px; border-end-end-radius: 12px; }
-  .sidebar nav a::after { content: "›"; margin-inline-start: auto; color: var(--quiet); font-size: 20px; line-height: 1; }
-  .sidebar nav a[aria-current] { color: var(--accent); background: var(--nav-active); }
+  .sidebar > nav .nav-tab { display: none; }
+  .sidebar > nav a { min-width: 0; min-height: 48px; padding: 10px 12px; border-radius: 12px 12px 0 0; background: var(--inset); font-size: 16px; overflow-wrap: anywhere; }
+  .sidebar > nav a:not(.nav-tab) ~ a:not(.nav-tab) { border-radius: 0; box-shadow: inset 0 1px 0 var(--border); }
+  .sidebar > nav a:last-child { border-end-start-radius: 12px; border-end-end-radius: 12px; }
+  .sidebar > nav a::after { content: "›"; margin-inline-start: auto; color: var(--quiet); font-size: 20px; line-height: 1; }
+  .sidebar > nav a { color: var(--ink); }
+  .sidebar > nav a[aria-current] { color: var(--accent); background: var(--nav-active); }
   .sidebar-settings { display: block; margin-top: 18px; }
   .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 12px; background: var(--inset); }
-  .segmented a { display: grid; place-items: center; min-height: 44px; border-radius: 9px; color: var(--muted); font-weight: 620; text-decoration: none; }
-  .segmented a[aria-current] { color: var(--ink); background: var(--panel); box-shadow: 0 1px 3px rgb(0 0 0 / 18%); }
+  .sidebar-settings .segmented a { display: grid; place-items: center; min-height: 44px; padding: 0; font-size: 16px; border-radius: 9px; color: var(--muted); font-weight: 620; text-decoration: none; }
+  .sidebar-settings .segmented a[aria-current] { color: var(--ink); background: var(--thumb, var(--panel)); box-shadow: 0 1px 3px rgb(0 0 0 / 18%); }
   .mobile-nav { position: fixed; inset: auto 0 0; z-index: 30; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding: 2px env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: color-mix(in srgb, var(--panel) 92%, transparent); border-top: 1px solid var(--border); -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); }
   .mobile-nav :is(a, button), .mobile-nav button:hover { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; min-height: 50px; padding: 4px 1px; color: var(--muted); background: none; border: 0; border-radius: 0; filter: none; font: inherit; font-size: clamp(10.5px, 3.2vw, 11.5px); font-weight: 600; letter-spacing: -.01em; text-decoration: none; }
   .mobile-nav span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -441,7 +442,7 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
   .range-picker > .period-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(3.6rem, auto); gap: 2px; padding: 2px; border-radius: 11px; background: var(--inset); }
   .period-chip { min-width: 0; min-height: 2.75rem; padding: .2rem .25rem; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: .9rem; font-weight: 620; white-space: nowrap; }
   .period-chip:hover { background: none; }
-  .period-chip[aria-current], .period-toggle[data-selected] { color: var(--ink); background: var(--panel); box-shadow: 0 1px 3px rgb(0 0 0 / 16%); }
+  .period-chip[aria-current], .period-toggle[data-selected] { color: var(--ink); background: var(--thumb, var(--panel)); box-shadow: 0 1px 3px rgb(0 0 0 / 16%); }
   .period-toggle { display: inline-flex; gap: .15rem; order: 1; font: inherit; font-size: .9rem; font-weight: 620; }
   .period-toggle-mark { font-size: .7rem; transition: transform .15s ease; }
   .period-toggle[aria-expanded="true"] .period-toggle-mark { transform: rotate(180deg); }
@@ -919,7 +920,7 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   /* Health groups: one row per measurement with the reading at the end, like Apple Health. */
   .health-sections { gap: .75rem; margin-bottom: .75rem; }
   .health-sections .metrics.health-metric-grid { grid-template-columns: minmax(0, 1fr); gap: 1px; overflow: hidden; border-radius: 10px; }
-  .health-sections .health-metric-grid > div, .health-sections .health-metric-grid > :last-child:nth-child(odd) { display: grid; grid-template-columns: minmax(6.5rem, 1fr) minmax(0, auto); align-items: baseline; gap: 0 .75rem; grid-column: auto; padding: .55rem .7rem; border-radius: 0; }
+  .health-sections .health-metric-grid > div, .health-sections .health-metric-grid > :last-child:nth-child(odd) { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: baseline; gap: 0 .75rem; grid-column: auto; padding: .55rem .7rem; border-radius: 0; }
   .health-sections .health-metric-grid dt { font-size: .92rem; }
   .health-sections .health-metric-grid dd { margin: 0; font-size: 1.2rem; text-align: end; }
   .health-sections .health-metric-grid dd .summary-note { color: var(--muted); font-size: .74rem; }
@@ -970,4 +971,99 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
 }
 @media (max-width: 22.5rem) {
   .mobile-nav span { font-size: 10px; }
+}
+/* Phones follow the iOS system appearance: neutral grouped backgrounds (black or light
+   gray with white cards), borderless cards, gray secondary text and a green tint for
+   interactive elements. The colors meet WCAG AA contrast for text. */
+@media (max-width: 42rem) {
+  :root {
+    --canvas: #f2f2f7;
+    --panel: #fff;
+    --inset: #f2f2f7;
+    --field: #fff;
+    --hover: #e5e5ea;
+    --ink: #000;
+    --muted: #6c6c70;
+    --quiet: #737377;
+    --border: #e5e5ea;
+    --border-strong: #d1d1d6;
+    --accent: #1e7b34;
+    --accent-hover: #186a2c;
+    --accent-light: #e5f4e9;
+    --accent-line: #c6e7cf;
+    --on-accent: #fff;
+    --nav-active: #e5e5ea;
+    --thumb: #fff;
+    --warning: #c93400;
+    --warning-bg: #fff4e5;
+    --warning-line: #ffd8a8;
+    --negative: #d70015;
+    --negative-bg: #fdecea;
+    --track: #e5e5ea;
+    --blue: #0a62d0;
+    --blue-bg: #e8f1fd;
+    --shadow: none;
+    --chart-text: #6c6c70;
+    --chart-grid: #e5e5ea;
+    --chart-marker: #aeaeb2;
+    --chart-line: #1e7b34;
+  }
+  :root[data-theme="dark"] {
+    --canvas: #000;
+    --panel: #1c1c1e;
+    --inset: #2c2c2e;
+    --field: #2c2c2e;
+    --hover: #2c2c2e;
+    --ink: #fff;
+    --muted: #a1a1a6;
+    --quiet: #8e8e93;
+    --border: #38383a;
+    --border-strong: #48484a;
+    --accent: #30d158;
+    --accent-hover: #4cd964;
+    --accent-light: #1e3a26;
+    --accent-line: #2f5c3a;
+    --on-accent: #000;
+    --nav-active: #2c2c2e;
+    --thumb: #636366;
+    --warning: #ff9f0a;
+    --warning-bg: #2e2210;
+    --warning-line: #5a4116;
+    --negative: #ff6961;
+    --negative-bg: #3a1715;
+    --track: #3a3a3c;
+    --blue: #409cff;
+    --blue-bg: #10243d;
+    --shadow: none;
+    --chart-text: #a1a1a6;
+    --chart-grid: #38383a;
+    --chart-marker: #636366;
+    --chart-line: #30d158;
+    --chart-work: #1e3a26;
+    --chart-rest: #10243d;
+  }
+  /* Cards are separated by their background, without outlines or shadows. */
+  .panel, .chart-dialog, .vo2-profile-dialog { border-color: transparent; }
+  .topbar, .mobile-nav { border-color: var(--border); }
+  /* Secondary buttons are filled with tinted text, like iOS buttons: white or dark gray on
+     the page background and gray inside a card. */
+  .button.secondary, button.secondary { background: var(--panel); border-color: transparent; }
+  .panel:not(.range-picker) :is(.button.secondary, button.secondary) { background: var(--inset); }
+  .button.secondary:hover, button.secondary:hover { background: var(--hover); border-color: transparent; }
+  /* Segmented controls: a gray track with a raised thumb for the selected segment. */
+  .range-picker > .period-chips, .period-calendar > .period-chips, .segmented { background: var(--track); }
+  /* Segment labels use the label color; the raised thumb and weight mark the selection. */
+  .period-chip, .period-toggle, .sidebar-settings .segmented a { color: var(--ink); font-weight: 560; }
+  .period-chip[aria-current], .period-toggle[data-selected], .sidebar-settings .segmented a[aria-current] { font-weight: 700; }
+  /* Standalone navigation links use the tint without an underline; text links keep it. */
+  .heading a, .back, .period-picker-actions a, .entry-links a, .dashboard-composition h2 a,
+  .health-sections h2 a, .event-name a, .sidebar nav a { text-decoration: none; }
+  /* List rows name their item in the label color; the row itself is the link. */
+  .activity-rows .run-link, .workout-entry > a:first-child, .today-name, .health-metric-grid dt a { color: var(--ink); text-decoration: none; }
+  .health-sections .health-metric-grid > div { position: relative; padding-inline-end: 1.6rem; }
+  .health-sections .health-metric-grid dt a::after { content: ""; position: absolute; inset: 0; }
+  .health-sections .health-metric-grid > div::after { content: "›"; position: absolute; top: 50%; right: .55rem; transform: translateY(-50%); color: var(--quiet); font-size: 1.2rem; }
+  /* Today and completed entries keep a tint; the classification bar carries the color. */
+  .planner-today .workout-entry { background: var(--accent-light); }
+  .kpi-strip .kpi-change { color: var(--muted); }
 }

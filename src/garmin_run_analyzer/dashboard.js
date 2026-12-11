@@ -49,6 +49,10 @@ themeButton?.addEventListener("click", () => {
   const next = darkTheme() ? "light" : "dark";
   document.documentElement.dataset.theme = next;
   document.cookie = `gra_theme=${next}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  // The browser chrome follows the new page background without a reload.
+  const canvas = getComputedStyle(document.documentElement).getPropertyValue("--canvas").trim();
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = canvas;
+  document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", next);
   labelThemeButton();
   document.dispatchEvent(new Event("themechange"));
 });
