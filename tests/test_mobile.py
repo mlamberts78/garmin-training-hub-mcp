@@ -89,8 +89,6 @@ def test_phone_shell_keeps_one_title_and_moves_the_language_choice_to_the_sheet(
     body = '<div class="heading"><div><h1>Prestaties</h1></div></div>'
     page = layout("Prestaties", body)
     assert '<main id="main" class="content title-in-topbar"' in page
-    # Phones color the browser chrome with the iOS system background of the theme.
-    assert '<meta name="theme-color" media="(max-width: 42rem)" content="#000000">' in page
     assert "<strong>Prestaties</strong></div>" in page
     # Tab bar pages are marked so the "Meer" sheet only lists the other pages on phones.
     assert '<a href="/planner" class="nav-tab">' in page

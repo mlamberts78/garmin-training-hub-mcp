@@ -588,14 +588,15 @@ def test_dark_theme_is_default_until_the_theme_button_stores_a_choice(tmp_path, 
     with configure(tmp_path, monkeypatch) as server:
         page = request(server, "/summary")[2]
         assert '<html lang="nl" data-theme="dark"><head>' in page
-        assert '<meta name="theme-color" content="#111915">' in page
+        assert '<meta name="theme-color" content="#000000">' in page
         assert '<button class="icon-button theme-button" type="button" data-theme-toggle' in page
-        for choice, color in (("light", "#f5f7f4"), ("dark", "#111915")):
+        for choice, color in (("light", "#f2f2f7"), ("dark", "#000000")):
             cookie = (("Cookie", f"gra_language=en; gra_theme={choice}"),)
             _, headers, page = request(server, "/summary", request_headers=cookie)
             assert f'<html lang="en" data-theme="{choice}"><head>' in page
             assert f'<meta name="color-scheme" content="{choice}">' in page
             assert f'<meta name="theme-color" content="{color}">' in page
+            assert page.count('name="theme-color"') == 1
             assert 'aria-label="Choose light or dark theme"' in page
             assert "Set-Cookie:" not in headers
         for invalid in ("gra_theme=blue", 'gra_theme="light', "gra_theme="):
@@ -621,6 +622,7 @@ def test_home_screen_assets_and_mobile_navigation(tmp_path, monkeypatch):
         assert request(server, "/apple-touch-icon.png", peer="8.8.8.8")[0] == 403
         manifest = json.loads(request(server, "/manifest.webmanifest")[2])
         assert manifest["display"] == "standalone" and manifest["start_url"] == "/"
+        assert manifest["background_color"] == manifest["theme_color"] == "#000000"
         assert {icon["src"] for icon in manifest["icons"]} == {
             "/icon-192.png",
             "/icon-512.png",

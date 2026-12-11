@@ -1,34 +1,35 @@
-/* Palette and layout follow the Investment Hub. Light tokens; dark ones follow below. */
+/* Shared light and dark palettes based on iOS system colors. */
 :root {
   color-scheme: light;
   font-family: 'Inter Variable', Inter, system-ui, -apple-system, sans-serif;
   font-weight: 450;
   color: var(--ink);
   background: var(--canvas);
-  --canvas: #f5f7f4;
+  --canvas: #f2f2f7;
   --panel: #fff;
-  --inset: #f2f6f1;
+  --inset: #f2f2f7;
   --field: #fff;
-  --hover: #f3f7f2;
-  --ink: #172620;
-  --muted: #596c63;
-  --quiet: #688075;
-  --border: #e4eae3;
-  --border-strong: #d7e2d9;
-  --accent: #21634f;
-  --accent-hover: #194f3e;
-  --accent-light: #e9f4ed;
-  --accent-line: #dcebe0;
+  --hover: #e5e5ea;
+  --ink: #000;
+  --muted: #6c6c70;
+  --quiet: #737377;
+  --border: #e5e5ea;
+  --border-strong: #d1d1d6;
+  --accent: #1e7b34;
+  --accent-hover: #186a2c;
+  --accent-light: #e5f4e9;
+  --accent-line: #c6e7cf;
   --on-accent: #fff;
-  --nav-active: #ebf3eb;
-  --warning: #78531d;
-  --warning-bg: #fbf4e3;
-  --warning-line: #ebdfc3;
-  --negative: #a44145;
-  --negative-bg: #fdf0ee;
-  --track: #e4eae3;
-  --blue: #2f5fae;
-  --blue-bg: #eaf0fa;
+  --thumb: #fff;
+  --nav-active: #e5e5ea;
+  --warning: #c93400;
+  --warning-bg: #fff4e5;
+  --warning-line: #ffd8a8;
+  --negative: #d70015;
+  --negative-bg: #fdecea;
+  --track: #e5e5ea;
+  --blue: #0a62d0;
+  --blue-bg: #e8f1fd;
   --amber: #8a5a00;
   --orange: #b4541c;
   --pink: #b23a5c;
@@ -46,14 +47,14 @@
   --band-superior: #8a63d2;
   --backdrop: rgb(10 25 17 / 43%);
   --radius: 16px;
-  --shadow: 0 1px 2px rgb(22 44 31 / 3%), 0 4px 14px rgb(22 44 31 / 2%);
+  --shadow: 0 1px 2px rgb(0 0 0 / 3%), 0 4px 14px rgb(0 0 0 / 2%);
   /* Canvas chart colors, read by dashboard.js. */
-  --chart-text: #596c63;
-  --chart-grid: #e4eae3;
-  --chart-marker: #93a49a;
+  --chart-text: #6c6c70;
+  --chart-grid: #e5e5ea;
+  --chart-marker: #aeaeb2;
   /* Ring around the selected point; follows the panel of the active theme. */
   --chart-surface: var(--panel);
-  --chart-line: #24765f;
+  --chart-line: #1e7b34;
   --chart-overlay: #a86a00;
   --chart-work: #e3f1e8;
   --chart-rest: #e9eef6;
@@ -75,30 +76,31 @@
 /* Dark is the default theme; the theme button can switch to the light tokens above. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #111915;
-  --panel: #1b2520;
-  --inset: #222e28;
-  --field: #16201b;
-  --hover: #24342a;
-  --ink: #eef4ed;
-  --muted: #b2c2b8;
-  --quiet: #a3b8ad;
-  --border: #2e3e34;
-  --border-strong: #394b3f;
-  --accent: #a5e1c2;
-  --accent-hover: #b9efd3;
-  --accent-light: #263d30;
-  --accent-line: #344b3b;
-  --on-accent: #111915;
-  --nav-active: #283d30;
-  --warning: #e8c986;
-  --warning-bg: #362d1b;
-  --warning-line: #53452c;
-  --negative: #f0a2a3;
-  --negative-bg: #392626;
-  --track: #2e3e34;
-  --blue: #9dcaff;
-  --blue-bg: #23384e;
+  --canvas: #000000;
+  --panel: #1c1c1e;
+  --inset: #2c2c2e;
+  --field: #2c2c2e;
+  --hover: #2c2c2e;
+  --ink: #fff;
+  --muted: #a1a1a6;
+  --quiet: #8e8e93;
+  --border: #38383a;
+  --border-strong: #48484a;
+  --accent: #30d158;
+  --accent-hover: #4cd964;
+  --accent-light: #1e3a26;
+  --accent-line: #2f5c3a;
+  --on-accent: #000;
+  --thumb: #636366;
+  --nav-active: #2c2c2e;
+  --warning: #ff9f0a;
+  --warning-bg: #2e2210;
+  --warning-line: #5a4116;
+  --negative: #ff6961;
+  --negative-bg: #3a1715;
+  --track: #3a3a3c;
+  --blue: #409cff;
+  --blue-bg: #10243d;
   --amber: #ffd78b;
   --orange: #f3a373;
   --pink: #ffa2ad;
@@ -116,13 +118,13 @@
   --band-superior: #b7a0ed;
   --backdrop: rgb(5 10 8 / 70%);
   --shadow: 0 1px 2px rgb(0 0 0 / 12%);
-  --chart-text: #b2c2b8;
-  --chart-grid: #34463b;
-  --chart-marker: #7d9488;
-  --chart-line: #77d0ab;
+  --chart-text: #a1a1a6;
+  --chart-grid: #38383a;
+  --chart-marker: #636366;
+  --chart-line: #30d158;
   --chart-overlay: #ffda8f;
-  --chart-work: #233e38;
-  --chart-rest: #233142;
+  --chart-work: #1e3a26;
+  --chart-rest: #10243d;
   --chart-track-1: #74efbf;
   --chart-track-2: #f4a8ab;
   --chart-track-3: #ffda8f;
@@ -972,76 +974,9 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
 @media (max-width: 22.5rem) {
   .mobile-nav span { font-size: 10px; }
 }
-/* Phones follow the iOS system appearance: neutral grouped backgrounds (black or light
-   gray with white cards), borderless cards, gray secondary text and a green tint for
-   interactive elements. The colors meet WCAG AA contrast for text. */
+/* Keep the phone-specific surface and control styling. */
 @media (max-width: 42rem) {
-  :root {
-    --canvas: #f2f2f7;
-    --panel: #fff;
-    --inset: #f2f2f7;
-    --field: #fff;
-    --hover: #e5e5ea;
-    --ink: #000;
-    --muted: #6c6c70;
-    --quiet: #737377;
-    --border: #e5e5ea;
-    --border-strong: #d1d1d6;
-    --accent: #1e7b34;
-    --accent-hover: #186a2c;
-    --accent-light: #e5f4e9;
-    --accent-line: #c6e7cf;
-    --on-accent: #fff;
-    --nav-active: #e5e5ea;
-    --thumb: #fff;
-    --warning: #c93400;
-    --warning-bg: #fff4e5;
-    --warning-line: #ffd8a8;
-    --negative: #d70015;
-    --negative-bg: #fdecea;
-    --track: #e5e5ea;
-    --blue: #0a62d0;
-    --blue-bg: #e8f1fd;
-    --shadow: none;
-    --chart-text: #6c6c70;
-    --chart-grid: #e5e5ea;
-    --chart-marker: #aeaeb2;
-    --chart-line: #1e7b34;
-  }
-  :root[data-theme="dark"] {
-    --canvas: #000;
-    --panel: #1c1c1e;
-    --inset: #2c2c2e;
-    --field: #2c2c2e;
-    --hover: #2c2c2e;
-    --ink: #fff;
-    --muted: #a1a1a6;
-    --quiet: #8e8e93;
-    --border: #38383a;
-    --border-strong: #48484a;
-    --accent: #30d158;
-    --accent-hover: #4cd964;
-    --accent-light: #1e3a26;
-    --accent-line: #2f5c3a;
-    --on-accent: #000;
-    --nav-active: #2c2c2e;
-    --thumb: #636366;
-    --warning: #ff9f0a;
-    --warning-bg: #2e2210;
-    --warning-line: #5a4116;
-    --negative: #ff6961;
-    --negative-bg: #3a1715;
-    --track: #3a3a3c;
-    --blue: #409cff;
-    --blue-bg: #10243d;
-    --shadow: none;
-    --chart-text: #a1a1a6;
-    --chart-grid: #38383a;
-    --chart-marker: #636366;
-    --chart-line: #30d158;
-    --chart-work: #1e3a26;
-    --chart-rest: #10243d;
-  }
+  :root { --shadow: none; }
   /* Cards are separated by their background, without outlines or shadows. */
   .panel, .chart-dialog, .vo2-profile-dialog { border-color: transparent; }
   .topbar, .mobile-nav { border-color: var(--border); }
