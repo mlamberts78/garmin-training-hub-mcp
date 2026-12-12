@@ -5331,9 +5331,10 @@ def activity_split_entries(
 def activity_split_section(
     entries: list[tuple[int, dict[str, Any]]], sport: str, *, refresh: str = ""
 ) -> str:
-    heading = "Tussentijden" if sport == "running" else "Opgenomen rondes"
+    running = sport == "running"
+    heading = "Tussentijden" if running else "Opgenomen rondes"
     if not entries:
-        if sport != "running":
+        if not running:
             return ""
         return f"""<section class="activity-detail-section"><h2>{heading}</h2>
 <p class="muted">Er zijn geen betrouwbare tussentijden per kilometer beschikbaar.</p>{refresh}</section>"""
@@ -5347,7 +5348,7 @@ def activity_split_section(
     speeds = [speed for _, _, speed, _ in rows if speed is not None and speed >= 0.1]
     top_speed = max(speeds, default=0.0)
     fastest_pace = pace_span = 0
-    if sport == "running" and speeds:
+    if running and speeds:
         fastest_pace = round(1000 / top_speed)
         # Match the displayed seconds and keep near-identical splits close together.
         pace_span = max(10, round(1000 / min(speeds)) - fastest_pace)
@@ -5366,6 +5367,17 @@ def activity_split_section(
             if fill is not None
             else ""
         )
+        if running:
+            metres = measures.get("distance_m")
+            km = round(metres / 1000, 2) if metres is not None else None
+            kilometre = str(index) if km in {None, 1} else format_number(km, 2)
+            items.append(
+                f'<tr><th scope="row" title="{text(distance(metres))}">{kilometre}</th>'
+                f"<td>{duration(1000 / speed) if speed is not None and speed >= 0.1 else '—'}</td>"
+                f'<td class="split-bar">{meter}</td>'
+                f"<td>{measure(heart, '')}</td><td>{measure(altitude, '')}</td></tr>"
+            )
+            continue
         height = f"{format_number(altitude, 0)} m" if altitude is not None else ""
         items.append(
             f"<li><span><strong>{text(index)}</strong> <small>{distance(measures.get('distance_m'))}</small></span>"
@@ -5373,13 +5385,21 @@ def activity_split_section(
             f'<span class="split-heart">{measure(heart, "bpm") if heart is not None else ""}</span>'
             f'<span class="split-elevation">{height}</span></li>'
         )
-    scale_text = (
-        "Een langere balk betekent sneller binnen deze training."
-        if sport == "running"
-        else "Een langere balk betekent sneller. De snelste tussentijd vult de hele balk."
-    )
-    scale = f'<p class="muted">{scale_text}</p>' if speeds else ""
-    return f'<section class="activity-detail-section"><h2>{heading}</h2>{scale}<ol class="activity-splits">{"".join(items)}</ol></section>'
+    if running:
+        scale = '<p class="muted">Langer is sneller binnen deze run.</p>' if speeds else ""
+        listing = f"""<table class="activity-splits running-splits" aria-label="Tussentijden">
+<thead><tr><th scope="col">Km</th><th scope="col">Tempo <span class="muted">/km</span></th>
+<th scope="col"><span class="visually-hidden">Relatief tempo</span></th>
+<th scope="col" aria-label="Hartslag">bpm</th><th scope="col" aria-label="Hoogte">m</th></tr></thead>
+<tbody>{"".join(items)}</tbody></table>"""
+    else:
+        scale = (
+            '<p class="muted">Een langere balk betekent sneller. De snelste tussentijd vult de hele balk.</p>'
+            if speeds
+            else ""
+        )
+        listing = f'<ol class="activity-splits">{"".join(items)}</ol>'
+    return f'<section class="activity-detail-section"><h2>{heading}</h2>{scale}{listing}</section>'
 
 
 def activity_detail(
