@@ -1136,6 +1136,12 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
 .activity-efforts [data-intensity="WARMUP"] meter { --activity-bar: var(--chart-track-4); }
 .activity-efforts :is([data-intensity="RECOVERY"], [data-intensity="REST"]) meter { --activity-bar: var(--chart-track-6); }
 .activity-efforts [data-intensity="COOLDOWN"] meter { --activity-bar: var(--chart-elevation); }
+.workout-pace-chart { margin: 0 0 1rem; }
+.workout-pace-chart figcaption { margin-bottom: .35rem; font-weight: 650; }
+.workout-pace-chart figcaption small { color: var(--muted); font-weight: 400; }
+.workout-pace-chart canvas { height: 13rem; }
+.workout-pace-reference { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .55rem; margin-top: .35rem; font-size: .88rem; }
+.workout-pace-reference::before { content: ""; width: 1.4rem; border-top: 2px dashed var(--chart-text); }
 .activity-detail meter::-webkit-meter-bar { background: var(--track); border: 0; border-radius: .2rem; }
 .activity-detail meter::-webkit-meter-optimum-value { background: var(--activity-bar); border-radius: .2rem; }
 .activity-detail meter::-moz-meter-bar { background: var(--activity-bar); border-radius: .2rem; }
@@ -1143,6 +1149,7 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
 @media (max-width: 42rem) {
   .activity-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; }
   .activity-track canvas { height: 15rem; }
+  .workout-pace-chart canvas { height: 12rem; }
   .chart-dialog .activity-track canvas { height: min(60vh, 30rem); }
   .activity-hero .analysis-shortcut { display: none; }
   .activity-detail .button { display: inline-flex; align-items: center; min-height: 2.75rem; }

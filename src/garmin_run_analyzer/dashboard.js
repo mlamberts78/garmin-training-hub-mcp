@@ -458,6 +458,117 @@ function openLinkedActivityAnalysis() {
 window.addEventListener("hashchange", openLinkedActivityAnalysis);
 openLinkedActivityAnalysis();
 
+for (const chart of document.querySelectorAll("[data-workout-pace]")) {
+  const {bars, average} = JSON.parse(chart.dataset.workoutPace);
+  const canvas = chart.querySelector("canvas");
+  const context = canvas.getContext("2d");
+  if (!context) continue;
+
+  const recorded = bars.flatMap(({pace}) => pace === null ? [] : [pace]);
+  const fastest = Math.min(...recorded);
+  const slowest = Math.max(...recorded);
+  const step = [5, 10, 15, 20, 30, 60, 120, 300, 600, 1200, 3600]
+    .find((seconds) => (slowest - fastest) / seconds <= 4) ?? 3600;
+  const minimum = Math.max(0, Math.floor((fastest - step / 2) / step) * step);
+  const maximum = Math.ceil((slowest + step / 2) / step) * step;
+  const weights = bars.every(({distance}) => distance > 0) ? bars.map(({distance}) => distance)
+    : bars.every(({seconds}) => seconds > 0) ? bars.map(({seconds}) => seconds)
+      : bars.map(() => 1);
+  const edges = weights.reduce((sum, weight) => {
+    sum.push(sum.at(-1) + weight);
+    return sum;
+  }, [0]);
+  const colors = {WARMUP: "track-4", RECOVERY: "track-6", REST: "track-6", COOLDOWN: "elevation",
+    ACTIVE: "track-5", INTERVAL: "track-5"};
+  const km = new Intl.NumberFormat(dashboardLocale, {maximumFractionDigits: 2});
+  const left = 43;
+  const top = 10;
+  const right = 10;
+  let selected = -1;
+  const x = (edge) => left + (canvas.clientWidth - left - right) * edge / edges.at(-1);
+  const center = (index) => (x(edges[index]) + x(edges[index + 1])) / 2;
+
+  function draw() {
+    const height = canvas.clientHeight;
+    const width = canvas.clientWidth;
+    if (width <= left + right || height <= top + 23) return;
+    const scale = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    context.scale(scale, scale);
+    const bottom = height - 23;
+    const y = (pace) => top + (bottom - top) * (pace - minimum) / (maximum - minimum);
+    context.font = chartFont();
+    context.textAlign = "right";
+    context.fillStyle = chartColor("text");
+    context.strokeStyle = chartColor("grid");
+    for (let pace = minimum; pace <= maximum; pace += step) {
+      gridLine(context, clockLabel(pace), left, width - right, y(pace));
+    }
+    bars.forEach(({pace, intensity}, index) => {
+      if (pace === null) return;
+      const start = x(edges[index]);
+      const width = x(edges[index + 1]) - start;
+      context.fillStyle = withAlpha(chartColor(colors[intensity] ?? "track-4"), index === selected ? 1 : .82);
+      context.fillRect(start, y(pace), Math.max(width * .65, width - 2), bottom - y(pace));
+    });
+    if (average !== null) {
+      const position = y(average);
+      context.beginPath();
+      context.strokeStyle = chartColor("text");
+      context.lineWidth = 2;
+      context.setLineDash([5, 4]);
+      context.moveTo(left, position);
+      context.lineTo(width - right, position);
+      context.stroke();
+      context.setLineDash([]);
+    }
+    context.fillStyle = chartColor("text");
+    context.strokeStyle = chartColor("grid");
+    drawAxisTicks(context, bars.map(({number}, index) => ({index, main: String(number)})),
+      center, left, width - right, bottom);
+  }
+
+  function select(index) {
+    if (selected !== index) {
+      selected = index;
+      draw();
+    }
+    if (index < 0) return showTooltip(canvas, null);
+    const {number, pace, label, distance} = bars[index];
+    const reading = pace === null ? ui("Geen tempo gemeten", "No recorded pace") : `${clockLabel(pace)} min/km`;
+    const lap = `${ui("Ronde", "Lap")} ${number}`;
+    showTooltip(canvas, [lap, label, reading, distance > 0 ? `${km.format(distance / 1000)} km` : ""]
+      .filter(Boolean).join(" · "), center(index));
+  }
+
+  function inspect(event) {
+    const cursor = event.clientX - canvas.getBoundingClientRect().left;
+    const index = edges.findIndex((edge, index) => index > 0 && x(edge) >= cursor) - 1;
+    select(cursor < left ? 0 : index < 0 ? bars.length - 1 : index);
+  }
+
+  canvas.addEventListener("pointermove", (event) => {
+    if (event.pointerType !== "touch") inspect(event);
+  });
+  canvas.addEventListener("click", inspect);
+  canvas.addEventListener("pointerleave", (event) => {
+    if (event.pointerType !== "touch") select(-1);
+  });
+  canvas.addEventListener("focus", () => select(0));
+  canvas.addEventListener("blur", () => select(-1));
+  canvas.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") select(-1);
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const index = event.key === "Home" ? 0 : event.key === "End" ? bars.length - 1
+      : selected + (event.key === "ArrowRight" ? 1 : -1);
+    select(Math.min(bars.length - 1, Math.max(0, index)));
+  });
+  new ResizeObserver(draw).observe(canvas);
+  onThemeChange(draw);
+}
+
 for (const timeline of document.querySelectorAll("[data-timeline]")) {
   const { interval, points, laps, start, timezone, intervals, distance, length } = JSON.parse(timeline.dataset.timeline);
   const output = timeline.querySelector("output");

@@ -735,7 +735,7 @@ def days_until(days: int) -> str:
 def activity_rate(speed: float | None, sport: str) -> str:
     if speed is None or speed < 0.1:
         return "—"
-    if sport in {"running", "walking", "hiking"}:
+    if sport == "running":
         return per_km(1000 / speed)
     if sport == "rowing":
         return f"{duration(500 / speed)} /500 m"
@@ -756,7 +756,7 @@ def activity_measurements(sport: str, metrics: dict[str, Any]) -> list[tuple[str
     if sport == "rowing":
         items.reverse()
     if sport != "other":
-        label = "Tempo" if sport in {"running", "walking", "hiking", "rowing"} else "Snelheid"
+        label = "Tempo" if sport in {"running", "rowing"} else "Snelheid"
         items.append((label, activity_rate(speed, sport)))
     heart = metrics.get("heart_rate_bpm")
     items.append(("Hartslag", measure(heart, "bpm") if heart else ""))

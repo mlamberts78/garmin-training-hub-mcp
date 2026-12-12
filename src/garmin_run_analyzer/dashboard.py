@@ -4719,7 +4719,7 @@ def planned_target(step: dict[str, Any], sport: str) -> str:
     if label == "SPEED" and low is not None and high is not None and 0.1 <= low <= high <= 20:
         if sport == "rowing":
             return f"{duration(500 / high)} – {duration(500 / low)} /500 m"
-        if sport in {"running", "walking", "hiking"}:
+        if sport == "running":
             return f"{duration(1000 / high)} – {duration(1000 / low)} /km"
         return f"{format_number(low * 3.6, 1)} – {format_number(high * 3.6, 1)} km/h"
     return target_label
@@ -4815,6 +4815,51 @@ def effort_chart(steps: dict[int, dict[str, Any]], laps: list[dict[str, Any]], s
     return f'<ol class="activity-efforts">{"".join(items)}</ol>'
 
 
+def lap_speed(lap: dict[str, Any]) -> float | None:
+    speed = lap.get("speed_mps")
+    if speed is None and lap.get("timer_s") and lap.get("distance_m"):
+        speed = lap["distance_m"] / lap["timer_s"]
+    return speed
+
+
+def running_pace_chart(
+    entries: list[tuple[int, dict[str, Any]]], steps: dict[int, dict[str, Any]] | None = None
+) -> str:
+    bars = []
+    measured_seconds = measured_distance = 0.0
+    for index, lap in entries:
+        seconds = lap.get("timer_s", lap.get("elapsed_s"))
+        speed = lap_speed(lap)
+        pace = 1000 / speed if speed is not None and speed >= 0.1 else None
+        if speed is not None and pace is not None and seconds:
+            measured_seconds += seconds
+            measured_distance += seconds * speed
+        intensity = steps[lap["step"]]["intensity"] if steps else None
+        bars.append(
+            {
+                "number": index,
+                "distance": lap.get("distance_m"),
+                "seconds": seconds,
+                "pace": pace,
+                "intensity": intensity,
+                "label": translate(WORKOUT_INTENSITIES.get(intensity, "")) if intensity else "",
+            }
+        )
+    if not any(bar["pace"] is not None for bar in bars):
+        return ""
+    average = 1000 * measured_seconds / measured_distance if measured_distance else None
+    data = text(compact({"bars": bars, "average": average}))
+    reference = (
+        f'<p class="workout-pace-reference"><span>Gemiddeld over gemeten rondes</span> <strong>{per_km(average)}</strong></p>'
+        if average is not None
+        else ""
+    )
+    return f'''<figure class="chart workout-pace-chart" data-workout-pace="{data}">
+<figcaption><span>Tempo</span> <small>min/km</small></figcaption>
+<div class="chart-frame"><canvas tabindex="0" aria-label="Tempo per ronde"></canvas>
+<output class="chart-tooltip" aria-live="polite" hidden></output></div>{reference}</figure>'''
+
+
 def workout_execution(steps: dict[int, dict[str, Any]], laps: list[dict[str, Any]]) -> str:
     work = [
         (steps[lap["step"]], lap)
@@ -4870,6 +4915,7 @@ def training_panel(
     running: bool,
     retry_at: float = 0,
     sport: str = "running",
+    fallback_pace: str = "",
 ) -> str:
     base = "runs" if running else "activities"
     state = (report or {}).get("status")
@@ -4893,7 +4939,7 @@ def training_panel(
     if notes:
         header += f'<p class="muted" role="status">{text(" ".join(notes))}</p>'
     if not report:
-        return f'<section class="panel" id="training-analysis">{header}<p class="muted">Tijd per hartslagzone en eventuele trainingsstappen verschijnen hier na de automatische analyse.</p></section>'
+        return f'<section class="panel" id="training-analysis">{header}{fallback_pace}<p class="muted">Tijd per hartslagzone en eventuele trainingsstappen verschijnen hier na de automatische analyse.</p></section>'
     body = ""
     zones = report["zones"]
     if zones and zones["seconds"] is not None and sum(zones["seconds"]) > 0:
@@ -4912,13 +4958,14 @@ def training_panel(
             for index, label in enumerate(labels)
         ]
         as_of = clock_time(datetime.fromtimestamp(zones["fetched"], UTC).isoformat(), zone)
-        sport = SPORT_LABELS.get(zones["sport"], "Overig")
-        body += f'<h3>Garmin-hartslagzones</h3><p class="muted">Zoneprofiel {text(sport)} gecontroleerd op {text(as_of)}. Hartslag gemeten tijdens {duration(total)} van {duration(zones["timer_s"])} timertijd.</p>'
+        zone_sport = SPORT_LABELS.get(zones["sport"], "Overig")
+        body += f'<h3>Garmin-hartslagzones</h3><p class="muted">Zoneprofiel {text(zone_sport)} gecontroleerd op {text(as_of)}. Hartslag gemeten tijdens {duration(total)} van {duration(zones["timer_s"])} timertijd.</p>'
         body += table(("Zone", "Bereik", "Opgenomen tijd", "Aandeel van de opgenomen tijd"), rows)
     else:
         body += '<h3>Garmin-hartslagzones</h3><p class="muted">Garmin-zone-instellingen of bruikbare hartslagmetingen ontbreken.</p>'
     zone_details = body
     body = ""
+    pace_chart = fallback_pace
     for workout in report["workouts"]:
         steps = workout["steps"]
         plan = {step["index"]: step for step in steps}
@@ -4938,7 +4985,12 @@ def training_panel(
             else []
         )
         if matches:
-            body += effort_chart(plan, matches, sport)
+            if running:
+                pace_chart = (
+                    running_pace_chart([(lap["lap"], lap) for lap in matches], plan) or pace_chart
+                )
+            else:
+                body += effort_chart(plan, matches, sport)
             body += workout_execution(plan, matches)
             actual = []
             for lap in matches:
@@ -4979,7 +5031,7 @@ def training_panel(
                     "Doel",
                     "Werkelijke tijd",
                     "Afstand",
-                    "Werkelijk tempo" if running else "Werkelijke snelheid",
+                    "Werkelijk tempo" if sport in {"running", "rowing"} else "Werkelijke snelheid",
                     "Gem. hartslag",
                     "Gem. vermogen",
                     "Tempodoel",
@@ -4996,9 +5048,9 @@ def training_panel(
             + ".</p>"
         )
     body += f'<details><summary>Garmin-zones en diagnose</summary>{zone_details}<p class="muted">Gecontroleerd op {text(clock_time(report["checked_at"], zone))}.</p></details>'
-    if state == "complete" and not notes and not report["workouts"]:
+    if state == "complete" and not notes and not report["workouts"] and not pace_chart:
         return f'<details class="panel" id="training-analysis"><summary>Trainingsanalyse</summary>{body}</details>'
-    return f'<section class="panel" id="training-analysis">{header}{body}</section>'
+    return f'<section class="panel" id="training-analysis">{header}{pace_chart}{body}</section>'
 
 
 def chatgpt_analysis_panel(
@@ -5191,26 +5243,28 @@ def activity_sections(
     return summary, charts, ("" if charts else zones) + tail
 
 
-def activity_split_section(
+def activity_split_entries(
     payload: dict[str, Any], sport: str, analysis: dict[str, Any] | None
-) -> str:
+) -> tuple[bool, list[tuple[int, dict[str, Any]]]]:
     splits = (
         (analysis or {}).get("distance_recording", {}).get("splits", [])
         if sport == "running"
         else []
     )
-    entries = (
-        list(enumerate(splits, 1))
-        if splits
-        else [(lap["index"], lap["metrics"]) for lap in payload["laps"]]
-    )
+    if splits:
+        return True, list(enumerate(splits, 1))
+    return False, [(lap["index"], lap["metrics"]) for lap in payload["laps"]]
+
+
+def activity_split_section(
+    payload: dict[str, Any], sport: str, analysis: dict[str, Any] | None
+) -> str:
+    splits, entries = activity_split_entries(payload, sport, analysis)
     if not entries:
         return ""
     rows = []
     for index, measures in entries:
-        speed = measures.get("speed_mps")
-        if speed is None and measures.get("timer_s") and measures.get("distance_m"):
-            speed = measures["distance_m"] / measures["timer_s"]
+        speed = lap_speed(measures)
         altitude = measures.get("elevation_m")
         if not splits and "elevation_gain_m" in measures and "elevation_loss_m" in measures:
             altitude = measures["elevation_gain_m"] - measures["elevation_loss_m"]
@@ -5307,7 +5361,7 @@ def activity_detail(
             )
             if sport == "rowing"
             else (
-                ("Gemiddeld tempo", "speed_mps", lambda n: activity_rate(n, sport)),
+                ("Gemiddelde snelheid", "speed_mps", lambda n: activity_rate(n, sport)),
                 ("Stappen", "steps", lambda n: measure(n, "")),
                 ("Cadans", "cadence_spm", lambda n: measure(n, "spm")),
             )
@@ -5405,6 +5459,7 @@ def timeline(
     elevation = (
         analysis.get("elevation", {}) if analysis.get("elevation_bin_s") == series["bin_s"] else {}
     )
+    pace_axis = sport in {"running", "rowing"}
     pace_unit = "/500 m" if sport == "rowing" else "/km"
     cadence = (
         ("Slagfrequentie", "spm", 0)
@@ -5428,10 +5483,10 @@ def timeline(
         speed = values.get("speed_mps")
         rate = None
         if speed is not None:
-            if sport == "cycling":
-                rate = speed * 3.6
-            elif sport in {"running", "rowing", "walking", "hiking"} and speed >= 0.1:
+            if pace_axis and speed >= 0.1:
                 rate = (500 if sport == "rowing" else 1000) / speed
+            elif sport in {"cycling", "walking", "hiking"}:
+                rate = speed * 3.6
         points.append(
             [
                 row["offset_s"],
@@ -5445,9 +5500,9 @@ def timeline(
         )
     tracks = (
         (
-            "Snelheid" if sport == "cycling" else "Tempo",
-            "km/u" if sport == "cycling" else pace_unit,
-            1 if sport == "cycling" else 0,
+            "Tempo" if pace_axis else "Snelheid",
+            pace_unit if pace_axis else "km/u",
+            0 if pace_axis else 1,
         ),
         ("Hartslag", "bpm", 0),
         ("Vermogen", "W", 0),
@@ -5625,7 +5680,7 @@ def cadence_metric(sport: str) -> str:
 
 
 def recording_columns(sport: str) -> tuple[str, str, str]:
-    rate = "Tempo" if sport in {"running", "rowing", "walking", "hiking"} else "Snelheid"
+    rate = "Tempo" if sport in {"running", "rowing"} else "Snelheid"
     cadence = "Slagfrequentie" if sport == "rowing" else "Cadans"
     return rate, cadence, "rpm" if sport == "cycling" else "spm"
 
@@ -6292,6 +6347,11 @@ class Handler(BaseHTTPRequestHandler):
                 zone,
                 running=True,
                 retry_at=garmin_retry_at,
+                fallback_pace=running_pace_chart(
+                    activity_split_entries(payload, "running", analyses)[1]
+                )
+                if payload is not None
+                else "",
             )
             status = import_panel(
                 run,

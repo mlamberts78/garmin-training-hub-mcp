@@ -730,6 +730,77 @@ def test_english_activity_localizes_measurements_and_preserves_saved_data(tmp_pa
         assert status == 200 and json.loads(payload) == sample
 
 
+def test_running_training_chart_keeps_pace_when_garmin_zones_are_available(tmp_path, monkeypatch):
+    sample = json.loads(Path("docs/examples/run.json").read_text())
+    run = Run(sample["activity_id"], sample["activity_type"], START, {})
+    with configure(tmp_path, monkeypatch) as server:
+        with open_store(tmp_path, write=True) as store:
+            with store.db:
+                store.discover(run, START.timestamp())
+                store.finish(run.id, START.timestamp(), sample)
+            store.export_pending()
+        plain = request(server, f"/runs/{run.id}")[2].split('id="training-analysis"', 1)[1]
+        assert "data-workout-pace" in plain and "min/km" in plain
+        step = {
+            "index": 0,
+            "intensity": "INTERVAL",
+            "duration_type": "TIME",
+            "duration": 300,
+            "target_type": "SPEED",
+            "target": None,
+            "low": 2.5,
+            "high": 4,
+        }
+        laps = [
+            {
+                "lap": 1,
+                "step": 0,
+                "timer_s": 300,
+                "distance_m": 900,
+                "speed_mps": 3,
+                "pace_s_per_km": 1000 / 3,
+                "heart_rate_bpm": 149,
+                "power_w": 300,
+            },
+            {
+                "lap": 2,
+                "step": 0,
+                "timer_s": 150,
+                "distance_m": 600,
+                "speed_mps": 4,
+                "pace_s_per_km": 250,
+                "heart_rate_bpm": 159,
+                "power_w": 340,
+            },
+        ]
+        with open_store(tmp_path, write=True) as store, store.db:
+            store.save_training_analysis(
+                run.id,
+                START.timestamp(),
+                {
+                    "status": "complete",
+                    "checked_at": START.isoformat(),
+                    "errors": {},
+                    "workouts": [{"steps": [step]}],
+                    "matched_laps": laps,
+                    "zones": {
+                        "sport": "RUNNING",
+                        "floors": [90, 110, 125, 150, 170],
+                        "seconds": [0, 0, 150, 250, 50, 0],
+                        "timer_s": 450,
+                        "fetched": START.timestamp(),
+                    },
+                },
+            )
+        page = request(server, f"/runs/{run.id}?lang=en")[2]
+        analysis = page.split('id="training-analysis"', 1)[1].split("</section>", 1)[0]
+        data = json.loads(unescape(re.search(r'data-workout-pace="([^"]+)', analysis)[1]))
+        assert [bar["pace"] for bar in data["bars"]] == [1000 / 3, 250]
+        assert data["average"] == 300
+        assert "4:10 /km" in analysis and "4:10 – 6:40 /km" in analysis
+        assert "Average across measured laps" in analysis and "km/h" not in analysis
+
+
 def test_dashboard_removes_prompt_editor(tmp_path, monkeypatch):
     with configure(tmp_path, monkeypatch) as server:
         assert "Coaching prompt" not in request(server, "/")[2]
@@ -1915,7 +1986,7 @@ def test_sport_detail_charts_and_calendar_use_recorded_units(tmp_path, monkeypat
         assert 'data-label="Tempo" data-unit="/500 m"' in row
         assert 'data-label="Slagfrequentie" data-unit="spm"' in row and "29 spm" in row
         hike = request(server, "/activities/402")[2]
-        assert 'data-label="Tempo" data-unit="/km"' in hike
+        assert 'data-label="Snelheid" data-unit="km/u"' in hike
         assert 'data-label="Hoogte" data-unit="m"' in hike
         assert 'data-label="Cadans"' not in hike
         calendar = request(server, "/planner?date=2026-10-25")[2]
