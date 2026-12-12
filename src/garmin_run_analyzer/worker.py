@@ -471,11 +471,12 @@ class Worker:
                 self.store.fill_training_metrics(activity.id, details, running=running)
             self.store.export_pending()
         saved_histogram = report.get("heart_rate_time")
-        # Download the recording again only for new workout steps that still need FIT laps.
+        # Older analyses may need a recording for distance splits or new workout steps.
         unmatched = bool(found) and (
             found != previous.get("workouts") or not previous.get("matched_laps")
         )
-        if fit is None and (saved_histogram is None or unmatched):
+        missing_distance = running and not zones_only and "distance_recording" not in report
+        if fit is None and (saved_histogram is None or unmatched or missing_distance):
             fit = fetch("recording", lambda: self.fetch_fit(activity))
         timer: float | None
         if fit is not None:

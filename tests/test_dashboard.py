@@ -732,6 +732,21 @@ def test_english_activity_localizes_measurements_and_preserves_saved_data(tmp_pa
 
 def test_running_training_chart_keeps_pace_when_garmin_zones_are_available(tmp_path, monkeypatch):
     sample = json.loads(Path("docs/examples/run.json").read_text())
+    sample["metrics"]["distance_m"]["value"] = 1500
+    sample["laps"] = [
+        {
+            "index": 1,
+            "offset_s": 0,
+            "metrics": {"distance_m": 900, "timer_s": 300},
+            "source": "garmin_fit",
+        },
+        {
+            "index": 2,
+            "offset_s": 300,
+            "metrics": {"distance_m": 600, "timer_s": 150},
+            "source": "garmin_fit",
+        },
+    ]
     run = Run(sample["activity_id"], sample["activity_type"], START, {})
     future = (START.date() + timedelta(days=2)).isoformat()
     past = (START.date() - timedelta(days=2)).isoformat()
@@ -744,8 +759,14 @@ def test_running_training_chart_keeps_pace_when_garmin_zones_are_available(tmp_p
                 store.set_meta("workouts_running_threshold", json.dumps({"points": points}))
             store.export_pending()
         plain = request(server, f"/runs/{run.id}")[2].split('id="training-analysis"', 1)[1]
-        assert "data-workout-pace" in plain and "min/km" in plain
+        assert "data-workout-pace" not in plain
+        assert "Afstandsgegevens ophalen" in plain
+        assert "<h3>Opgenomen FIT-rondes</h3>" in plain
         assert "Geen Garmin-drempeltempo beschikbaar op of vóór de activiteitsdatum." in plain
+        assert request(server, f"/runs/{run.id}/analysis", body={"csrf": server.csrf})[0] == 303
+        queued = training_request_path(tmp_path, run.id)
+        assert queued.is_file()
+        assert "Afstandsgegevens ophalen" not in request(server, f"/runs/{run.id}")[2]
         step = {
             "index": 0,
             "intensity": "INTERVAL",
@@ -790,6 +811,12 @@ def test_running_training_chart_keeps_pace_when_garmin_zones_are_available(tmp_p
                     "errors": {},
                     "workouts": [{"steps": [step]}],
                     "matched_laps": laps,
+                    "distance_recording": {
+                        "splits": [
+                            {"distance_m": 1000, "elapsed_s": 325, "speed_mps": 1000 / 325},
+                            {"distance_m": 500, "elapsed_s": 125, "speed_mps": 4},
+                        ],
+                    },
                     "zones": {
                         "sport": "RUNNING",
                         "floors": [90, 110, 125, 150, 170],
@@ -799,6 +826,7 @@ def test_running_training_chart_keeps_pace_when_garmin_zones_are_available(tmp_p
                     },
                 },
             )
+        queued.unlink()
         page = request(server, f"/runs/{run.id}?lang=en")[2]
         analysis = page.split('id="training-analysis"', 1)[1].split("</section>", 1)[0]
         data = json.loads(unescape(re.search(r'data-workout-pace="([^"]+)', analysis)[1]))
@@ -807,6 +835,12 @@ def test_running_training_chart_keeps_pace_when_garmin_zones_are_available(tmp_p
         assert "4:10 /km" in analysis and "4:10 – 6:40 /km" in analysis
         assert "Average across measured laps" in analysis and "km/h" not in analysis
         assert "<span>Slower</span>" in analysis and "<span>Faster</span>" in analysis
+        assert "<summary>Planned and completed</summary>" in analysis
+        assert "<summary>All recorded FIT laps</summary>" in analysis
+        assert "0.90 km" in analysis and "0.60 km" in analysis
+        splits = page.split("<h2>Splits</h2>", 1)[1].split("</section>", 1)[0]
+        assert "1.00 km" in splits and "0.50 km" in splits
+        assert "0.90 km" not in splits and "0.60 km" not in splits
         zones = page.split("<h2>Pace zones</h2>", 1)[1].split("</section>", 1)[0]
         assert "4:10 /km" in zones and "Garmin Connect estimate" in zones
         assert 'class="z5c"' in zones and "Time with usable pace" in zones

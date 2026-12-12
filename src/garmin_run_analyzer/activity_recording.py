@@ -11,6 +11,23 @@ from .normalize import rounded
 MAX_RECORDING_GAP = 10
 
 
+def recorded_kilometre_laps(
+    laps: list[dict[str, Any]], total: float | None
+) -> list[dict[str, Any]]:
+    """Reuse complete kilometre laps from older reports, including the final remainder."""
+    if not laps or not total or total < 1000 or laps[0]["offset_s"] > MAX_RECORDING_GAP:
+        return []
+    metres = 0.0
+    for index, lap in enumerate(laps, 1):
+        length = lap["metrics"].get("distance_m", 0)
+        if not 0 < length <= 1005:
+            return []
+        metres += length
+        if index < len(laps) and (abs(length - 1000) > 5 or abs(metres - index * 1000) > 10):
+            return []
+    return [lap["metrics"] for lap in laps] if abs(metres - total) <= 10 else []
+
+
 def activity_distance(fit: FitRun, interval: int, *, running: bool) -> dict[str, Any]:
     """Keep recorded cumulative distance and conservative kilometre splits for the website."""
     finish = fit.start + fit.summary["elapsed_s"]

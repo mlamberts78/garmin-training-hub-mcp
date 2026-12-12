@@ -21,6 +21,7 @@ from test_health import SyntheticHealth
 from garmin_run_analyzer import cli
 from garmin_run_analyzer.cli import main
 from garmin_run_analyzer.config import AppError, Config
+from garmin_run_analyzer.fit import FitRun
 from garmin_run_analyzer.garmin import Activity, Run
 from garmin_run_analyzer.health import HealthReports, read_health_cache
 from garmin_run_analyzer.health_data import HISTORY_DATASETS
@@ -319,6 +320,43 @@ def test_training_analysis_reuses_zones_and_matches_fit_laps_to_workout_steps(tm
         fallback = store.training_analysis(7)["friel"]
         assert fallback["lthr_bpm"] == 165 and fallback["source"] == "garmin_activity"
         assert fallback["seconds"] == [60, 0, 60, 0, 0, 0, 0]
+
+
+def test_training_request_fetches_distance_data_once_for_a_legacy_run(tmp_path, monkeypatch):
+    source, clock = Source(), Clock(START + timedelta(hours=1))
+    run = Run(7, "running", START, {"distance_m": 1500})
+    config = Config(data=tmp_path)
+    calls = []
+
+    def fetch_fit(activity):
+        calls.append(activity.id)
+        return FitRun(
+            START.timestamp(),
+            {"elapsed_s": 500, "timer_s": 500, "distance_m": 1500},
+            [],
+            [],
+            [],
+            False,
+            distances=[(START.timestamp() + n, n * 3) for n in range(0, 501, 10)],
+        )
+
+    with open_store(tmp_path, write=True) as store:
+        worker = Worker(config, store, source, lambda _: None, clock)
+        monkeypatch.setattr(worker, "fetch_fit", fetch_fit)
+        with store.db:
+            store.discover(run, START.timestamp())
+            store.save_training_analysis(
+                run.id, START.timestamp(), {"status": "complete", "heart_rate_time": {}}
+            )
+        marker = training_request_path(tmp_path, run.id)
+        marker.touch()
+        worker.process_training_request()
+        assert not marker.exists() and calls == [run.id]
+        splits = store.training_analysis(run.id)["distance_recording"]["splits"]
+        assert [row["distance_m"] for row in splits] == [1000, 500]
+        marker.touch()
+        worker.process_training_request()
+        assert not marker.exists() and calls == [run.id]
 
 
 def test_normal_import_saves_zone_time_without_another_fit_download(tmp_path):
