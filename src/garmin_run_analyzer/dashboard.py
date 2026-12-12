@@ -4707,7 +4707,7 @@ def planned_duration(step: dict[str, Any]) -> str:
             return "—"
 
 
-def planned_target(step: dict[str, Any], running: bool) -> str:
+def planned_target(step: dict[str, Any], sport: str) -> str:
     low, high = step["low"], step["high"]
     target = step["target"]
     label = step["target_type"]
@@ -4717,16 +4717,18 @@ def planned_target(step: dict[str, Any], running: bool) -> str:
     if target:
         return f"{target_label} zone {int(target)}"
     if label == "SPEED" and low is not None and high is not None and 0.1 <= low <= high <= 20:
-        if running:
+        if sport == "rowing":
+            return f"{duration(500 / high)} – {duration(500 / low)} /500 m"
+        if sport in {"running", "walking", "hiking"}:
             return f"{duration(1000 / high)} – {duration(1000 / low)} /km"
         return f"{format_number(low * 3.6, 1)} – {format_number(high * 3.6, 1)} km/h"
     return target_label
 
 
 def friel_detail(report: dict[str, Any] | None) -> str:
-    heading = "<h3>Tijd per hartslagzone</h3>"
+    heading = "<h2>Tijd per hartslagzone</h2>"
     if report is None:
-        return f'{heading}<p class="muted">Er is nog geen bruikbare Garmin-lactaatdrempel beschikbaar voor deze analyse.</p>'
+        return ""
     seconds = report["seconds"] if has_friel_time(report) else [None] * len(FRIEL_ZONE_LABELS)
     rows = [
         (label, bounds, duration(time_s))
@@ -4734,17 +4736,83 @@ def friel_detail(report: dict[str, Any] | None) -> str:
             FRIEL_ZONE_LABELS, heart_rate_ranges(report["floors"]), seconds, strict=True
         )
     ]
-    primary = running_distribution(
-        distribution([(report, report.get("timer_s"))]), floors=report["floors"]
+    primary = activity_zone_bars(FRIEL_ZONE_LABELS, report["floors"], report["seconds"])
+    coverage = (
+        f'<p class="muted">Hartslag gemeten tijdens {duration(sum(report["seconds"]))} van {duration(report["timer_s"])} timertijd.</p>'
+        if has_friel_time(report)
+        else ""
     )
     return (
-        heading
+        '<section class="activity-zone-section">'
+        + heading
         + primary
         + "<details><summary>Drempel en Friel-subzones</summary>"
+        + coverage
         + friel_references([report])
         + table(("Zone", "Bereik", "Gemeten tijd"), rows)
-        + "</details>"
+        + "</details></section>"
     )
+
+
+def activity_zone_bars(
+    labels: Iterable[str], floors: list[int], seconds: list[float] | None
+) -> str:
+    if not seconds or not (total := sum(seconds)):
+        return ""
+    rows = []
+    for label, bounds, time_s in zip(labels, heart_rate_ranges(floors), seconds, strict=True):
+        share = 100 * time_s / total
+        rows.append(
+            f"<li><span>{text(label)} <small>{text(bounds)}</small></span>"
+            f'<meter min="0" max="100" value="{share:.4f}" aria-label="{text(label)}"></meter>'
+            f"<span><strong>{format_number(share, 1)}%</strong> <small>{duration(time_s)}</small></span></li>"
+        )
+    return f'<ul class="activity-zone-bars">{"".join(rows)}</ul>'
+
+
+def activity_zone_section(report: dict[str, Any] | None, *, running: bool) -> str:
+    if not report:
+        return ""
+    if running and has_friel_time(report.get("friel")):
+        return friel_detail(report["friel"])
+    zones = report.get("zones")
+    if zones and zones["seconds"] and sum(zones["seconds"]):
+        labels = ["Onder zone 1", *(f"Zone {index}" for index in range(1, len(zones["seconds"])))]
+        return (
+            '<section class="activity-zone-section"><h2>Garmin-hartslagzones</h2>'
+            + activity_zone_bars(labels, zones["floors"], zones["seconds"])
+            + "</section>"
+        )
+    return friel_detail(report.get("friel")) if running else ""
+
+
+def effort_chart(steps: dict[int, dict[str, Any]], laps: list[dict[str, Any]], sport: str) -> str:
+    rows = []
+    for lap in laps:
+        step = steps[lap["step"]]
+        power_target = step["target_type"] == "POWER"
+        actual = lap["power_w"] if power_target else lap["speed_mps"]
+        rows.append((step, lap, actual, power_target))
+    top_speed = max((actual for _, _, actual, power in rows if actual and not power), default=1)
+    top_power = max((actual for _, _, actual, power in rows if actual and power), default=1)
+    items = []
+    for step, lap, actual, power in rows:
+        intensity = step["intensity"]
+        label = WORKOUT_INTENSITIES.get(intensity, "—")
+        observed = measure(actual, "W") if power else activity_rate(actual, sport)
+        fill = actual / (top_power if power else top_speed) if actual is not None else None
+        meter = (
+            f'<meter min="0" max="1" value="{fill:.5f}" aria-hidden="true"></meter>'
+            if fill is not None
+            else ""
+        )
+        items.append(
+            f'<li data-intensity="{text(intensity)}"><div><strong>{text(label)}</strong> '
+            f"<small>{duration(lap['timer_s'])}</small></div>"
+            f'<div class="effort-observed"><strong>{text(observed)}</strong>{meter}</div>'
+            f"<small>Trainingsdoel <strong>{planned_target(step, sport)}</strong></small></li>"
+        )
+    return f'<ol class="activity-efforts">{"".join(items)}</ol>'
 
 
 def workout_execution(steps: dict[int, dict[str, Any]], laps: list[dict[str, Any]]) -> str:
@@ -4801,6 +4869,7 @@ def training_panel(
     *,
     running: bool,
     retry_at: float = 0,
+    sport: str = "running",
 ) -> str:
     base = "runs" if running else "activities"
     state = (report or {}).get("status")
@@ -4849,9 +4918,7 @@ def training_panel(
     else:
         body += '<h3>Garmin-hartslagzones</h3><p class="muted">Garmin-zone-instellingen of bruikbare hartslagmetingen ontbreken.</p>'
     zone_details = body
-    body = "<h3>Gepland en uitgevoerd</h3>"
-    if not report["workouts"]:
-        body += '<p class="muted">Garmin leverde geen bijbehorende trainingsstappen.</p>'
+    body = ""
     for workout in report["workouts"]:
         steps = workout["steps"]
         plan = {step["index"]: step for step in steps}
@@ -4860,31 +4927,29 @@ def training_panel(
                 str(step["index"] + 1),
                 WORKOUT_INTENSITIES.get(step["intensity"], "—"),
                 planned_duration(step),
-                planned_target(step, running),
+                planned_target(step, sport),
             )
             for step in steps
         ]
-        body += table(("Stap", "Inspanning", "Geplande duur", "Doel"), rows)
-        if report["matched_laps"]:
-            body += workout_execution(plan, report["matched_laps"])
+        detail = table(("Stap", "Inspanning", "Geplande duur", "Doel"), rows)
+        matches = (
+            [lap for lap in report["matched_laps"] if lap["step"] in plan]
+            if len(report["workouts"]) == 1
+            else []
+        )
+        if matches:
+            body += effort_chart(plan, matches, sport)
+            body += workout_execution(plan, matches)
             actual = []
-            for lap in report["matched_laps"]:
+            for lap in matches:
                 step = plan[lap["step"]]
-                pace_or_speed = (
-                    per_km(lap["pace_s_per_km"])
-                    if running
-                    else (
-                        measure(lap["speed_mps"] * 3.6, "km/h", 1)
-                        if lap["speed_mps"] is not None
-                        else "—"
-                    )
-                )
+                pace_or_speed = activity_rate(lap["speed_mps"], sport)
                 actual.append(
                     (
                         str(lap["lap"]),
                         str(lap["step"] + 1),
                         planned_duration(step),
-                        planned_target(step, running),
+                        planned_target(step, sport),
                         duration(lap["timer_s"]),
                         distance(lap["distance_m"]),
                         pace_or_speed,
@@ -4906,7 +4971,7 @@ def training_panel(
                         else "—",
                     )
                 )
-            body += table(
+            detail += table(
                 (
                     "FIT-ronde",
                     "Trainingsstap",
@@ -4922,16 +4987,17 @@ def training_panel(
                 actual,
             )
         else:
-            body += '<p class="muted">De FIT-rondes konden niet worden gekoppeld aan deze trainingsstappen.</p>'
+            detail += '<p class="muted">De FIT-rondes konden niet worden gekoppeld aan deze trainingsstappen.</p>'
+        body += f"<details><summary>Gepland en uitgevoerd</summary>{detail}</details>"
     if report["errors"]:
         zone_details += (
             '<p class="muted">Importdiagnose '
             + text(", ".join(f"{key} {code}" for key, code in report["errors"].items()))
             + ".</p>"
         )
-    if running:
-        body += friel_detail(report.get("friel"))
     body += f'<details><summary>Garmin-zones en diagnose</summary>{zone_details}<p class="muted">Gecontroleerd op {text(clock_time(report["checked_at"], zone))}.</p></details>'
+    if state == "complete" and not notes and not report["workouts"]:
+        return f'<details class="panel" id="training-analysis"><summary>Trainingsanalyse</summary>{body}</details>'
     return f'<section class="panel" id="training-analysis">{header}{body}</section>'
 
 
@@ -4942,12 +5008,35 @@ def chatgpt_analysis_panel(
         return ""
     saved_at = datetime.fromtimestamp(analysis["updated_at"], UTC).isoformat()
     path = f"/{'runs' if running else 'activities'}/{analysis['activity_id']}"
-    return f"""<section class="panel" id="chatgpt-analysis"><h2>ChatGPT-analyse</h2>
+    tokens = ANALYSIS_MARKDOWN.parse(analysis["markdown"])
+    inline = next(
+        (tokens[index + 1] for index, token in enumerate(tokens) if token.type == "paragraph_open"),
+        next((token for token in tokens if token.type == "inline"), None),
+    )
+    preview = (
+        "".join(
+            " " if child.type in {"softbreak", "hardbreak"} else child.content
+            for child in (inline.children or [])
+            if child.type in {"text", "code_inline", "softbreak", "hardbreak"}
+        )
+        if inline
+        else ""
+    )
+    if len(preview) > 250:
+        preview = preview[:250].rsplit(" ", 1)[0] + "…"
+    preview_html = (
+        f'<p class="activity-analysis-preview" translate="no">{text(preview)}</p>'
+        if preview
+        else ""
+    )
+    return f"""<section class="panel activity-analysis-card" id="chatgpt-analysis"><h2>ChatGPT-analyse</h2>
 <p class="muted">Laatst opgeslagen <time datetime="{saved_at}">{text(clock_time(saved_at, zone))}</time></p>
+{preview_html}
+<details><summary>Volledige analyse lezen</summary>
 <div class="chatgpt-analysis-content" translate="no">{ANALYSIS_MARKDOWN.render(analysis["markdown"])}</div>
 <form method="post" action="{path}/chatgpt-analysis/remove">
 <input type="hidden" name="csrf" value="{text(csrf)}">
-<button class="secondary" data-confirm="Deze ChatGPT-analyse verwijderen?">Analyse verwijderen</button></form></section>"""
+<button class="secondary" data-confirm="Deze ChatGPT-analyse verwijderen?">Analyse verwijderen</button></form></details></section>"""
 
 
 def analysis_shortcut(analysis: sqlite3.Row | None, zone: ZoneInfo) -> str:
@@ -5010,6 +5099,148 @@ PRIMARY_MEASUREMENTS = {
 PRIMARY_MEASUREMENTS["hiking"] = PRIMARY_MEASUREMENTS["walking"]
 
 
+ACTIVITY_TRACK_FIELDS = {
+    1: {
+        "speed_mps",
+        "max_speed_mps",
+        "pace_s_per_km",
+        "rowing_pace_s_per_500_m",
+        "moving_s",
+        "timer_s",
+        "elapsed_s",
+    },
+    2: {"heart_rate_bpm", "max_heart_rate_bpm"},
+    3: {
+        "power_w",
+        "max_power_w",
+        "normalized_power_w",
+        "ftp_w",
+        "total_work_kj",
+        "left_power_balance_pct",
+        "intensity_factor",
+        "training_stress_score",
+    },
+    4: {"elevation_gain_m", "elevation_loss_m"},
+    5: {
+        "cycling_cadence_rpm",
+        "max_cycling_cadence_rpm",
+        "cadence_spm",
+        "max_cadence_spm",
+        "stroke_rate_spm",
+        "max_stroke_rate_spm",
+        "stroke_count",
+        "distance_per_stroke_m",
+    },
+    6: {"step_length_m"},
+    7: {"ground_contact_ms"},
+    8: {"vertical_oscillation_mm"},
+    9: {"vertical_ratio_pct"},
+}
+ACTIVITY_LOAD_FIELDS = {*EFFECT_LABELS, "activity_training_load"}
+
+
+def activity_stat_list(readings: dict[str, tuple[str, str]], keys: Iterable[str]) -> str:
+    return "".join(
+        f"<div><dt>{text(label)}</dt><dd>{value}</dd></div>"
+        for key in keys
+        if key in readings
+        for label, value in (readings[key],)
+    )
+
+
+def activity_sections(
+    payload: dict[str, Any] | None,
+    start: str,
+    zone: ZoneInfo,
+    sport: str,
+    analysis: dict[str, Any] | None,
+    readings: dict[str, tuple[str, str]],
+    primary_keys: Iterable[str],
+) -> tuple[str, str, str]:
+    primary = tuple(primary_keys)
+    summary = activity_stat_list(readings, primary)
+    summary = (
+        f'<section><h2 class="visually-hidden">Metingen</h2><dl class="activity-kpis">{summary}</dl></section>'
+        if summary
+        else '<p class="muted">Geen metingen beschikbaar.</p>'
+    )
+    zones = activity_zone_section(analysis, running=sport == "running")
+    charts, chart_keys = (
+        timeline(
+            payload, start, zone, sport=sport, analysis=analysis, readings=readings, zones=zones
+        )
+        if payload
+        else ("", set())
+    )
+    load = activity_stat_list(readings, (key for key in readings if key in ACTIVITY_LOAD_FIELDS))
+    rest = activity_stat_list(
+        readings,
+        (
+            key
+            for key in readings
+            if key not in chart_keys | ACTIVITY_LOAD_FIELDS and key not in primary
+        ),
+    )
+    tail = (
+        f'<section class="activity-detail-section"><h2>Trainingseffect en belasting</h2><dl class="activity-stats">{load}</dl></section>'
+        if load
+        else ""
+    )
+    if rest:
+        tail += f'<details class="panel more-measurements"><summary>Meer metingen</summary><dl class="activity-stats">{rest}</dl></details>'
+    return summary, charts, ("" if charts else zones) + tail
+
+
+def activity_split_section(
+    payload: dict[str, Any], sport: str, analysis: dict[str, Any] | None
+) -> str:
+    splits = (
+        (analysis or {}).get("distance_recording", {}).get("splits", [])
+        if sport == "running"
+        else []
+    )
+    entries = (
+        list(enumerate(splits, 1))
+        if splits
+        else [(lap["index"], lap["metrics"]) for lap in payload["laps"]]
+    )
+    if not entries:
+        return ""
+    rows = []
+    for index, measures in entries:
+        speed = measures.get("speed_mps")
+        if speed is None and measures.get("timer_s") and measures.get("distance_m"):
+            speed = measures["distance_m"] / measures["timer_s"]
+        altitude = measures.get("elevation_m")
+        if not splits and "elevation_gain_m" in measures and "elevation_loss_m" in measures:
+            altitude = measures["elevation_gain_m"] - measures["elevation_loss_m"]
+        rows.append((index, measures, speed, altitude))
+    top_speed = max((speed for _, _, speed, _ in rows if speed), default=0)
+    heading = "Kilometersplits" if splits else "Opgenomen rondes"
+    items = []
+    for index, measures, speed, altitude in rows:
+        heart = measures.get("heart_rate_bpm")
+        fill = speed / top_speed if speed is not None and top_speed else None
+        meter = (
+            f'<meter min="0" max="1" value="{fill:.5f}" aria-hidden="true"></meter>'
+            if fill is not None
+            else ""
+        )
+        height = f"{format_number(altitude, 0)} m" if altitude is not None else ""
+        items.append(
+            f"<li><span><strong>{text(index)}</strong> <small>{distance(measures.get('distance_m'))}</small></span>"
+            f"<span><strong>{activity_rate(speed, sport)}</strong>{meter}</span>"
+            f'<span class="split-heart">{measure(heart, "bpm") if heart is not None else ""}</span>'
+            f'<span class="split-elevation">{height}</span></li>'
+        )
+    scale = (
+        '<p class="muted">Een langere balk betekent sneller. De snelste tussentijd vult de hele balk.</p>'
+        if top_speed
+        else ""
+    )
+    return f'<section class="activity-detail-section"><h2>{heading}</h2>{scale}<ol class="activity-splits">{"".join(items)}</ol></section>'
+
+
 def activity_detail(
     activity: sqlite3.Row,
     zone: ZoneInfo,
@@ -5018,6 +5249,7 @@ def activity_detail(
     load_history: list[ActivityScore],
     shortcut: str = "",
     analysis: dict[str, Any] | None = None,
+    saved_analysis: str = "",
 ) -> str:
     activity_id = activity["id"]
     title = activity_name(activity["kind"])
@@ -5110,39 +5342,26 @@ def activity_detail(
         # Readings with markup, such as the training load rating, keep their own structure.
         return formatted if "<" in formatted else reading_html(formatted)
 
-    def values(primary: bool) -> str:
-        return "".join(
-            f"<div><dt>{text(label)}</dt><dd>{value(formatter, key)}</dd></div>"
-            for label, key, formatter in available
-            if (key in primary_keys) == primary
-        )
-
-    primary, secondary = values(True), values(False)
-    measurements = (
-        (f'<dl class="metrics metrics-primary">{primary}</dl>' if primary else "")
-        + (
-            f'<details class="more-measurements"{"" if primary else " open"}>'
-            f'<summary>Meer metingen</summary><dl class="metrics">{secondary}</dl></details>'
-            if secondary
-            else ""
-        )
-        if available
-        else '<p class="muted">Geen metingen beschikbaar.</p>'
+    readings = {key: (label, value(formatter, key)) for label, key, formatter in available}
+    primary = tuple(
+        key for key in readings if key in primary_keys and key not in ACTIVITY_LOAD_FIELDS
     )
-    recordings = charts = ""
-    if report:
-        charts = timeline(
-            report,
-            start,
-            zone,
-            sport=sport,
-            analysis=None if activity["kind"] in INDOOR_TYPES else analysis,
+    if report and report["time_series"]["bins"]:
+        primary = tuple(
+            key for key in primary if key not in {"normalized_power_w", "elevation_gain_m"}
         )
-        recordings = charts + lap_panel(report, sport=sport) + recording_table(report, sport=sport)
+    if "moving_s" in readings and metrics["moving_s"] > 0:
+        primary = tuple("moving_s" if key == "timer_s" else key for key in primary)
+    measurements, charts, secondary = activity_sections(
+        report, start, zone, sport, analysis, readings, primary
+    )
+    recordings = splits = warning = ""
+    if report:
+        splits = activity_split_section(report, sport, analysis)
+        recordings = lap_panel(report, sport=sport) + recording_table(report, sport=sport)
         if "no_fit_records" in report["warnings"]:
-            recordings = (
+            warning = (
                 '<p class="message">Het FIT-bestand bevat geen bruikbare rondes of meetpunten.</p>'
-                + recordings
             )
     technical = f'<p class="muted">Garmin-activiteit {activity_id}</p>'
     top_status, bottom_status = (
@@ -5155,11 +5374,13 @@ def activity_detail(
     )
     return layout(
         title,
-        f"""<a class="back" href="/activities">Alle activiteiten</a><div class="heading"><div><h1>{text(title)}</h1>
-<p class="muted">{text(clock_time(start, zone))}</p>{shortcut}</div>
-<div class="form-actions"><a class="button secondary" href="/activities/{activity_id}">Vernieuwen</a>
-<a class="button secondary" href="/health?date={parse_time(start).astimezone(zone).date().isoformat()}">Gezondheid op deze dag</a>{timeline_link(charts)}</div></div>{top_status}
-<section class="panel"><h2>Metingen</h2>{measurements}</section>{training}{recordings}{bottom_status}""",
+        f"""<article class="activity-detail"><a class="back" href="/activities">Alle activiteiten</a><div class="heading activity-hero"><div><h1>{text(title)}</h1>
+<p class="muted">{text(clock_time(start, zone))}</p>{shortcut}</div></div>
+{measurements}{saved_analysis}
+<details class="activity-actions"><summary>Activiteitopties</summary><div class="form-actions">
+<a class="button secondary" href="/activities/{activity_id}">Vernieuwen</a>
+<a class="button secondary" href="/health?date={parse_time(start).astimezone(zone).date().isoformat()}">Gezondheid op deze dag</a>{timeline_link(charts)}</div></details>
+{top_status}{warning}{training}{splits}{charts}{secondary}{recordings}{bottom_status}</article>""",
     )
 
 
@@ -5176,7 +5397,9 @@ def timeline(
     *,
     sport: str = "running",
     analysis: dict[str, Any] | None = None,
-) -> str:
+    readings: dict[str, tuple[str, str]] | None = None,
+    zones: str = "",
+) -> tuple[str, set[str]]:
     series = payload["time_series"]
     analysis = analysis or {}
     elevation = (
@@ -5231,8 +5454,8 @@ def timeline(
         ("Hoogte", "m", 0),
         cadence,
     )
-    plots: list[str] = []
-    dynamics_plots: list[str] = []
+    plots: dict[int, str] = {}
+    chart_keys: set[str] = set()
     for index, (label, unit, decimals) in enumerate(
         (*tracks, *(entry[1:] for entry in dynamics)), 1
     ):
@@ -5241,18 +5464,21 @@ def timeline(
         minimum = 1 if sport == "running" and index < 5 else 2
         if sum(point[index] is not None for point in points) < minimum:
             continue
-        group = plots if index <= len(tracks) else dynamics_plots
-        group.append(
-            f'<div class="chart"><h3>{label} <span class="muted">{unit}</span></h3><div class="chart-frame">'
-            f'<canvas data-track="{index}" data-label="{label}" data-unit="{unit}" data-decimals="{decimals}" tabindex="0" aria-label="{label} in de tijd, gebruik de pijltjestoetsen"></canvas>'
-            '<output class="chart-tooltip" aria-hidden="true" hidden></output></div></div>'
+        keys = ACTIVITY_TRACK_FIELDS[index]
+        stats = activity_stat_list(readings or {}, (key for key in readings or {} if key in keys))
+        chart_keys.update(keys)
+        plots[index] = (
+            f'<section class="chart activity-track"><h3>{label} <span class="muted">{unit}</span></h3><div class="chart-frame">'
+            f'<canvas data-track="{index}" data-label="{label}" data-unit="{unit}" data-decimals="{decimals}" tabindex="0" aria-label="{label} · Gebruik de pijltjestoetsen"></canvas>'
+            '<output class="chart-tooltip" aria-hidden="true" hidden></output></div>'
+            + (f'<dl class="activity-stats">{stats}</dl>' if stats else "")
+            + "</section>"
         )
-    if not (plots or dynamics_plots):
-        return ""
-    chart_count = len(dynamics_plots)
-    chart_noun = "grafiek" if chart_count == 1 else "grafieken"
+    if not plots:
+        return "", set()
+    dynamics_plots = [plot for index, plot in plots.items() if index > len(tracks)]
     dynamics_group = (
-        f'<details class="timeline-dynamics"><summary>Loopdynamiek ({chart_count} {chart_noun})</summary>{"".join(dynamics_plots)}</details>'
+        f'<section class="activity-dynamics"><h2>Loopdynamiek</h2>{"".join(dynamics_plots)}</section>'
         if dynamics_plots
         else ""
     )
@@ -5274,6 +5500,14 @@ def timeline(
                         effort in {"INTERVAL", "ACTIVE"},
                     )
                 )
+    recording = analysis.get("distance_recording", {})
+    positions = (
+        [recording["points"].get(str(int(point[0]))) for point in points]
+        if recording.get("bin_s") == series["bin_s"]
+        else []
+    )
+    if None in positions or len(set(positions)) < 3:
+        positions = []
     data = text(
         compact(
             {
@@ -5283,17 +5517,34 @@ def timeline(
                 "points": points,
                 "laps": [lap["offset_s"] for lap in payload["laps"]],
                 "intervals": intervals,
+                "distance": positions,
+                "length": recording["total_m"] if positions else None,
             }
         )
     )
-    lap_note = " Stippellijnen markeren het begin van een ronde." if payload["laps"] else ""
-    if intervals:
+    lap_note = (
+        " Stippellijnen markeren het begin van een ronde."
+        if payload["laps"] and not positions
+        else ""
+    )
+    if intervals and not positions:
         lap_note += " Gearceerde vakken markeren gekoppelde werk- en herstelstappen."
+    overlay = (
+        '<label class="activity-elevation-toggle"><input type="checkbox" data-elevation-overlay> Hoogteprofiel op grafieken</label>'
+        if 4 in plots
+        and sum(point[4] is not None for point in points) >= 2
+        and any(index in plots for index in (1, 2, 3, 5))
+        else ""
+    )
     title = "Tijdlijn hardlooptraining" if sport == "running" else "Tijdlijn activiteit"
-    return f'''<section class="panel timeline" id="activity-timeline" data-timeline="{data}" hidden>
-<h2>{title}</h2><p class="muted">Meetintervallen van {series["bin_s"]} seconden.{lap_note}</p>
+    return (
+        f'''<section class="timeline activity-timeline" id="activity-timeline" data-timeline="{data}" hidden>
+<h2 class="visually-hidden">{title}</h2>
 <output class="timeline-value" aria-live="polite">Wijs een meetpunt aan, tik erop of gebruik de pijltjestoetsen.</output>
-{"".join(plots)}{dynamics_group}</section>'''
+{overlay}{plots.get(1, "")}{plots.get(2, "")}{zones}{plots.get(3, "")}{plots.get(5, "")}{dynamics_group}{plots.get(4, "")}
+<details class="timeline-coverage"><summary>Meetpunten en grafiekdetails</summary><p class="muted">Meetintervallen van {series["bin_s"]} seconden.{lap_note}</p></details></section>''',
+        chart_keys,
+    )
 
 
 def import_panel(
@@ -5406,9 +5657,48 @@ def recording_table(payload: dict[str, Any], *, sport: str = "running") -> str:
     return f'<details class="panel"><summary>Meetreeks ({len(series)} intervallen)</summary>{view}</details>'
 
 
-RUN_PRIMARY = frozenset(
-    {"distance_m", "timer_s", "heart_rate_bpm", "cadence_spm", "power_w", "elevation_gain_m"}
-)
+def running_readings(
+    values: dict[str, float], pace: float | None, load: str
+) -> tuple[dict[str, tuple[str, str]], tuple[str, ...]]:
+    specifications = (
+        ("Afstand", "distance_m", distance),
+        ("Gemiddeld tempo", "pace_s_per_km", per_km),
+        ("Timertijd", "timer_s", duration),
+        ("Tijd in beweging", "moving_s", duration),
+        ("Verstreken tijd", "elapsed_s", duration),
+        ("Gemiddelde hartslag", "heart_rate_bpm", lambda n: measure(n, "bpm")),
+        ("Hoogste hartslag", "max_heart_rate_bpm", lambda n: measure(n, "bpm")),
+        ("Gemiddeld vermogen", "power_w", lambda n: measure(n, "W")),
+        ("Hoogste vermogen", "max_power_w", lambda n: measure(n, "W")),
+        ("Cadans", "cadence_spm", lambda n: measure(n, "spm")),
+        ("Hoogste cadans", "max_cadence_spm", lambda n: measure(n, "spm")),
+        ("Hoogtemeters stijgen", "elevation_gain_m", lambda n: measure(n, "m")),
+        ("Hoogtemeters dalen", "elevation_loss_m", lambda n: measure(n, "m")),
+        ("Paslengte", "step_length_m", lambda n: measure(n, "m", 2)),
+        ("Grondcontacttijd", "ground_contact_ms", lambda n: measure(n, "ms")),
+        ("Verticale oscillatie", "vertical_oscillation_mm", lambda n: measure(n, "mm", 1)),
+        ("Verticale ratio", "vertical_ratio_pct", lambda n: measure(n, "%", 1)),
+        ("Aeroob trainingseffect", "aerobic_training_effect", lambda n: measure(n, "", 1)),
+        ("Anaeroob trainingseffect", "anaerobic_training_effect", lambda n: measure(n, "", 1)),
+    )
+    if pace is not None:
+        values = {**values, "pace_s_per_km": pace}
+    readings = {
+        key: (label, reading_html(formatter(values[key])))
+        for label, key, formatter in specifications
+        if key in values
+    }
+    if load:
+        readings["activity_training_load"] = ("Trainingsbelasting", load)
+    primary = (
+        "distance_m",
+        "pace_s_per_km",
+        "moving_s" if values.get("moving_s") else "timer_s",
+        "heart_rate_bpm",
+        "power_w",
+        "cadence_spm",
+    )
+    return readings, primary
 
 
 def run_detail(
@@ -5421,52 +5711,40 @@ def run_detail(
     classification: Classification | None = None,
     analysis: dict[str, Any] | None = None,
     shortcut: str = "",
+    saved_analysis: str = "",
 ) -> str:
     run_id = payload["activity_id"]
     classification = classification or Classification()
     title = RUN_NAMES.get(payload["activity_type"], "Hardlopen")
-    metrics = payload["metrics"]
-    speed = payload["average_pace_s_per_km"]["value"]
-    specifications = (
-        ("Afstand", "distance_m", distance),
-        ("Timertijd", "timer_s", duration),
-        ("Tijd in beweging", "moving_s", duration),
-        ("Verstreken tijd", "elapsed_s", duration),
-        ("Gemiddelde hartslag", "heart_rate_bpm", lambda n: measure(n, "bpm")),
-        ("Gemiddeld vermogen", "power_w", lambda n: measure(n, "W")),
-        ("Cadans", "cadence_spm", lambda n: measure(n, "spm")),
-        ("Hoogtemeters stijgen", "elevation_gain_m", lambda n: measure(n, "m")),
-        ("Hoogtemeters dalen", "elevation_loss_m", lambda n: measure(n, "m")),
-        ("Paslengte", "step_length_m", lambda n: measure(n, "m", 2)),
-        ("Grondcontacttijd", "ground_contact_ms", lambda n: measure(n, "ms")),
-        ("Verticale oscillatie", "vertical_oscillation_mm", lambda n: measure(n, "mm", 1)),
-        ("Verticale ratio", "vertical_ratio_pct", lambda n: measure(n, "%", 1)),
-        ("Aeroob trainingseffect", "aerobic_training_effect", lambda n: measure(n, "", 1)),
-        ("Anaeroob trainingseffect", "anaerobic_training_effect", lambda n: measure(n, "", 1)),
+    start = payload["start_time"]
+    readings, primary = running_readings(
+        {
+            key: entry["value"]
+            for key, entry in payload["metrics"].items()
+            if entry["value"] is not None
+        },
+        payload["average_pace_s_per_km"]["value"],
+        load,
     )
-    summary = f"<div><dt>Gemiddeld tempo</dt><dd>{reading_html(per_km(speed))}</dd></div>"
-    summary += "".join(
-        f"<div><dt>{text(label)}</dt><dd>{reading_html(formatter(metrics[key]['value']))}</dd></div>"
-        for label, key, formatter in specifications
-        if key in metrics and key in RUN_PRIMARY
-    )
-    if load:
-        summary += f"<div><dt>Trainingsbelasting</dt><dd>{load}</dd></div>"
-    dynamics = "".join(
-        f"<div><dt>{text(label)}</dt><dd>{formatter(metrics[key]['value'])}</dd></div>"
-        for label, key, formatter in specifications
-        if key in metrics and key not in RUN_PRIMARY
-    )
-    dynamics_panel = (
-        f'<section class="panel"><h2>Loopdynamiek en trainingseffect</h2><dl class="metrics">{dynamics}</dl></section>'
-        if dynamics
-        else ""
+    summary, charts, secondary = activity_sections(
+        payload,
+        start,
+        zone,
+        "running",
+        analysis,
+        readings,
+        primary,
     )
     confidence = {
         "recorded": "Uit Garmin",
         "inferred": "Afgeleid uit de opname",
         "unknown": "Te weinig aanwijzingen voor een type",
     }[classification.confidence]
+    classification_html = (
+        f'<p class="insight">{text(CLASSIFICATIONS[classification.kind])} <span class="muted">· <span>{text(confidence)}</span></span></p>'
+        if classification.confidence != "unknown"
+        else ""
+    )
     notes = []
     if "bootstrap_summary" in payload["warnings"]:
         notes.append(
@@ -5477,10 +5755,15 @@ def run_detail(
     notes.extend(
         text(RUN_WARNINGS.get(warning, f"Waarschuwing: {warning}"))
         for warning in payload["warnings"]
-        if warning != "bootstrap_summary"
+        if warning not in {"bootstrap_summary", "decoupling_ineligible"}
     )
     warnings = (
         f'<ul class="message">{"".join(f"<li>{note}</li>" for note in notes)}</ul>' if notes else ""
+    )
+    trend_note = (
+        f'<p class="muted">{text(RUN_WARNINGS["decoupling_ineligible"])}</p>'
+        if "decoupling_ineligible" in payload["warnings"]
+        else ""
     )
     history = [
         (
@@ -5508,18 +5791,18 @@ def run_detail(
     comparison_view = ""
     if comparison and comparison["sample_count"]:
         comparison_view = f'<p class="muted">{text(comparison["sample_count"])} vergelijkbare hardlooptrainingen · Mediaan tempo {per_km(comparison["median_pace_s_per_km"])} · Mediaan hartslag {measure(comparison["median_hr_bpm"], "bpm")}</p>'
-    charts = timeline(payload, payload["start_time"], zone, analysis=analysis)
+    splits = activity_split_section(payload, "running", analysis)
     return layout(
         title,
-        f"""<a class="back" href="/activities">Alle activiteiten</a><div class="heading"><div><h1>{text(title)}</h1>
-<p class="insight">{CLASSIFICATIONS[classification.kind]} <span class="muted">· {confidence}</span></p>
-<p class="muted">{text(clock_time(payload["start_time"], zone))}</p>{shortcut}</div>
+        f"""<article class="activity-detail"><a class="back" href="/activities">Alle activiteiten</a><div class="heading activity-hero"><div><h1>{text(title)}</h1>
+<p class="muted">{text(clock_time(start, zone))}</p>{classification_html}{shortcut}</div></div>
+{summary}{saved_analysis}
+<details class="activity-actions"><summary>Activiteitopties</summary>
 <div class="form-actions"><a class="button secondary" href="/runs/{run_id}">Vernieuwen</a>
-<a class="button secondary" href="/health?date={parse_time(payload["start_time"]).astimezone(zone).date().isoformat()}">Gezondheid op deze dag</a>
-<a class="button secondary" href="/runs/{run_id}.json">JSON downloaden</a>{timeline_link(charts)}</div></div>
-<section class="panel"><h2>Metingen</h2><dl class="metrics">{summary}</dl></section>
-{training}{charts}{trend_view}{lap_panel(payload)}{dynamics_panel}{comparisons}{recording_table(payload)}
-<details class="panel"><summary>Importstatus en eerder trainingsvolume</summary>{warnings}{import_status}{table(("Dagen", "Hardlooptrainingen", "Afstand", "Tijd"), history)}{comparison_view}<p class="muted">Garmin-activiteit {text(run_id)}</p></details>""",
+<a class="button secondary" href="/health?date={parse_time(start).astimezone(zone).date().isoformat()}">Gezondheid op deze dag</a>
+<a class="button secondary" href="/runs/{run_id}.json">JSON downloaden</a>{timeline_link(charts)}</div></details>
+{warnings}{training}{splits}{charts}{secondary}{trend_view}{lap_panel(payload)}{comparisons}{recording_table(payload)}
+<details class="panel"><summary>Importstatus en eerder trainingsvolume</summary>{import_status}{trend_note}{table(("Dagen", "Hardlooptrainingen", "Afstand", "Tijd"), history)}{comparison_view}<p class="muted">Garmin-activiteit {text(run_id)}</p></details></article>""",
     )
 
 
@@ -6034,28 +6317,31 @@ class Handler(BaseHTTPRequestHandler):
                         zone,
                         status,
                         similar_runs(payload, previous, zone, classification),
-                        stored_analysis + planned_match + training,
+                        planned_match + training,
                         load_summary,
                         classification,
                         analyses,
                         analysis_shortcut(chatgpt_analysis, zone),
+                        stored_analysis,
                     )
                 )
             else:
                 title = RUN_NAMES.get(run["kind"], "Hardlopen")
                 started = datetime.fromtimestamp(run["started"], UTC).isoformat()
-                load_view = (
-                    '<section class="panel"><h2>Trainingsbelasting</h2>'
-                    f"<p>{load_summary}</p></section>"
-                    if load_summary
-                    else ""
+                metrics = json.loads(run["metrics"] or "{}")
+                speed = metrics.get("speed_mps", 0)
+                readings, primary = running_readings(
+                    metrics, 1000 / speed if speed >= 0.1 else None, load_summary
+                )
+                summary, _, secondary = activity_sections(
+                    None, started, zone, "running", analyses, readings, primary
                 )
                 self.reply(
                     layout(
                         title,
-                        f"""<a class="back" href="/activities">Alle activiteiten</a><div class="heading">
+                        f"""<article class="activity-detail"><a class="back" href="/activities">Alle activiteiten</a><div class="heading activity-hero">
 <div><h1>{text(title)}</h1><p class="muted">{text(clock_time(started, zone))} · Garmin-activiteit {activity_id}</p>{analysis_shortcut(chatgpt_analysis, zone)}</div>
-<a class="button secondary" href="/runs/{activity_id}">Vernieuwen</a></div>{status}{load_view}{stored_analysis}{training}""",
+<a class="button secondary" href="/runs/{activity_id}">Vernieuwen</a></div>{summary}{stored_analysis}{status}{training}{secondary}</article>""",
                     )
                 )
 
@@ -6283,8 +6569,10 @@ class Handler(BaseHTTPRequestHandler):
             listing_error=listing_error,
             running=False,
         )
-        training = chatgpt_analysis_panel(chatgpt_analysis, zone, self.server.csrf, running=False)
-        training += training_panel(
+        saved_analysis = chatgpt_analysis_panel(
+            chatgpt_analysis, zone, self.server.csrf, running=False
+        )
+        training = training_panel(
             activity_id,
             analyses,
             training_request_path(config.data, activity_id).is_file()
@@ -6293,6 +6581,7 @@ class Handler(BaseHTTPRequestHandler):
             zone,
             running=False,
             retry_at=garmin_retry_at,
+            sport=stored_sport(activity),
         )
         self.reply(
             activity_detail(
@@ -6303,6 +6592,7 @@ class Handler(BaseHTTPRequestHandler):
                 scores,
                 analysis_shortcut(chatgpt_analysis, zone),
                 analyses,
+                saved_analysis,
             )
         )
 

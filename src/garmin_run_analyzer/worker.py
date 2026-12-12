@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from .activity_recording import activity_distance
 from .config import AppError, Config
 from .fit import FitRun, parse_activity
 from .garmin import Activity, Run, Source, garmin_source
@@ -483,6 +484,9 @@ class Worker:
             report["interval_workout"] = fit.interval_workout
             report["heart_rate_time"] = {str(bpm): seconds for bpm, seconds in histogram.items()}
             report["heart_rate_timer_s"] = timer
+            report["distance_recording"] = activity_distance(
+                fit, self.cfg.bin_seconds, running=running
+            )
             if running:
                 report["elevation"] = elevation_bins(fit, self.cfg.bin_seconds)
                 report["elevation_bin_s"] = self.cfg.bin_seconds

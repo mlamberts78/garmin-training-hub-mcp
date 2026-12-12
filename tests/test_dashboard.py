@@ -570,7 +570,8 @@ def test_dashboard_run_details_and_download(tmp_path, monkeypatch):
         assert "Tijdlijn hardlooptraining" in detail and 'data-track="1"' in detail
         assert 'href="#activity-timeline">Naar grafieken' in detail
         assert 'data-label="Cadans" data-unit="spm"' in detail
-        assert "Loopdynamiek (3 grafieken)" in detail
+        assert "<h2>Loopdynamiek</h2>" in detail
+        assert len(re.findall(r'data-track="[6-9]"', detail)) == 3
         assert (
             "chart-tooltip" in detail
             and "&quot;timezone&quot;:&quot;Europe/Amsterdam&quot;" in detail
@@ -719,9 +720,10 @@ def test_english_activity_localizes_measurements_and_preserves_saved_data(tmp_pa
         )
         status, _, page = request(server, f"/runs/{run.id}?lang=en")
         assert status == 200
-        assert "<h2>Measurements</h2>" in page
+        assert '<h2 class="visually-hidden">Measurements</h2>' in page
         assert 'data-label="Cadence" data-unit="spm"' in page
-        assert "Running dynamics (3 charts)" in page
+        assert "<h2>Running dynamics</h2>" in page
+        assert "<summary>Read full analysis</summary>" in page
         assert "0.36 km" in page
         assert "<h3>Gezondheid</h3>" in page
         status, _, payload = request(server, f"/runs/{run.id}.json?lang=en")
@@ -747,13 +749,17 @@ def test_timeline_only_plots_running_dynamics_with_repeat_measurements():
             ],
         },
     }
-    chart = timeline(payload, START.isoformat(), ZoneInfo("Europe/Amsterdam"))
-    assert "Loopdynamiek (1 grafiek)" in chart
+    chart, keys = timeline(payload, START.isoformat(), ZoneInfo("Europe/Amsterdam"))
+    assert "<h2>Loopdynamiek</h2>" in chart
+    assert "vertical_ratio_pct" in keys and "step_length_m" not in keys
     assert 'data-label="Verticale ratio" data-unit="%" data-decimals="1"' in chart
     assert 'data-label="Paslengte"' not in chart
     data = json.loads(unescape(re.search(r'data-timeline="([^"]+)', chart)[1]))
     assert [point[9] for point in data["points"]] == [7.8, None, 8.6]
-    assert timeline(payload, START.isoformat(), ZoneInfo("Europe/Amsterdam"), sport="cycling") == ""
+    assert timeline(payload, START.isoformat(), ZoneInfo("Europe/Amsterdam"), sport="cycling") == (
+        "",
+        set(),
+    )
 
 
 def test_dashboard_queues_summary_details_without_hiding_run(tmp_path, monkeypatch):

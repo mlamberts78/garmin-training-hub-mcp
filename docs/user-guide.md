@@ -22,6 +22,10 @@ If your latest workout is missing, sync the device with Garmin Connect and choos
 
 Use **Activities** to filter by sport and data quality. Open a session for recorded laps, time-series charts, training effects, zone time, and, where available, a comparison with structured workout steps. Running charts can show pace and running dynamics. Cycling uses speed and cadence in rpm. Rowing uses pace per 500 m and stroke rate. Heart rate, power, and elevation appear where recorded and relevant.
 
+On a phone, the activity opens with the key measurements in two columns. If a ChatGPT analysis was saved, select **Read full analysis** below the preview. In **Kilometre splits** or **Recorded laps**, longer bars represent faster recorded splits. The fastest split fills the bar. The detailed FIT laps remain available in **Laps**.
+
+Charts use distance when the imported FIT recording contains a reliable cumulative distance series. Recordings without that series, including older imports and indoor sessions without measured distance, use elapsed time. The pace chart puts faster values higher. Tap or use the arrow keys to inspect a point, or enlarge an individual chart. **Show elevation on charts** adds the measured elevation profile where available on its own vertical scale. Zone bars show the share of recorded zone time. Open the zone details for the thresholds and data coverage.
+
 The analysis distinguishes recorded samples, derived values, and incomplete coverage. A lap's average within its target range tells you about the average, while time in range needs a recording with the appropriate samples. FIT laps without a matching step index may be excluded from a planned-versus-recorded comparison.
 
 ## Compare training and performance

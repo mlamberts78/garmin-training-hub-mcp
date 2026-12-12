@@ -35,6 +35,7 @@ class FitRun:
     interval_workout: bool
     lap_step_indexes: list[int | None] = field(default_factory=list)
     elevations: list[tuple[float, float]] = field(default_factory=list)
+    distances: list[tuple[float, float]] = field(default_factory=list)
 
 
 def unpack(data: bytes, limit: int) -> bytes:
@@ -176,6 +177,7 @@ def decode(data: bytes, *, running: bool = True, sport: str = "other") -> FitRun
     lap_step_indexes: list[int | None] = []
     records: list[tuple[float, Metrics]] = []
     elevations: list[tuple[float, float]] = []
+    distances: list[tuple[float, float]] = []
     events: list[tuple[float, bool]] = []
     workout = False
     count = 0
@@ -207,6 +209,8 @@ def decode(data: bytes, *, running: bool = True, sport: str = "other") -> FitRun
                 )
             ) is not None:
                 elevations.append((when, height))
+            if (metres := number(message.get("distance"), 0, 2_000_000)) is not None:
+                distances.append((when, metres))
         elif kind == 21:
             when = timestamp(message.get("timestamp"))
             event = message.get("event_type")
@@ -237,7 +241,9 @@ def decode(data: bytes, *, running: bool = True, sport: str = "other") -> FitRun
                 metrics.pop(key, None)
     if not all(key in summary for key in ("elapsed_s", "timer_s")):
         raise AppError("fit_invalid")
-    return FitRun(start, summary, laps, records, events, workout, lap_step_indexes, elevations)
+    return FitRun(
+        start, summary, laps, records, events, workout, lap_step_indexes, elevations, distances
+    )
 
 
 if __name__ == "__main__":

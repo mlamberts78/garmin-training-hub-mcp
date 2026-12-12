@@ -1476,5 +1476,16 @@
   "Lezen": "Read",
   "Verbergen": "Hide",
   "Bibliotheek": "Library",
-  "Voorkeuren": "Preferences"
+  "Voorkeuren": "Preferences",
+  "Volledige analyse lezen": "Read full analysis",
+  "Kilometersplits": "Kilometre splits",
+  "Opgenomen rondes": "Recorded laps",
+  "Een langere balk betekent sneller. De snelste tussentijd vult de hele balk.": "Longer bars mean faster splits. The fastest split fills the bar.",
+  "Trainingseffect en belasting": "Training effect and load",
+  "Hoogteprofiel op grafieken": "Show elevation on charts",
+  "Meetpunten en grafiekdetails": "Samples and chart details",
+  "Trainingsdoel": "Target",
+  "Activiteitopties": "Activity options",
+  "Hartslag gemeten tijdens {0} van {1} timertijd.": "Heart rate recorded for {0} of {1} timer time.",
+  "{0} · Gebruik de pijltjestoetsen": "{0} · Use the arrow keys"
 }

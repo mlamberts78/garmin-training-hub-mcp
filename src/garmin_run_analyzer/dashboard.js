@@ -451,8 +451,15 @@ function addExpandButton(node, heading) {
   node.append(button);
 }
 
+function openLinkedActivityAnalysis() {
+  const analysis = document.querySelector("#chatgpt-analysis details");
+  if (analysis && location.hash === "#chatgpt-analysis") analysis.open = true;
+}
+window.addEventListener("hashchange", openLinkedActivityAnalysis);
+openLinkedActivityAnalysis();
+
 for (const timeline of document.querySelectorAll("[data-timeline]")) {
-  const { interval, points, laps, start, timezone, intervals = [] } = JSON.parse(timeline.dataset.timeline);
+  const { interval, points, laps, start, timezone, intervals, distance, length } = JSON.parse(timeline.dataset.timeline);
   const output = timeline.querySelector("output");
   const instructions = output.textContent;
   const tracks = Array.from(timeline.querySelectorAll("canvas"));
@@ -465,6 +472,16 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
   const timestamp = dateTimeFormat(timezone);
   const origin = Date.parse(start);
   const end = points.at(-1)[0] + interval;
+  const axisEnd = length ?? end;
+  const distanceByOffset = new Map(points.map(([offset], index) => [offset, distance[index]]));
+  const coordinate = (offset) => length ? distanceByOffset.get(offset) : offset;
+  const km = new Intl.NumberFormat(dashboardLocale, {maximumFractionDigits: 2});
+  const elevationOverlay = timeline.querySelector("[data-elevation-overlay]");
+  const elevations = points.map((point) => point[4]).filter((value) => value !== null);
+  const baseHeight = Math.min(...elevations);
+  const elevationRange = Math.max(40, Math.max(...elevations) - baseHeight);
+  const metricColors = ["", "track-4", "track-2", "track-5", "elevation", "track-9",
+    "track-6", "track-6", "track-6", "track-6"];
   const margin = { left: 50, right: 12, top: 10, bottom: 23 };
   let selected = null;
 
@@ -496,7 +513,7 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
     const padding = Math.max(minimumPadding, (upper - lower) * 0.1);
     const min = track === 4 ? lower - padding : Math.max(0, lower - padding);
     const max = upper + padding;
-    const x = (seconds) => startX + width * seconds / end;
+    const x = (position) => startX + width * position / axisEnd;
     const y = (value) => {
       const fraction = (value - min) / (max - min);
       return margin.top + height * (isPace(track) ? fraction : 1 - fraction);
@@ -509,9 +526,11 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
       context.stroke();
     }
 
-    for (const [begin, finish, work] of intervals) {
-      context.fillStyle = chartColor(work ? "work" : "rest");
-      context.fillRect(x(begin), margin.top, Math.max(0, x(Math.min(end, finish)) - x(begin)), height);
+    if (!length) {
+      for (const [begin, finish, work] of intervals) {
+        context.fillStyle = chartColor(work ? "work" : "rest");
+        context.fillRect(x(begin), margin.top, Math.max(0, x(Math.min(end, finish)) - x(begin)), height);
+      }
     }
     context.font = chartFont();
     context.fillStyle = chartColor("text");
@@ -521,34 +540,43 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
       gridLine(context, reading(track, value), startX, startX + width, y(value));
     }
     const capacity = Math.max(2, Math.floor(width / 64));
-    const step = [15, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 5400, 7200, 10800]
-      .find((value) => end / value <= capacity) ?? 14400;
+    const steps = length ? [25, 50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000]
+      : [15, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 5400, 7200, 10800];
+    const step = steps.find((value) => axisEnd / value <= capacity) ?? Math.ceil(axisEnd / capacity);
     const ticks = [];
-    for (let seconds = 0; seconds <= end; seconds += step) {
-      ticks.push({ index: seconds, main: elapsedLabel(seconds, step), sub: "" });
+    for (let position = 0; position <= axisEnd; position += step) {
+      ticks.push({ index: position, main: length ? `${km.format(position / 1000)} km` : elapsedLabel(position, step), sub: "" });
     }
     drawAxisTicks(context, ticks, x, startX, startX + width, bottom);
 
     context.strokeStyle = chartColor("marker");
     context.setLineDash([3, 4]);
-    for (const lap of laps) {
+    for (const lap of length ? [] : laps) {
       if (lap >= 0 && lap <= end) line(x(lap), margin.top, x(lap), bottom);
     }
     context.setLineDash([]);
 
-    // Recorded runs without gaps; a gap longer than the interval starts a new run.
-    const color = chartColor(`track-${track}`);
-    const runs = [];
-    let previous = null;
-    for (const point of points) {
-      if (point[track] === null) {
-        previous = null;
-        continue;
+    function connectedRuns(index, ordinate) {
+      const runs = [];
+      let previous = null;
+      for (const point of points) {
+        if (point[index] === null) {
+          previous = null;
+          continue;
+        }
+        if (previous === null || point[0] - previous[0] > interval) runs.push([]);
+        runs.at(-1).push([x(coordinate(point[0])), ordinate(point[index])]);
+        previous = point;
       }
-      if (previous === null || point[0] - previous[0] > interval) runs.push([]);
-      runs.at(-1).push([x(point[0]), y(point[track])]);
-      previous = point;
+      return runs;
     }
+
+    if (elevationOverlay?.checked && [1, 2, 3, 5].includes(track)) {
+      const elevationY = (value) => bottom - height * (0.08 + 0.30 * (value - baseHeight) / elevationRange);
+      fillArea(context, connectedRuns(4, elevationY), bottom - height * 0.38, bottom, chartColor("elevation"));
+    }
+    const color = chartColor(metricColors[track]);
+    const runs = connectedRuns(track, y);
     fillArea(context, runs, margin.top, bottom, color);
     context.strokeStyle = color;
     context.fillStyle = color;
@@ -570,7 +598,7 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
     if (selected !== null) {
       const sample = points.findLast((point) => point[0] <= selected);
       const recorded = sample && sample[track] !== null && selected < sample[0] + interval;
-      drawPointer(context, x(selected), margin.top, bottom, recorded ? [[y(sample[track]), color]] : []);
+      drawPointer(context, x(coordinate(selected)), margin.top, bottom, recorded ? [[y(sample[track]), color]] : []);
     }
   }
 
@@ -579,7 +607,8 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
     const sample = points.findLast((point) => point[0] <= position);
     const recorded = sample && position < sample[0] + interval;
     const offset = recorded ? sample[0] : position;
-    const when = `${timestamp.format(origin + offset * 1000)} · ${clockLabel(offset)} ${ui("verstreken", "elapsed")}`;
+    const atDistance = length ? ` · ${km.format(coordinate(offset) / 1000)} km` : "";
+    const when = `${timestamp.format(origin + offset * 1000)} · ${clockLabel(offset)} ${ui("verstreken", "elapsed")}${atDistance}`;
     const track = Number(canvas.dataset.track);
     const detail = recorded ? `${specs[track].label}: ${label(track, sample[track])}` : ui("Geen meetpunten", "No readings");
     if (selected !== offset) {
@@ -592,7 +621,7 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
         }).join(" · ")}`
         : `${when} · ${detail}`;
     }
-    const x = margin.left + (canvas.clientWidth - margin.left - margin.right) * offset / end;
+    const x = margin.left + (canvas.clientWidth - margin.left - margin.right) * coordinate(offset) / axisEnd;
     for (const view of tracks) {
       if (view !== canvas) showTooltip(view, null);
     }
@@ -612,7 +641,14 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
       const bounds = canvas.getBoundingClientRect();
       const fraction = (event.clientX - bounds.left - margin.left)
         / (bounds.width - margin.left - margin.right);
-      select(canvas, end * fraction);
+      if (length) {
+        const target = length * fraction;
+        const nearest = distance.reduce((best, value, index) =>
+          Math.abs(value - target) < Math.abs(distance[best] - target) ? index : best, 0);
+        select(canvas, points[nearest][0]);
+      } else {
+        select(canvas, end * fraction);
+      }
     }
     let touch = null;
     canvas.addEventListener("pointerdown", (event) => {
@@ -644,13 +680,20 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
         select(canvas, event.key === "Home" ? points[0][0] : points.at(-1)[0]);
       } else {
         const direction = event.key === "ArrowRight" ? 1 : -1;
-        select(canvas, selected === null ? points[0][0] : selected + direction * interval);
+        const current = points.findIndex(([offset]) => offset === selected);
+        const next = points[Math.min(points.length - 1, Math.max(0, current + direction))][0];
+        select(canvas, length ? next : (selected === null ? points[0][0] : selected + direction * interval));
       }
     });
   }
   timeline.hidden = false;
-  addExpandButton(timeline, timeline.querySelector("h2"));
-  new ResizeObserver(() => tracks.forEach(draw)).observe(timeline);
+  const observer = new ResizeObserver((entries) => entries.forEach(({target}) => draw(target.querySelector("canvas"))));
+  for (const canvas of tracks) {
+    const card = canvas.closest(".activity-track");
+    addExpandButton(card, card.querySelector("h3"));
+    observer.observe(card);
+  }
+  elevationOverlay?.addEventListener("change", () => tracks.forEach(draw));
   onThemeChange(() => tracks.forEach(draw));
 }
 

@@ -67,6 +67,7 @@
   --chart-track-7: #c75a2a;
   --chart-track-8: #5f8a1f;
   --chart-track-9: #b0408a;
+  --chart-elevation: #717780;
   --chart-stack-1: #2f63c9;
   --chart-stack-2: #1f8a64;
   --chart-stack-3: #8a4fc7;
@@ -134,6 +135,7 @@
   --chart-track-7: #ffa889;
   --chart-track-8: #c5e28c;
   --chart-track-9: #f6b6e0;
+  --chart-elevation: #a1a1a6;
   --chart-stack-1: #78aaff;
   --chart-stack-2: #74efbf;
   --chart-stack-3: #caafff;
@@ -344,7 +346,6 @@ button.vo2-profile-link:hover { background: none; }
 .import-state h2 { margin-bottom: 0.35rem; }
 .timeline h2 { margin-bottom: 0.4rem; }
 .timeline-value { display: block; min-height: 1.6rem; margin-top: 0.55rem; color: var(--accent); }
-.timeline-dynamics { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: .75rem; }
 .chart h3 { font-size: 0.95rem; margin-block: 0.8rem 0.25rem; }
 .chart-note { margin-block: 0.2rem 0.7rem; font-size: 0.875rem; }
 .chart-frame { position: relative; }
@@ -354,16 +355,12 @@ canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: no
 .chart, .timeline { position: relative; }
 .chart h3 { padding-inline-end: 2.65rem; min-height: 1.5rem; }
 .chart-expand { position: absolute; top: .45rem; right: 0; min-height: 2rem; min-width: 2rem; padding: .1rem; font-size: 1.08rem; line-height: 1; }
-.timeline .chart-expand { top: 1.1rem; right: 1.2rem; }
-.timeline h2 { padding-inline-end: 6rem; }
 .chart-dialog { width: min(96vw, 90rem); max-width: none; max-height: 94vh; padding: 1rem 1.2rem 1.4rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: inherit; }
 .chart-dialog::backdrop { background: var(--backdrop); }
 .chart-close { position: absolute; top: 1rem; right: 1.2rem; z-index: 2; }
 .chart-dialog .chart-expand { display: none; }
 .chart-dialog .chart h3 { margin-top: .4rem; font-size: 1.1rem; }
 .chart-dialog .chart canvas { height: min(65vh, 34rem); }
-.chart-dialog .timeline { margin: 0; padding: 0; border: 0; }
-.chart-dialog .timeline canvas { height: max(9rem, calc((90vh - 14rem) / 4)); }
 body:has(.chart-dialog[open]) { overflow: hidden; }
 .chart-tooltip {
   position: absolute;
@@ -1067,4 +1064,88 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   .content:has(> .planner-calendar-panel) .period-picker .tabs a:not([data-period="week"], [data-period="month"]) { display: none; }
   .content:has(> .planner-calendar-panel) .period-picker .period-picker-actions { margin-top: .1rem; font-size: .84rem; }
   .content:has(> .planner-calendar-panel) .period-picker .period-picker-actions a { min-height: 2.25rem; }
+}
+
+.activity-hero { margin-block: .4rem 1rem; }
+.activity-actions { margin-bottom: .8rem; }
+.activity-actions .form-actions { justify-content: flex-start; gap: .45rem; }
+.activity-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1rem;
+  margin: 0 0 1.35rem;
+  padding: .8rem 0 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+.activity-kpis > div { min-width: 0; }
+.activity-kpis dt { color: var(--muted); font-size: .88rem; line-height: 1.25; }
+.activity-kpis dd { margin: .15rem 0 0; font-size: clamp(1.45rem, 5vw, 2rem); font-weight: 720; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.activity-kpis .unit { font-size: .67em; }
+.activity-analysis-card { background: var(--accent-light); border-inline-start: .2rem solid var(--accent); }
+.activity-analysis-card h2 { margin-bottom: .15rem; }
+.activity-analysis-card > .muted { font-size: .82rem; }
+.activity-analysis-card:has(details[open]) .activity-analysis-preview { display: none; }
+.activity-analysis-card details form { margin-top: 1rem; }
+.activity-detail-section, .activity-track, .activity-zone-section {
+  padding: 1.1rem 0;
+  border-top: 1px solid var(--border);
+}
+.activity-detail-section h2, .activity-zone-section h2, .activity-dynamics h2 { font-size: 1.3rem; }
+.activity-track h3 { margin-top: 0; min-height: 2.75rem; align-content: center; font-size: 1.35rem; letter-spacing: -.025em; }
+.activity-track h3 span { font-size: .67em; font-weight: 500; }
+.activity-track canvas { height: 13rem; }
+.activity-track .chart-expand { top: 1rem; min-width: 2.75rem; min-height: 2.75rem; }
+.chart-dialog .activity-track { border-top: 0; padding-top: 0; }
+.chart-dialog .activity-track h3 { padding-inline-end: 6rem; }
+.activity-dynamics { padding-top: 1rem; border-top: 1px solid var(--border); }
+.activity-dynamics > .activity-track:first-of-type { border: 0; padding-top: .25rem; }
+.activity-stats { margin: .4rem 0 0; }
+.activity-stats > div { display: flex; align-items: baseline; justify-content: space-between; gap: .55rem 1.2rem; padding: .55rem 0; border-top: 1px solid var(--border); }
+.activity-stats dt { color: var(--muted); }
+.activity-stats dd { margin: 0; text-align: end; font-weight: 650; }
+.activity-elevation-toggle { display: inline-flex; align-items: center; gap: .55rem; min-height: 2.75rem; }
+.activity-timeline > .timeline-value { font-size: .85rem; min-height: 0; margin-block: .2rem; }
+.activity-timeline > .timeline-coverage { margin-bottom: 1rem; }
+.activity-detail :is(summary, .back) { min-height: 2.75rem; align-content: center; }
+.activity-detail .back { display: inline-flex; align-items: center; margin-bottom: 0; }
+.activity-splits, .activity-zone-bars, .activity-efforts { list-style: none; margin: .65rem 0 0; padding: 0; }
+.activity-splits li, .activity-zone-bars li, .activity-efforts li {
+  display: grid;
+  align-items: center;
+  gap: .15rem .65rem;
+  padding: .55rem 0;
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.activity-splits li { grid-template-columns: minmax(4rem, auto) minmax(4.5rem, 1fr) minmax(3.2rem, auto) minmax(2.2rem, auto); }
+.activity-zone-bars li { grid-template-columns: minmax(5rem, auto) minmax(2rem, 1fr) minmax(4.5rem, auto); }
+.activity-efforts li { grid-template-columns: minmax(5rem, auto) minmax(4.5rem, 1fr) minmax(4.5rem, auto); }
+.activity-splits small, .activity-zone-bars small, .activity-efforts small { display: block; color: var(--muted); }
+.activity-zone-bars li > :last-child, .activity-splits li > :nth-child(n+3), .activity-efforts li > :last-child { text-align: end; }
+.activity-splits meter, .activity-zone-bars meter, .activity-efforts meter {
+  --activity-bar: var(--chart-track-4);
+  display: block;
+  width: 100%;
+  height: .55rem;
+  appearance: none;
+  background: var(--track);
+  border-radius: .2rem;
+}
+.activity-zone-bars meter { --activity-bar: var(--chart-track-2); height: .72rem; }
+.activity-efforts meter { --activity-bar: var(--chart-track-5); }
+.activity-efforts [data-intensity="WARMUP"] meter { --activity-bar: var(--chart-track-4); }
+.activity-efforts :is([data-intensity="RECOVERY"], [data-intensity="REST"]) meter { --activity-bar: var(--chart-track-6); }
+.activity-efforts [data-intensity="COOLDOWN"] meter { --activity-bar: var(--chart-elevation); }
+.activity-detail meter::-webkit-meter-bar { background: var(--track); border: 0; border-radius: .2rem; }
+.activity-detail meter::-webkit-meter-optimum-value { background: var(--activity-bar); border-radius: .2rem; }
+.activity-detail meter::-moz-meter-bar { background: var(--activity-bar); border-radius: .2rem; }
+
+@media (max-width: 42rem) {
+  .activity-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; }
+  .activity-track canvas { height: 15rem; }
+  .chart-dialog .activity-track canvas { height: min(60vh, 30rem); }
+  .activity-hero .analysis-shortcut { display: none; }
+  .activity-detail .button { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  .activity-splits, .activity-efforts { font-size: .88rem; }
+  .activity-analysis-card { padding: .9rem; }
 }
