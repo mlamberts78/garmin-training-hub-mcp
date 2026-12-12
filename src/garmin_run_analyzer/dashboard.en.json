@@ -1485,6 +1485,7 @@
   "Er zijn geen betrouwbare tussentijden per kilometer beschikbaar.": "Reliable kilometre splits are unavailable.",
   "Afstandsgegevens ophalen": "Fetch distance data",
   "Een langere balk betekent sneller. De snelste tussentijd vult de hele balk.": "Longer bars mean faster splits. The fastest split fills the bar.",
+  "Een langere balk betekent sneller binnen deze training.": "A longer bar means a faster split within this activity.",
   "Trainingseffect en belasting": "Training effect and load",
   "Hoogteprofiel op grafieken": "Show elevation on charts",
   "Meetpunten en grafiekdetails": "Samples and chart details",

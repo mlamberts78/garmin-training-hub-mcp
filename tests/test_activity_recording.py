@@ -46,6 +46,21 @@ def test_distance_splits_preserve_the_final_fraction_and_measured_statistics():
     assert 0 < widths[0] < widths[1] == 1
 
 
+def test_running_split_bars_use_the_activity_pace_range_and_keep_ties_equal():
+    entries = [
+        (index, {"distance_m": 1000, "speed_mps": 1000 / seconds})
+        for index, seconds in enumerate((345, 350, 330, 300, 330.2), 1)
+    ]
+    view = activity_split_section(entries, "running")
+    widths = [float(value) for value in re.findall(r'max="1" value="([^"]+)', view)]
+    assert 0.3 < widths[1] < widths[0] < widths[2] == widths[4] < widths[3] == 1
+    assert widths[3] - widths[1] > 0.6
+
+    near_tie = [(1, {"speed_mps": 1000 / 300}), (2, {"speed_mps": 1000 / 301})]
+    view = activity_split_section(near_tie, "running")
+    assert re.findall(r'max="1" value="([^"]+)', view) == ["1.00000", "0.93333"]
+
+
 def test_unreliable_splits_do_not_render_manual_laps_as_kilometres():
     fit = recorded_run()
     interrupted = replace(fit, distances=[(t, m) for t, m in fit.distances if not 200 <= t <= 230])

@@ -5344,11 +5344,23 @@ def activity_split_section(
         if altitude is None and "elevation_gain_m" in measures and "elevation_loss_m" in measures:
             altitude = measures["elevation_gain_m"] - measures["elevation_loss_m"]
         rows.append((index, measures, speed, altitude))
-    top_speed = max((speed for _, _, speed, _ in rows if speed), default=0)
+    speeds = [speed for _, _, speed, _ in rows if speed is not None and speed >= 0.1]
+    top_speed = max(speeds, default=0.0)
+    fastest_pace = pace_span = 0
+    if sport == "running" and speeds:
+        fastest_pace = round(1000 / top_speed)
+        # Match the displayed seconds and keep near-identical splits close together.
+        pace_span = max(10, round(1000 / min(speeds)) - fastest_pace)
     items = []
     for index, measures, speed, altitude in rows:
         heart = measures.get("heart_rate_bpm")
-        fill = speed / top_speed if speed is not None and top_speed else None
+        fill = None
+        if speed is not None and speed >= 0.1:
+            fill = (
+                1 - (2 / 3) * (round(1000 / speed) - fastest_pace) / pace_span
+                if pace_span
+                else speed / top_speed
+            )
         meter = (
             f'<meter min="0" max="1" value="{fill:.5f}" aria-hidden="true"></meter>'
             if fill is not None
@@ -5361,11 +5373,12 @@ def activity_split_section(
             f'<span class="split-heart">{measure(heart, "bpm") if heart is not None else ""}</span>'
             f'<span class="split-elevation">{height}</span></li>'
         )
-    scale = (
-        '<p class="muted">Een langere balk betekent sneller. De snelste tussentijd vult de hele balk.</p>'
-        if top_speed
-        else ""
+    scale_text = (
+        "Een langere balk betekent sneller binnen deze training."
+        if sport == "running"
+        else "Een langere balk betekent sneller. De snelste tussentijd vult de hele balk."
     )
+    scale = f'<p class="muted">{scale_text}</p>' if speeds else ""
     return f'<section class="activity-detail-section"><h2>{heading}</h2>{scale}<ol class="activity-splits">{"".join(items)}</ol></section>'
 
 
