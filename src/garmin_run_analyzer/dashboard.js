@@ -478,8 +478,6 @@ for (const chart of document.querySelectorAll("[data-workout-pace]")) {
     sum.push(sum.at(-1) + weight);
     return sum;
   }, [0]);
-  const colors = {WARMUP: "track-4", RECOVERY: "track-6", REST: "track-6", COOLDOWN: "elevation",
-    ACTIVE: "track-5", INTERVAL: "track-5"};
   const km = new Intl.NumberFormat(dashboardLocale, {maximumFractionDigits: 2});
   const left = 43;
   const top = 10;
@@ -505,12 +503,20 @@ for (const chart of document.querySelectorAll("[data-workout-pace]")) {
     for (let pace = minimum; pace <= maximum; pace += step) {
       gridLine(context, clockLabel(pace), left, width - right, y(pace));
     }
-    bars.forEach(({pace, intensity}, index) => {
+    const colors = ["pace-slow", "pace-mid", "pace-fast"].map(chartColor);
+    bars.forEach(({pace}, index) => {
       if (pace === null) return;
       const start = x(edges[index]);
       const width = x(edges[index + 1]) - start;
-      context.fillStyle = withAlpha(chartColor(colors[intensity] ?? "track-4"), index === selected ? 1 : .82);
-      context.fillRect(start, y(pace), Math.max(width * .65, width - 2), bottom - y(pace));
+      const shade = fastest === slowest ? 1 : Math.min(2, Math.floor(3 * (slowest - pace) / (slowest - fastest)));
+      const barWidth = Math.max(width * .65, width - 2);
+      const barTop = y(pace);
+      context.fillStyle = colors[shade];
+      context.fillRect(start, barTop, barWidth, bottom - barTop);
+      if (index === selected) {
+        context.strokeStyle = chartColor("text");
+        context.strokeRect(start, barTop, barWidth, bottom - barTop);
+      }
     });
     if (average !== null) {
       const position = y(average);

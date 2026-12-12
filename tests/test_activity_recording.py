@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo
 from garmin_run_analyzer.activity_recording import activity_distance
 from garmin_run_analyzer.dashboard import activity_split_section, activity_zone_bars, timeline
 from garmin_run_analyzer.fit import FitRun
+from garmin_run_analyzer.training import FRIEL_ZONE_LABELS, pace_zone_distribution
+from garmin_run_analyzer.web_components import heart_rate_ranges
 
 
 def recorded_run():
@@ -88,6 +90,20 @@ def test_distance_axis_uses_real_samples_and_falls_back_when_a_bin_is_missing():
 
 
 def test_zone_bars_use_recorded_time_and_retain_zeroes():
-    view = activity_zone_bars(["Under", "Zone 1", "Zone 2"], [120, 150], [60, 180, 0])
+    view = activity_zone_bars(
+        ["Under", "Zone 1", "Zone 2"], heart_rate_ranges([120, 150]), [60, 180, 0]
+    )
+    assert re.findall(r'<li class="([^"]+)', view) == ["z0", "z1", "z2"]
     assert re.findall(r'max="100" value="([^"]+)', view) == ["25.0000", "75.0000", "0.0000"]
     assert "120–149 bpm" in view and "3:00" in view
+
+
+def test_pace_zones_use_covered_time_and_assign_threshold_boundaries_once():
+    limits, seconds = pace_zone_distribution(
+        [(3.1, 25), (3.12, 60), (3.52, 50), (3.8, 15), (4, 45), (4.16, 20), (4.44, 5)],
+        4,
+    )
+    assert limits[3] == 250
+    assert seconds == [25, 60, 50, 15, 45, 20, 5]
+    html = activity_zone_bars(FRIEL_ZONE_LABELS, [""] * 7, seconds, friel=True)
+    assert re.findall(r'<li class="([^"]+)', html) == ["z1", "z2", "z3", "z4", "z5", "z5b", "z5c"]

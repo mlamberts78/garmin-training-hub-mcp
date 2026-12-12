@@ -81,6 +81,18 @@ def time_in_zones(fit: FitRun, floors: list[int]) -> list[float]:
     return zone_seconds(heart_rate_time(fit), floors)
 
 
+def pace_zone_distribution(
+    samples: list[tuple[float, float]], threshold_speed: float
+) -> tuple[list[float], list[float]]:
+    """Group covered interval time by the Friel running speed zone of each interval."""
+    # Use the lower speed bounds in Friel's TrainingPeaks guide as contiguous cutoffs.
+    floors = [threshold_speed * percent / 100 for percent in (78, 88, 95, 100, 104, 111)]
+    seconds = [0.0] * len(FRIEL_ZONE_LABELS)
+    for speed, covered in samples:
+        seconds[bisect_right(floors, speed)] += covered
+    return [1000 / speed for speed in floors], seconds
+
+
 def elevation_bins(fit: FitRun, interval: int) -> dict[str, float]:
     grouped: dict[int, list[float]] = {}
     for when, height in dict(fit.elevations).items():

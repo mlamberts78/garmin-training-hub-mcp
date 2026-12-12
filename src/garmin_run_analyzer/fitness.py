@@ -7,7 +7,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .config import Config
-from .garmin_threshold import saved_garmin_threshold
+from .garmin_threshold import measurement_day, saved_garmin_threshold
 from .normalize import number, rounded
 from .planner_preferences import PREFERENCES_KEY
 from .sports import stored_sport
@@ -49,6 +49,27 @@ FITNESS_UNITS = {
     "max_hr": "bpm",
     "fitness_age": "years",
 }
+
+
+def pace_zone_reference(
+    store: Store, started: float, zone: ZoneInfo, analysis: dict[str, Any] | None
+) -> tuple[float, date, str] | None:
+    """Choose a Garmin running threshold observed on or before the activity date."""
+    activity_day = datetime.fromtimestamp(started, zone).date()
+    analysis = analysis or {}
+    for key in ("threshold_speed_mps", "listing_threshold_speed_mps"):
+        if (speed := number(analysis.get(key), 0.5, 12)) is not None:
+            return speed, activity_day, "garmin_activity"
+    points = saved_garmin_threshold(store).get("points", {})
+    for key in sorted(points, reverse=True):
+        day = measurement_day(key)
+        speed = number(points[key].get("threshold_speed"), 0.5, 12)
+        if day is not None and day <= activity_day and speed is not None:
+            return speed, day, "garmin_connect"
+    for row in reversed(store.fitness_activities(started, running=True)):
+        if (speed := number(row["threshold_speed"], 0.5, 12)) is not None:
+            return speed, datetime.fromtimestamp(row["started"], zone).date(), "garmin_activity"
+    return None
 
 
 def vo2_rating(

@@ -733,14 +733,19 @@ def test_english_activity_localizes_measurements_and_preserves_saved_data(tmp_pa
 def test_running_training_chart_keeps_pace_when_garmin_zones_are_available(tmp_path, monkeypatch):
     sample = json.loads(Path("docs/examples/run.json").read_text())
     run = Run(sample["activity_id"], sample["activity_type"], START, {})
+    future = (START.date() + timedelta(days=2)).isoformat()
+    past = (START.date() - timedelta(days=2)).isoformat()
+    points = {future: {"threshold_speed": 5}}
     with configure(tmp_path, monkeypatch) as server:
         with open_store(tmp_path, write=True) as store:
             with store.db:
                 store.discover(run, START.timestamp())
                 store.finish(run.id, START.timestamp(), sample)
+                store.set_meta("workouts_running_threshold", json.dumps({"points": points}))
             store.export_pending()
         plain = request(server, f"/runs/{run.id}")[2].split('id="training-analysis"', 1)[1]
         assert "data-workout-pace" in plain and "min/km" in plain
+        assert "Geen Garmin-drempeltempo beschikbaar op of vóór de activiteitsdatum." in plain
         step = {
             "index": 0,
             "intensity": "INTERVAL",
@@ -774,6 +779,8 @@ def test_running_training_chart_keeps_pace_when_garmin_zones_are_available(tmp_p
             },
         ]
         with open_store(tmp_path, write=True) as store, store.db:
+            points[past] = {"threshold_speed": 4}
+            store.set_meta("workouts_running_threshold", json.dumps({"points": points}))
             store.save_training_analysis(
                 run.id,
                 START.timestamp(),
@@ -799,6 +806,10 @@ def test_running_training_chart_keeps_pace_when_garmin_zones_are_available(tmp_p
         assert data["average"] == 300
         assert "4:10 /km" in analysis and "4:10 – 6:40 /km" in analysis
         assert "Average across measured laps" in analysis and "km/h" not in analysis
+        assert "<span>Slower</span>" in analysis and "<span>Faster</span>" in analysis
+        zones = page.split("<h2>Pace zones</h2>", 1)[1].split("</section>", 1)[0]
+        assert "4:10 /km" in zones and "Garmin Connect estimate" in zones
+        assert 'class="z5c"' in zones and "Time with usable pace" in zones
 
 
 def test_dashboard_removes_prompt_editor(tmp_path, monkeypatch):

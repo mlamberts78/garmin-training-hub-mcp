@@ -35,11 +35,21 @@
   --pink: #b23a5c;
   --purple: #7448b5;
   --cyan: #127a8a;
-  --z1: #4f84d9;
-  --z2: #2f9e74;
-  --z3: #d1a118;
-  --z4: #e07a3a;
-  --z5: #d34c63;
+  --z0: #e89292;
+  --z1: #e27474;
+  --z2: #dc5b5b;
+  --z3: #d74242;
+  --z4: #ce2c2c;
+  --z5: #b52626;
+  --z5b: #9c2121;
+  --z5c: #821c1c;
+  --pace-z1: #85abe0;
+  --pace-z2: #6494d8;
+  --pace-z3: #437ed0;
+  --pace-z4: #2f6abc;
+  --pace-z5a: #295ca3;
+  --pace-z5b: #234e8b;
+  --pace-z5c: #1d4072;
   --band-poor: #d9534a;
   --band-fair: #e08a2c;
   --band-good: #3fa66a;
@@ -62,6 +72,9 @@
   --chart-track-2: #c4424b;
   --chart-track-3: #a86a00;
   --chart-track-4: #2f63c9;
+  --chart-pace-slow: var(--pace-z1);
+  --chart-pace-mid: var(--pace-z4);
+  --chart-pace-fast: var(--pace-z5c);
   --chart-track-5: #8a4fc7;
   --chart-track-6: #138787;
   --chart-track-7: #c75a2a;
@@ -107,11 +120,21 @@
   --pink: #ffa2ad;
   --purple: #c9a6ff;
   --cyan: #4fc3d9;
-  --z1: #8ab6fb;
-  --z2: #71e6bc;
-  --z3: #f2d077;
-  --z4: #f3a373;
-  --z5: #ffa2ad;
+  --z0: #f2c0c0;
+  --z1: #edabab;
+  --z2: #e99797;
+  --z3: #e48282;
+  --z4: #e06c6c;
+  --z5: #db5757;
+  --z5b: #d74242;
+  --z5c: #d22d2d;
+  --pace-z1: #b6cded;
+  --pace-z2: #9dbce7;
+  --pace-z3: #85abe0;
+  --pace-z4: #6c9ada;
+  --pace-z5a: #5489d4;
+  --pace-z5b: #3b78ce;
+  --pace-z5c: #2f6abc;
   --band-poor: #e78177;
   --band-fair: #efb16b;
   --band-good: #83d6a1;
@@ -588,14 +611,24 @@ dd .unit { color: var(--muted); font-size: .68em; font-weight: 560; letter-spaci
 .zone-row { display: grid; grid-template-columns: minmax(7.5rem, 1fr) minmax(2rem, 1.65fr) 3.8rem 3.7rem; gap: .5rem; align-items: center; }
 .zone-row meter { width: 100%; height: .75rem; }
 .zone-row strong, .zone-row small { text-align: right; font-variant-numeric: tabular-nums; }
-.zone-row meter::-webkit-meter-bar { background: var(--track); border: 0; }
-.zone-row meter::-webkit-meter-optimum-value { background: var(--zone-color); }
-.zone-row meter::-moz-meter-bar { background: var(--zone-color); }
+:is(.zone-row meter, .recorded-zone-meter)::-webkit-meter-bar { background: var(--track); border: 0; }
+:is(.zone-row meter, .recorded-zone-meter)::-webkit-meter-optimum-value { background: var(--zone-color); }
+:is(.zone-row meter, .recorded-zone-meter)::-moz-meter-bar { background: var(--zone-color); }
+.z0 { --zone-color: var(--z0); }
 .z1 { --zone-color: var(--z1); }
 .z2 { --zone-color: var(--z2); }
 .z3 { --zone-color: var(--z3); }
 .z4 { --zone-color: var(--z4); }
 .z5 { --zone-color: var(--z5); }
+.z5b { --zone-color: var(--z5b); }
+.z5c { --zone-color: var(--z5c); }
+.pace-zone-section .z1 { --zone-color: var(--pace-z1); }
+.pace-zone-section .z2 { --zone-color: var(--pace-z2); }
+.pace-zone-section .z3 { --zone-color: var(--pace-z3); }
+.pace-zone-section .z4 { --zone-color: var(--pace-z4); }
+.pace-zone-section .z5 { --zone-color: var(--pace-z5a); }
+.pace-zone-section .z5b { --zone-color: var(--pace-z5b); }
+.pace-zone-section .z5c { --zone-color: var(--pace-z5c); }
 .zone-verdict .load-level { margin-inline-start: 0; }
 .zone-verdict { margin-block: .35rem; }
 .zone-distribution { margin-block: .65rem; }
@@ -1118,7 +1151,18 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   font-variant-numeric: tabular-nums;
 }
 .activity-splits li { grid-template-columns: minmax(4rem, auto) minmax(4.5rem, 1fr) minmax(3.2rem, auto) minmax(2.2rem, auto); }
-.activity-zone-bars li { grid-template-columns: minmax(5rem, auto) minmax(2rem, 1fr) minmax(4.5rem, auto); }
+.activity-zone-bars { --zone-bar-height: .95rem; }
+.activity-zone-bars li { grid-template-columns: var(--zone-label-width, 7.8rem) minmax(2rem, 1fr) 4.5rem; }
+.pace-zone-section { --zone-label-width: 5rem; }
+.activity-zone-bars li > span:first-child::before {
+  content: "";
+  display: inline-block;
+  width: .55rem;
+  height: .55rem;
+  margin-inline-end: .35rem;
+  border-radius: .15rem;
+  background: var(--zone-color);
+}
 .activity-efforts li { grid-template-columns: minmax(5rem, auto) minmax(4.5rem, 1fr) minmax(4.5rem, auto); }
 .activity-splits small, .activity-zone-bars small, .activity-efforts small { display: block; color: var(--muted); }
 .activity-zone-bars li > :last-child, .activity-splits li > :nth-child(n+3), .activity-efforts li > :last-child { text-align: end; }
@@ -1131,7 +1175,15 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   background: var(--track);
   border-radius: .2rem;
 }
-.activity-zone-bars meter { --activity-bar: var(--chart-track-2); height: .72rem; }
+.activity-zone-bars meter { --activity-bar: var(--zone-color); height: var(--zone-bar-height); }
+.activity-zone-bars meter::-webkit-meter-inner-element { display: block; height: var(--zone-bar-height); }
+.activity-detail .activity-zone-bars meter::-webkit-meter-bar {
+  height: var(--zone-bar-height);
+  background: var(--track);
+}
+@supports selector(meter::-webkit-meter-bar) {
+  .activity-detail .activity-zone-bars meter { background: transparent; }
+}
 .activity-efforts meter { --activity-bar: var(--chart-track-5); }
 .activity-efforts [data-intensity="WARMUP"] meter { --activity-bar: var(--chart-track-4); }
 .activity-efforts :is([data-intensity="RECOVERY"], [data-intensity="REST"]) meter { --activity-bar: var(--chart-track-6); }
@@ -1140,11 +1192,18 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
 .workout-pace-chart figcaption { margin-bottom: .35rem; font-weight: 650; }
 .workout-pace-chart figcaption small { color: var(--muted); font-weight: 400; }
 .workout-pace-chart canvas { height: 13rem; }
+.workout-pace-key { display: flex; align-items: center; gap: .45rem; margin-top: .35rem; font-size: .82rem; }
+.workout-pace-key [aria-hidden] {
+  width: 3.3rem;
+  height: .45rem;
+  border-radius: .2rem;
+  background: linear-gradient(to right, var(--chart-pace-slow) 33%, var(--chart-pace-mid) 33% 67%, var(--chart-pace-fast) 67%);
+}
 .workout-pace-reference { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .55rem; margin-top: .35rem; font-size: .88rem; }
 .workout-pace-reference::before { content: ""; width: 1.4rem; border-top: 2px dashed var(--chart-text); }
 .activity-detail meter::-webkit-meter-bar { background: var(--track); border: 0; border-radius: .2rem; }
-.activity-detail meter::-webkit-meter-optimum-value { background: var(--activity-bar); border-radius: .2rem; }
-.activity-detail meter::-moz-meter-bar { background: var(--activity-bar); border-radius: .2rem; }
+.activity-detail meter::-webkit-meter-optimum-value { background: var(--activity-bar, var(--zone-color)); border-radius: .2rem; }
+.activity-detail meter::-moz-meter-bar { background: var(--activity-bar, var(--zone-color)); border-radius: .2rem; }
 
 @media (max-width: 42rem) {
   .activity-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; }

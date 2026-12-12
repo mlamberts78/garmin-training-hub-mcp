@@ -15,6 +15,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from ipaddress import IPv6Address, ip_address, ip_network
+from itertools import pairwise
 from statistics import mean, median
 from typing import Any
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
@@ -37,6 +38,7 @@ from .dashboard_language import (
 from .fitness import (
     VO2_SPORTS,
     fitness_indicators,
+    pace_zone_reference,
     primary_fitness_sport,
     save_vo2_profile,
     vo2_profile,
@@ -68,7 +70,7 @@ from .planner_preferences import training_profile
 from .records import EFFORTS_VERSION, garmin_records, personal_records, record_sport
 from .sports import INDOOR_TYPES, stored_sport
 from .store import Store, open_store
-from .training import FRIEL_ZONE_LABELS
+from .training import FRIEL_ZONE_LABELS, pace_zone_distribution
 from .training_load import (
     ACTIVITY_LOAD_DAYS,
     MIN_ACTIVITY_SCORES,
@@ -2516,12 +2518,12 @@ def weekly_overview(store: Store, zone: ZoneInfo) -> str:
 <p class="muted">Kies een week om de tijd per hartslagzone te zien.</p></section>"""
 
 
-def zone_meter(label: str, seconds: float, total: float) -> str:
+def zone_meter(index: int, label: str, seconds: float, total: float) -> str:
     share = 100 * seconds / total
     description = text(
         f"{label} · {duration(seconds)} · {format_number(share, 1)}% van de opgenomen tijd"
     )
-    return f'<meter min="0" max="100" value="{share:.2f}" aria-label="{description}" title="{description}"></meter> {share:.0f}%'
+    return f'<meter class="recorded-zone-meter z{index}" min="0" max="100" value="{share:.2f}" aria-label="{description}" title="{description}"></meter> {share:.0f}%'
 
 
 def saved_friel(row: sqlite3.Row) -> dict[str, Any] | None:
@@ -4270,9 +4272,9 @@ def zone_summary(
             (
                 label,
                 duration(seconds),
-                zone_meter(label, seconds, sum(total)),
+                zone_meter(index, label, seconds, sum(total)),
             )
-            for label, seconds in zip(ZONE_LABELS, total)
+            for index, (label, seconds) in enumerate(zip(ZONE_LABELS, total))
         ]
         if covered
         else []
@@ -4736,7 +4738,9 @@ def friel_detail(report: dict[str, Any] | None) -> str:
             FRIEL_ZONE_LABELS, heart_rate_ranges(report["floors"]), seconds, strict=True
         )
     ]
-    primary = activity_zone_bars(FRIEL_ZONE_LABELS, report["floors"], report["seconds"])
+    primary = activity_zone_bars(
+        FRIEL_ZONE_LABELS, heart_rate_ranges(report["floors"]), report["seconds"], friel=True
+    )
     coverage = (
         f'<p class="muted">Hartslag gemeten tijdens {duration(sum(report["seconds"]))} van {duration(report["timer_s"])} timertijd.</p>'
         if has_friel_time(report)
@@ -4755,15 +4759,16 @@ def friel_detail(report: dict[str, Any] | None) -> str:
 
 
 def activity_zone_bars(
-    labels: Iterable[str], floors: list[int], seconds: list[float] | None
+    labels: Iterable[str], ranges: list[str], seconds: list[float] | None, *, friel: bool = False
 ) -> str:
     if not seconds or not (total := sum(seconds)):
         return ""
     rows = []
-    for label, bounds, time_s in zip(labels, heart_rate_ranges(floors), seconds, strict=True):
+    for index, (label, bounds, time_s) in enumerate(zip(labels, ranges, seconds, strict=True)):
+        zone_class = ("z1", "z2", "z3", "z4", "z5", "z5b", "z5c")[index] if friel else f"z{index}"
         share = 100 * time_s / total
         rows.append(
-            f"<li><span>{text(label)} <small>{text(bounds)}</small></span>"
+            f'<li class="{zone_class}"><span>{text(label)} <small>{text(bounds)}</small></span>'
             f'<meter min="0" max="100" value="{share:.4f}" aria-label="{text(label)}"></meter>'
             f"<span><strong>{format_number(share, 1)}%</strong> <small>{duration(time_s)}</small></span></li>"
         )
@@ -4780,10 +4785,47 @@ def activity_zone_section(report: dict[str, Any] | None, *, running: bool) -> st
         labels = ["Onder zone 1", *(f"Zone {index}" for index in range(1, len(zones["seconds"])))]
         return (
             '<section class="activity-zone-section"><h2>Garmin-hartslagzones</h2>'
-            + activity_zone_bars(labels, zones["floors"], zones["seconds"])
+            + activity_zone_bars(labels, heart_rate_ranges(zones["floors"]), zones["seconds"])
             + "</section>"
         )
     return friel_detail(report.get("friel")) if running else ""
+
+
+def activity_pace_zones(payload: dict[str, Any], reference: tuple[float, date, str] | None) -> str:
+    series = payload["time_series"]
+    samples = [
+        (speed, covered)
+        for row in series["bins"]
+        if (speed := row["values"].get("speed_mps", 0)) >= 0.1
+        and (covered := row.get("covered_s", {}).get("speed_mps", 0)) > 0
+    ]
+    if not samples:
+        return ""
+    heading = '<section class="activity-zone-section pace-zone-section"><h2>Tempozones</h2>'
+    if reference is None:
+        return (
+            heading
+            + '<p class="muted">Geen Garmin-drempeltempo beschikbaar op of vóór de activiteitsdatum.</p></section>'
+        )
+    speed, observed, source = reference
+    boundaries, seconds = pace_zone_distribution(samples, speed)
+    limits = [duration(value) for value in boundaries]
+    ranges = [
+        f"> {limits[0]}",
+        *(f"{fast}–{slow}" for slow, fast in pairwise(limits)),
+        f"≤ {limits[-1]}",
+    ]
+    chart = activity_zone_bars(FRIEL_ZONE_LABELS, ranges, seconds, friel=True)
+    origin = "Garmin Connect-schatting" if source == "garmin_connect" else "Uit Garmin-activiteit"
+    return (
+        heading
+        + f'<p class="muted"><span>Friel-zones in min/km</span> · <span>Drempeltempo</span> '
+        f"{per_km(1000 / speed)} · <span>{origin}</span> · {text(display_date(observed))}</p>"
+        + chart
+        + '<p class="muted chart-note"><span>Geschat uit gemiddeld tempo per meetinterval.</span> '
+        f"<span>Tijd met bruikbaar tempo</span> {duration(sum(seconds))} · {series['bin_s']} "
+        "<span>seconden per meetinterval</span>.</p></section>"
+    )
 
 
 def effort_chart(steps: dict[int, dict[str, Any]], laps: list[dict[str, Any]], sport: str) -> str:
@@ -4841,7 +4883,6 @@ def running_pace_chart(
                 "distance": lap.get("distance_m"),
                 "seconds": seconds,
                 "pace": pace,
-                "intensity": intensity,
                 "label": translate(WORKOUT_INTENSITIES.get(intensity, "")) if intensity else "",
             }
         )
@@ -4857,7 +4898,9 @@ def running_pace_chart(
     return f'''<figure class="chart workout-pace-chart" data-workout-pace="{data}">
 <figcaption><span>Tempo</span> <small>min/km</small></figcaption>
 <div class="chart-frame"><canvas tabindex="0" aria-label="Tempo per ronde"></canvas>
-<output class="chart-tooltip" aria-live="polite" hidden></output></div>{reference}</figure>'''
+<output class="chart-tooltip" aria-live="polite" hidden></output></div>
+<p class="workout-pace-key muted"><span>Langzamer</span><span aria-hidden="true"></span><span>Sneller</span></p>
+{reference}</figure>'''
 
 
 def workout_execution(steps: dict[int, dict[str, Any]], laps: list[dict[str, Any]]) -> str:
@@ -4952,7 +4995,7 @@ def training_panel(
                 text(label),
                 duration(seconds[index]),
                 zone_meter(
-                    "Onder zone 1" if index == 0 else f"Zone {index}", seconds[index], total
+                    index, "Onder zone 1" if index == 0 else f"Zone {index}", seconds[index], total
                 ),
             )
             for index, label in enumerate(labels)
@@ -5208,6 +5251,7 @@ def activity_sections(
     analysis: dict[str, Any] | None,
     readings: dict[str, tuple[str, str]],
     primary_keys: Iterable[str],
+    pace_reference: tuple[float, date, str] | None = None,
 ) -> tuple[str, str, str]:
     primary = tuple(primary_keys)
     summary = activity_stat_list(readings, primary)
@@ -5217,9 +5261,19 @@ def activity_sections(
         else '<p class="muted">Geen metingen beschikbaar.</p>'
     )
     zones = activity_zone_section(analysis, running=sport == "running")
+    pace_zones = (
+        activity_pace_zones(payload, pace_reference) if sport == "running" and payload else ""
+    )
     charts, chart_keys = (
         timeline(
-            payload, start, zone, sport=sport, analysis=analysis, readings=readings, zones=zones
+            payload,
+            start,
+            zone,
+            sport=sport,
+            analysis=analysis,
+            readings=readings,
+            zones=zones,
+            pace_zones=pace_zones,
         )
         if payload
         else ("", set())
@@ -5240,7 +5294,7 @@ def activity_sections(
     )
     if rest:
         tail += f'<details class="panel more-measurements"><summary>Meer metingen</summary><dl class="activity-stats">{rest}</dl></details>'
-    return summary, charts, ("" if charts else zones) + tail
+    return summary, charts, ("" if charts else pace_zones + zones) + tail
 
 
 def activity_split_entries(
@@ -5453,6 +5507,7 @@ def timeline(
     analysis: dict[str, Any] | None = None,
     readings: dict[str, tuple[str, str]] | None = None,
     zones: str = "",
+    pace_zones: str = "",
 ) -> tuple[str, set[str]]:
     series = payload["time_series"]
     analysis = analysis or {}
@@ -5596,7 +5651,7 @@ def timeline(
         f'''<section class="timeline activity-timeline" id="activity-timeline" data-timeline="{data}" hidden>
 <h2 class="visually-hidden">{title}</h2>
 <output class="timeline-value" aria-live="polite">Wijs een meetpunt aan, tik erop of gebruik de pijltjestoetsen.</output>
-{overlay}{plots.get(1, "")}{plots.get(2, "")}{zones}{plots.get(3, "")}{plots.get(5, "")}{dynamics_group}{plots.get(4, "")}
+{overlay}{plots.get(1, "")}{pace_zones}{plots.get(2, "")}{zones}{plots.get(3, "")}{plots.get(5, "")}{dynamics_group}{plots.get(4, "")}
 <details class="timeline-coverage"><summary>Meetpunten en grafiekdetails</summary><p class="muted">Meetintervallen van {series["bin_s"]} seconden.{lap_note}</p></details></section>''',
         chart_keys,
     )
@@ -5767,6 +5822,7 @@ def run_detail(
     analysis: dict[str, Any] | None = None,
     shortcut: str = "",
     saved_analysis: str = "",
+    pace_reference: tuple[float, date, str] | None = None,
 ) -> str:
     run_id = payload["activity_id"]
     classification = classification or Classification()
@@ -5789,6 +5845,7 @@ def run_detail(
         analysis,
         readings,
         primary,
+        pace_reference,
     )
     confidence = {
         "recorded": "Uit Garmin",
@@ -6268,6 +6325,7 @@ class Handler(BaseHTTPRequestHandler):
         if activity_id >= 2**63 or not (data / "analyzer.sqlite3").exists():
             self.not_found()
             return
+        zone = ZoneInfo(self.server.config.timezone)
         with open_store(data) as store:
             run = store.run_state(activity_id)
             planned_match = ""
@@ -6282,6 +6340,11 @@ class Handler(BaseHTTPRequestHandler):
             garmin_retry_at = store.garmin_retry_at()
             analyses = (
                 store.training_analysis(activity_id) if run is not None and not download else None
+            )
+            pace_reference = (
+                pace_zone_reference(store, run["started"], zone, analyses)
+                if run is not None and run["exported"] and not download
+                else None
             )
             chatgpt_analysis = (
                 store.activity_analysis(activity_id) if run is not None and not download else None
@@ -6322,7 +6385,6 @@ class Handler(BaseHTTPRequestHandler):
                 },
             )
         else:
-            zone = ZoneInfo(self.server.config.timezone)
             load_summary = (
                 activity_load_reading(load, run["started"], scores, detail=True)
                 if load is not None
@@ -6383,6 +6445,7 @@ class Handler(BaseHTTPRequestHandler):
                         analyses,
                         analysis_shortcut(chatgpt_analysis, zone),
                         stored_analysis,
+                        pace_reference,
                     )
                 )
             else:
