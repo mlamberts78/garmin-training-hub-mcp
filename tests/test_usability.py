@@ -122,7 +122,7 @@ def test_events_link_to_the_applicable_coaching_assessment(tmp_path, monkeypatch
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
         page = request(server, "/planner/events")[2]
-        assert "Er is nog geen coachupdate met een beoordeling" in page
+        assert "Laatste beoordeling van je wedstrijddoelen" not in page
         save_update(service.cfg, "week", "2026-11-24", "Race goal looks realistic.", NOW)
         page = request(server, "/planner/events")[2]
         assert "Laatste beoordeling van je wedstrijddoelen" in page

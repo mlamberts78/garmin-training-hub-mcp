@@ -267,7 +267,6 @@ def test_long_health_periods_average_measured_days_per_bucket(tmp_path, monkeypa
         # Health history starts with its own first reading, not with the first activity.
         assert "Alle historie · 6 januari 2025 – 7 december 2026" in text
         assert "Gemiddelden per week" in text
-        assert "Dagen zonder meting tellen niet mee." in text
         charts = [
             json.loads(unescape(item)) for item in re.findall(r'data-health-chart="([^"]+)"', page)
         ]

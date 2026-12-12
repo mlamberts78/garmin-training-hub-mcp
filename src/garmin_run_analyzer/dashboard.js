@@ -578,7 +578,6 @@ for (const chart of document.querySelectorAll("[data-workout-pace]")) {
 for (const timeline of document.querySelectorAll("[data-timeline]")) {
   const { interval, points, laps, start, timezone, intervals, distance, length } = JSON.parse(timeline.dataset.timeline);
   const output = timeline.querySelector("output");
-  const instructions = output.textContent;
   const tracks = Array.from(timeline.querySelectorAll("canvas"));
   const specs = Object.fromEntries(tracks.map(({dataset}) => [dataset.track, dataset]));
   const isPace = (track) => specs[track].unit.startsWith("/");
@@ -749,7 +748,7 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
     showTooltip(canvas, null);
     if (selected === null) return;
     selected = null;
-    output.textContent = instructions;
+    output.textContent = "";
     tracks.forEach(draw);
   }
 

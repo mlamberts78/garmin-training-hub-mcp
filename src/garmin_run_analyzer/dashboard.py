@@ -491,7 +491,7 @@ def system_status(
             tunnel_label,
             f"Laatste controle {clock_time(tunnel['checked_at'], zone)}"
             if tunnel["checked_at"]
-            else "De eerste tunnelcontrole is nog niet uitgevoerd. Blijft dit zo, bekijk dan de logs van de MCP-dienst.",
+            else "",
             tunnel_tone,
         ),
     ]
@@ -502,7 +502,7 @@ def system_status(
     summary = "".join(
         f'<article class="panel"><p class="label">{text(label)}</p>'
         f'<p class="card-value {card_tone}">{text(value)}</p>'
-        f'<p class="muted">{text(note)}</p>{report_note if label == "MCP-tunnel" else ""}</article>'
+        f"{f'<p class=muted>{text(note)}</p>' if note else ''}{report_note if label == 'MCP-tunnel' else ''}</article>"
         for label, value, note, card_tone in cards
     )
     problems = ""
@@ -517,9 +517,9 @@ def system_status(
         problems += f'<details class="panel errors"><summary>Recente fouten ({len(errors)})</summary>{table(("Tijd", "Fase", "Fout"), errors)}</details>'
     action = progress
     if requests["details"]:
-        action += '<p class="muted" role="status">Details van oudere activiteiten aangevraagd. De verwerking moet nog beginnen.</p>'
+        action += '<p class="muted" role="status">Details in wachtrij.</p>'
     if counts["awaiting_details"]:
-        action += f'<p class="muted" role="status">Oudere hardloopactiviteiten die wachten op details: {counts["awaiting_details"]}. Open een hardloopactiviteit om de status te zien.</p>'
+        action += f'<p class="muted" role="status">Oudere hardloopactiviteiten die wachten op details: {counts["awaiting_details"]}.</p>'
     message = f'<p class="message" role="status">{text(feedback)}</p>' if feedback else ""
     return layout(
         "Status",
@@ -751,7 +751,6 @@ def body_composition_detail(
 ) -> str:
     link_period = "day" if resolution == "day" else resolution
     charts = []
-    has_gaps = False
     for metric, label in WEIGH_IN_LABELS.items():
         data = history_chart_data(
             history,
@@ -762,7 +761,6 @@ def body_composition_detail(
         if resolution == "day":
             # Daily charts keep the exact stored readings.
             data["points"] = [values.get(metric) for values in history.values()]
-        has_gaps |= reading_gap(data["points"])
         charts.append(
             health_chart(
                 label,
@@ -855,12 +853,10 @@ def body_composition_detail(
         counts=fat_counts,
     )
     if fat_chart:
-        fat_chart = f'<details><summary>Afgeleide vetmassa</summary>{fat_chart}<p class="muted chart-note">Gewicht × vetpercentage uit dezelfde weging.</p></details>'
+        fat_chart = f"<details><summary>Afgeleide vetmassa</summary>{fat_chart}</details>"
     return f"""<section class="panel">
 {comparison}
-<p class="muted chart-note">Wijs een meetdatum aan, tik op de grafiek of gebruik de pijltjestoetsen om de drie waarden op dezelfde dag te bekijken.</p>
 <div class="composition-charts" data-linked-health-charts>{"".join(charts)}</div>
-{GAP_NOTE if has_gaps else ""}{resolution_note(resolution)}
 <details><summary>{history_summary(resolution)}</summary>{readings}</details>{fat_chart}</section>"""
 
 
@@ -954,26 +950,6 @@ def history_summary(resolution: str) -> str:
     )
 
 
-def resolution_note(resolution: str) -> str:
-    """Explain aggregated health charts; daily charts show the readings themselves."""
-    if resolution == "day":
-        return ""
-    return (
-        f'<p class="muted chart-note">Gemiddelde van de gemeten dagen {RESOLUTION_LABELS[resolution]}. '
-        "Dagen zonder meting tellen niet mee.</p>"
-    )
-
-
-def reading_gap(points: list[float | None]) -> bool:
-    observed = [index for index, value in enumerate(points) if value is not None]
-    return bool(observed and observed[-1] - observed[0] + 1 > len(observed))
-
-
-GAP_NOTE = (
-    '<p class="muted chart-note">Stippellijnen verbinden meetpunten over dagen zonder meting.</p>'
-)
-
-
 def daily_timeline(
     day: date, zone: ZoneInfo, cache: Cache, dataset: str, sessions: list[sqlite3.Row]
 ) -> str:
@@ -1045,8 +1021,6 @@ def health_metric_detail(
     data: dict[str, Any] = history_chart_data(history, metric, resolution, link, divisor)
     points = data["points"]
     chart = ""
-    note = GAP_NOTE if reading_gap(points) else ""
-    note += resolution_note(resolution)
     if any(point is not None for point in points):
         if metric == "hrv_nightly_average":
             data["overlays"] = [
@@ -1060,7 +1034,6 @@ def health_metric_detail(
                 )
             ]
             data["overlayLabels"] = ["7-daags HRV-gemiddelde", "Ondergrens", "Bovengrens"]
-            note += '<p class="muted chart-note">Goud toont het 7-daags HRV-gemiddelde. De blauwgrijze lijnen tonen je persoonlijke Garmin-referentiewaarden.</p>'
         chart = health_chart(label, unit, data)
     summary = ""
     if metric == "steps" and len(history) > 1:
@@ -1083,8 +1056,6 @@ def health_metric_detail(
             summary_data["points"] = [row.get(summary_key) for row in history.values()]
         summary_points = summary_data["points"]
         if any(value is not None for value in summary_points):
-            if GAP_NOTE not in note and reading_gap(summary_points):
-                note = GAP_NOTE + note
             chart += health_chart(HEALTH_LABELS[summary_key], "bpm", summary_data)
     if metric.startswith("hrv_"):
         keys += [
@@ -1144,7 +1115,6 @@ def health_metric_detail(
                     **history_axis(buckets, resolution, nights),
                 },
             )
-            chart += '<p class="muted">Diepe slaap is blauw, lichte slaap groen, REM-slaap paars en wakkere tijd goud.</p>'
     content = history_table(
         history,
         resolution,
@@ -1170,7 +1140,7 @@ def health_metric_detail(
                 for row in sessions
             ]
             timeline += table(("Activiteit op deze dag", "Start"), links)
-    return f'<section class="panel" id="metric-history"><h2>{text(label)} door de tijd</h2>{summary}{chart}{note}{timeline}{content}</section>'
+    return f'<section class="panel" id="metric-history"><h2>{text(label)} door de tijd</h2>{summary}{chart}{timeline}{content}</section>'
 
 
 def health_sync_panel(
@@ -1193,15 +1163,12 @@ def health_sync_panel(
         }.get(state, "Gezondheidssynchronisatie staat in de wachtrij.")
         if retry := retry_time(summary.get("retry_at", 0), zone) or backoff:
             message += f" Volgende poging na {retry}."
-        message += " Vernieuw de pagina om de voortgang te zien."
     elif state == "partial" or summary.get("warnings"):
-        message = (
-            "Gezondheidssynchronisatie afgerond met waarschuwingen. Bekijk de melding voor details."
-        )
+        message = "Gezondheidssynchronisatie afgerond met waarschuwingen."
     elif summary:
         message = "Gezondheidssynchronisatie voltooid."
     else:
-        message = "Hier zie je welke gegevens voor de gekozen periode lokaal beschikbaar zijn."
+        message = ""
     if summary.get("at"):
         message += f" Laatste controle {clock_time(summary['at'], zone)}."
     elif last_fetch := max((entry[0] for entry in cache.values()), default=0):
@@ -1267,8 +1234,14 @@ def health_sync_panel(
     )
     warning_view = f'<p class="muted">{text(warnings)}</p>' if warnings else ""
     expanded = " open" if pending or warnings else ""
+    sentences = re.split(r"(?<=\.) ", message.strip()) if message else []
+    status_view = (
+        f'<p role="status">{" ".join(f"<span>{text(sentence)}</span>" for sentence in sentences)}</p>'
+        if sentences
+        else ""
+    )
     return f"""<section class="panel" id="health-sync"><h2>Status gezondheidssynchronisatie</h2>
-<p role="status">{" ".join(f"<span>{text(sentence)}</span>" for sentence in re.split(r"(?<=\.) ", message))}</p>{warning_view}
+{status_view}{warning_view}
 <details{expanded}><summary>Dekking per gegevenssoort</summary>{coverage}</details></section>"""
 
 
@@ -1569,7 +1542,6 @@ def health_overview(
         weight = ""
 
     charts = ""
-    has_gaps = False
     for key, label, unit, divisor in HEALTH_TRENDS:
         data = history_chart_data(
             history,
@@ -1581,7 +1553,6 @@ def health_overview(
         points = data["points"]
         # A single reading is already shown as a value; a chart adds nothing.
         if sum(value is not None for value in points) >= 2:
-            has_gaps |= reading_gap(points)
             charts += health_chart(label, unit, data, health_url(selected_date, period, key, here))
     trends = ""
     if any(history.values()):
@@ -1611,7 +1582,6 @@ def health_overview(
         )
         # Phones start with the trends closed; each metric's own detail view has its chart.
         trends = f"""<details class="panel health-trend-panel" open data-phone-closed><summary>Trends</summary><div class="health-charts health-trends">{charts}</div>
-{GAP_NOTE if has_gaps else ""}{resolution_note(resolution)}
 <details{" open" if not charts else ""}><summary>{history_summary(resolution)}</summary>{readings}</details></details>
 """
 
@@ -1624,8 +1594,7 @@ def health_overview(
         else ""
     )
     sync_note = (
-        f'<p class="muted chart-note">Nu bijwerken controleert de afgelopen {RECENT_HEALTH_DAYS} dagen. '
-        f'<a href="{recent_link}#health-sync">Recente synchronisatie</a> · '
+        f'<p class="muted chart-note"><a href="{recent_link}#health-sync">Recente synchronisatie</a> · '
         '<a href="/status#archive">Geschiedenis importeren</a></p>'
         if ready
         else ""
@@ -1804,7 +1773,7 @@ def sleep_overview(history: dict[date, dict[str, Any]], context: Cache, zone: Zo
             )
             + "</details>"
         )
-    return f'<section class="panel"><h2>Slaapduur en regelmaat</h2>{stats}{schedule}<p class="muted chart-note">Slaapscores en fasen zijn schattingen van Garmin.</p></section>'
+    return f'<section class="panel"><h2>Slaapduur en regelmaat</h2>{stats}{schedule}</section>'
 
 
 def archive_panel(status: dict[str, Any], csrf: str, zone: ZoneInfo) -> str:
@@ -1845,10 +1814,10 @@ def archive_panel(status: dict[str, Any], csrf: str, zone: ZoneInfo) -> str:
         if warnings := ", ".join(report["warnings"]):
             activity_and_health += f'<p class="muted">Garmin-melding · {text(warnings)}</p>'
         message = {
-            "running": "De geschiedenis wordt opgehaald. Vernieuw de pagina voor de voortgang.",
+            "running": "De geschiedenis wordt opgehaald.",
             "waiting": "De import is gepauzeerd en gaat automatisch verder.",
-            "partial": "De import is afgerond met openstaande gegevens. Je kunt deze opnieuw laten controleren.",
-            "complete": "De import is voltooid. Opgeslagen gegevens zijn direct beschikbaar.",
+            "partial": "De import is afgerond met openstaande gegevens.",
+            "complete": "De import is voltooid.",
         }.get(state, message)
         if state == "waiting" and (retry := retry_time(report["retry_at"], zone)):
             message += f" Volgende poging na {retry}."
@@ -1863,7 +1832,7 @@ def archive_panel(status: dict[str, Any], csrf: str, zone: ZoneInfo) -> str:
         else ""
     )
     return f"""<div id="archive"><h3>Geschiedenis importeren</h3><p role="status">{text(message)}</p>
-{activity_and_health}{form}<p class="muted">Dagdetails zoals hartslag haal je per datum op.</p></div>"""
+{activity_and_health}{form}</div>"""
 
 
 def analysis_progress(progress: dict[str, Any], garmin_retry_at: float, zone: ZoneInfo) -> str:
@@ -2280,8 +2249,8 @@ def training_load_panel(
         else ""
     )
     return f"""{advice}<section class="panel load-comparison"><h2>Vergelijking trainingsbelasting</h2><p>{text(summary)}</p>{advice_link}
-    <p class="muted chart-note">{text(time_note)} Een periode telt mee als alle opgeslagen activiteiten een Garmin-score hebben. Het aantal activiteiten mag per periode verschillen.</p>
 {content}<details><summary>Hoe wordt het niveau bepaald?</summary>
+<p>{text(time_note)} Een periode telt mee als alle opgeslagen activiteiten een Garmin-score hebben.</p>
 <p>Laag is meer dan 25% onder je gebruikelijke belasting. Gemiddeld loopt van 25% eronder tot minder dan 25% erboven. Hoog is 25% tot minder dan 60% erboven. Zeer hoog begint bij 60% erboven.</p>
 </details></section>"""
 
@@ -2470,7 +2439,6 @@ def period_comparison(config: Config, period: str, value: str) -> str:
         f"""<h1 class="heading">Periodes vergelijken</h1>
 {controls}
 <section class="panel">
-<p class="muted chart-note">De tabel gebruikt lokaal opgeslagen gegevens. De lopende periode is nog onvolledig. Slaaptotalen tellen alleen gemeten dagen.</p>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Vergelijking van training en gezondheid">
 <table class="comparison-table"><thead><tr><th scope="col">Meting</th>{"".join(headings)}</tr></thead>{tables}</table>
 </div></section>{zone_comparison}""",
@@ -2515,8 +2483,7 @@ def weekly_overview(store: Store, zone: ZoneInfo) -> str:
             )
         )
     return f"""<section class="panel"><h2>Weekoverzicht</h2>
-{table(("Week van", "Hardlooptrainingen", "Hardloopafstand", "Hardlooptijd", "Trainingsbelasting", "Zonetijd (dekking)"), rows)}
-<p class="muted">Kies een week om de tijd per hartslagzone te zien.</p></section>"""
+{table(("Week van", "Hardlooptrainingen", "Hardloopafstand", "Hardlooptijd", "Trainingsbelasting", "Zonetijd (dekking)"), rows)}</section>"""
 
 
 def zone_meter(index: int, label: str, seconds: float, total: float) -> str:
@@ -2627,7 +2594,11 @@ def signed(value: float, unit: str, decimals: int) -> str:
 
 
 def change_line(change: str) -> str:
-    return f'<small class="kpi-change">{text(change)}</small>' if change else ""
+    return (
+        f'<small class="kpi-change" title="{text(translate(CHANGE_NOTE))}">{text(change)}</small>'
+        if change
+        else ""
+    )
 
 
 def median_change(
@@ -2690,7 +2661,6 @@ def recovery_overview(
 ) -> str:
     cards = []
     trends = {}
-    changed = False
     signals = 0
     flags = []
     selected: tuple[tuple[str, str, str], ...] = (
@@ -2731,7 +2701,6 @@ def recovery_overview(
         cards.append((label, value, context))
         if show_trends and key in {"hrv_nightly_average", "resting_heart_rate"}:
             change = change_note(daily, key, today, unit, decimals=0, minimum=5)
-            changed |= bool(change)
             trends[label] = mini_trend(
                 [
                     daily.get(day, {}).get(key)
@@ -2739,29 +2708,26 @@ def recovery_overview(
                 ]
             ) + change_line(change)
     if flags:
-        verdict = f"Afwijkende signalen bij {', '.join(flags).lower()}. Neem die samen met je eigen herstelgevoel mee in je trainingskeuze."
+        verdict = f"Afwijkende signalen bij {', '.join(flags).lower()}."
     elif signals >= 2:
         verdict = "De recente metingen liggen rond je gebruikelijke waarden."
     else:
         verdict = (
             "Er zijn te weinig recente metingen of eerdere meetdagen om herstel te beoordelen."
         )
-    footnote = f'<p class="muted chart-note">{CHANGE_NOTE}</p>' if changed else ""
-    return f'<p class="insight">{text(verdict)}</p>{kpi_strip(cards, trends=trends)}{footnote}'
+    return f'<p class="insight">{text(verdict)}</p>{kpi_strip(cards, trends=trends)}'
 
 
 def recent_composition(daily: dict[date, dict[str, Any]], today: date) -> str:
     days = list(calendar_days(previous_date(today, 41), today))
     cards = []
     trends = {}
-    changed = False
     for key, label in WEIGH_IN_LABELS.items():
         if reading := metric_trend(daily, key, today):
             unit = WEIGH_IN_METRICS[key].unit
             # Body fat changes are differences between percentages: percentage points.
             change_unit = "procentpunt" if unit == "%" else unit
             change = change_note(daily, key, today, change_unit, decimals=1, minimum=2)
-            changed |= bool(change)
             cards.append(
                 (label, health_value(reading.latest, unit), short_date(reading.day, today))
             )
@@ -2770,8 +2736,7 @@ def recent_composition(daily: dict[date, dict[str, Any]], today: date) -> str:
     if not cards:
         return ""
     link = health_url(today, "month", BODY_COMPOSITION_VIEW)
-    footnote = f'<p class="muted chart-note">{CHANGE_NOTE}</p>' if changed else ""
-    return f'<section class="panel dashboard-composition"><h2><a href="{text(link)}">{BODY_COMPOSITION_LABEL}</a></h2>{kpi_strip(cards, trends=trends)}{footnote}</section>'
+    return f'<section class="panel dashboard-composition"><h2><a href="{text(link)}">{BODY_COMPOSITION_LABEL}</a></h2>{kpi_strip(cards, trends=trends)}</section>'
 
 
 def running_totals(
@@ -2939,9 +2904,10 @@ def sport_charts(
         if start:
             return '<p class="muted">Er zijn geen activiteiten van deze sport in deze periode.</p>'
         return '<p class="muted">Er zijn nog geen activiteiten van deze sport in de afgelopen twaalf weken.</p>'
-    if start:
-        return f'<div class="health-charts">{charts}</div><p class="muted chart-note">Grafieken uit opgeslagen gegevens van deze sport.</p>'
-    return f'<div class="health-charts">{charts}</div><p class="muted chart-note">Grafieken uit opgeslagen gegevens van deze sport. De laatste week loopt nog.</p>'
+    partial_note = (
+        '<p class="muted chart-note">De laatste week loopt nog.</p>' if start is None else ""
+    )
+    return f'<div class="health-charts">{charts}</div>{partial_note}'
 
 
 def sport_volume(rows: list[sqlite3.Row], period_days: int, *, partial: bool) -> str:
@@ -3062,14 +3028,15 @@ def weekly_charts(
         return '<p class="muted">Na de eerste import verschijnen hier je trainingstrends.</p>'
     partial = (
         {
-            "week": " De laatste week loopt nog.",
-            "month": " De laatste maand loopt nog.",
-            "year": " Het laatste jaar loopt nog.",
+            "week": "De laatste week loopt nog.",
+            "month": "De laatste maand loopt nog.",
+            "year": "Het laatste jaar loopt nog.",
         }[resolution]
         if ongoing
         else ""
     )
-    return f'<div class="health-charts">{charts}</div><p class="muted chart-note">Grafieken uit opgeslagen gegevens.{partial} Garmin-punten tellen mee voor activiteiten met een score.</p>'
+    partial_note = f'<p class="muted chart-note">{partial}</p>' if partial else ""
+    return f'<div class="health-charts">{charts}</div>{partial_note}'
 
 
 def workload_charts(
@@ -3107,7 +3074,7 @@ def workload_charts(
     )
     if not charts:
         return ""
-    return f'<details class="panel"><summary>Dagelijkse en voortschrijdende belasting</summary><div class="health-charts">{charts}</div><p class="muted">{text(scope)} Dagen zonder scores zijn leeg. De 28-daagse lijn is omgerekend naar Garmin-punten per week.</p></details>'
+    return f'<details class="panel"><summary>Dagelijkse en voortschrijdende belasting</summary><p class="muted">{text(scope)}</p><div class="health-charts">{charts}</div></details>'
 
 
 def volume_comparison(
@@ -4250,7 +4217,7 @@ def zone_summary(
 <button type="submit">Zonetijd ophalen</button></form>'''
     status = f"{covered} van {len(activities)} activiteiten met gemeten zonetijd · {duration(sum(total) if covered else None)} opgenomen."
     if pending:
-        status += f" {pending} in de wachtrij. Vernieuw de pagina om de voortgang te zien."
+        status += f" {pending} in de wachtrij."
         if backoff:
             status += f" Garmin-aanvragen worden hervat na {backoff}."
     coached = distribution_for_rows(runs)
@@ -4391,11 +4358,7 @@ def summary_health(
         action = f'''<form method="post" action="/summary/health"><input type="hidden" name="csrf" value="{text(csrf)}">
 <input type="hidden" name="period" value="{period}"><input type="hidden" name="date" value="{start.isoformat()}">
 <button type="submit"{" disabled" if pending else ""}>Gezondheidsgegevens aanvullen</button></form>'''
-    status = (
-        "Gezondheidssynchronisatie staat in de wachtrij. Vernieuw de pagina om de voortgang te zien."
-        if pending
-        else ""
-    )
+    status = "Gezondheidssynchronisatie staat in de wachtrij." if pending else ""
     if pending and backoff:
         status += f" Garmin-aanvragen worden hervat na {backoff}."
     if (
@@ -4525,10 +4488,7 @@ def period_detail(
     )
     if len(sessions) > ACTIVITY_TABLE_LIMIT:
         # Long periods list the newest activities; the totals above include all of them.
-        details += (
-            f'<p class="muted chart-note">De nieuwste {ACTIVITY_TABLE_LIMIT} van {len(sessions)} activiteiten. '
-            "Kies een kortere periode voor de volledige lijst.</p>"
-        )
+        details += f'<p class="muted chart-note">De nieuwste {ACTIVITY_TABLE_LIMIT} van {len(sessions)} activiteiten.</p>'
     all_metrics = [metrics for group in groups.values() for metrics in group]
     _, total_time, load = training_totals(all_metrics)
     running_distance, _, _ = training_totals(running_metrics)
@@ -4569,8 +4529,7 @@ def period_detail(
         effects = (
             '<section class="panel"><h2>Trainingseffect</h2>'
             + table(("Garmin-score", "Gemiddeld", "Hoogste", "Activiteiten met score"), effect_rows)
-            + '<p class="muted chart-note">Garmin geeft elke activiteit een score van 0 tot 5. '
-            "Hier zie je het gemiddelde en de hoogste score van de gemeten activiteiten.</p></section>"
+            + "</section>"
         )
     by_date = ""
     if period != "day":
@@ -4623,7 +4582,7 @@ def period_detail(
             (CLASSIFICATIONS[key], str(count), "")
             for key, count in sorted(kinds.items(), key=lambda item: -item[1])
         )
-        + '<p class="muted chart-note">Trainingstypen komen uit Garmin-stappen of worden afgeleid uit gemeten zonetijd en duur.</p></section>'
+        + "</section>"
         if kinds
         else ""
     )
@@ -4692,7 +4651,7 @@ def similar_runs(
         if match_rows
         else '<p class="muted">Geen vergelijkbare hardlooptrainingen in de afgelopen 42 dagen.</p>'
     )
-    return f'<section class="panel" id="similar-runs"><h2>Vergelijkbare hardlooptrainingen</h2>{current}{content}<p class="muted">Selectie op omgeving, herkend trainingstype, afstand, duur, hartslag en waar beschikbaar hoogtemeters.</p></section>'
+    return f'<section class="panel" id="similar-runs"><h2>Vergelijkbare hardlooptrainingen</h2>{current}{content}</section>'
 
 
 def planned_duration(step: dict[str, Any]) -> str:
@@ -4967,7 +4926,7 @@ def training_panel(
     action = ""
     notes = []
     if pending:
-        notes.append("Analyse wordt verwerkt. Vernieuw de pagina om de voortgang te zien.")
+        notes.append("Analyse wordt verwerkt.")
     elif state == "retry" and report:
         notes.append("Garmin-gegevens konden tijdelijk niet worden opgehaald.")
         if retry := retry_time(report["retry_at"], zone):
@@ -4989,7 +4948,7 @@ def training_panel(
             if recorded_laps
             else ""
         )
-        return f'<section class="panel" id="training-analysis">{header}{fallback_pace}{execution}<p class="muted">Tijd per hartslagzone en eventuele trainingsstappen verschijnen hier na de automatische analyse.</p></section>'
+        return f'<section class="panel" id="training-analysis">{header}{fallback_pace}{execution}</section>'
     body = ""
     zones = report["zones"]
     if zones and zones["seconds"] is not None and sum(zones["seconds"]) > 0:
@@ -5386,20 +5345,14 @@ def activity_split_section(
             f'<span class="split-elevation">{height}</span></li>'
         )
     if running:
-        scale = '<p class="muted">Langer is sneller binnen deze run.</p>' if speeds else ""
         listing = f"""<table class="activity-splits running-splits" aria-label="Tussentijden">
 <thead><tr><th scope="col">Km</th><th scope="col">Tempo <span class="muted">/km</span></th>
 <th scope="col"><span class="visually-hidden">Relatief tempo</span></th>
 <th scope="col" aria-label="Hartslag">bpm</th><th scope="col" aria-label="Hoogte">m</th></tr></thead>
 <tbody>{"".join(items)}</tbody></table>"""
     else:
-        scale = (
-            '<p class="muted">Een langere balk betekent sneller. De snelste tussentijd vult de hele balk.</p>'
-            if speeds
-            else ""
-        )
         listing = f'<ol class="activity-splits">{"".join(items)}</ol>'
-    return f'<section class="activity-detail-section"><h2>{heading}</h2>{scale}{listing}</section>'
+    return f'<section class="activity-detail-section"><h2>{heading}</h2>{listing}</section>'
 
 
 def activity_detail(
@@ -5685,13 +5638,6 @@ def timeline(
             }
         )
     )
-    lap_note = (
-        " Stippellijnen markeren het begin van een ronde."
-        if payload["laps"] and not positions
-        else ""
-    )
-    if intervals and not positions:
-        lap_note += " Gearceerde vakken markeren gekoppelde werk- en herstelstappen."
     overlay = (
         '<label class="activity-elevation-toggle"><input type="checkbox" data-elevation-overlay> Hoogteprofiel op grafieken</label>'
         if 4 in plots
@@ -5703,9 +5649,9 @@ def timeline(
     return (
         f'''<section class="timeline activity-timeline" id="activity-timeline" data-timeline="{data}" hidden>
 <h2 class="visually-hidden">{title}</h2>
-<output class="timeline-value" aria-live="polite">Wijs een meetpunt aan, tik erop of gebruik de pijltjestoetsen.</output>
+<output class="timeline-value" aria-live="polite"></output>
 {overlay}{plots.get(1, "")}{pace_zones}{plots.get(2, "")}{zones}{plots.get(3, "")}{plots.get(5, "")}{dynamics_group}{plots.get(4, "")}
-<details class="timeline-coverage"><summary>Meetpunten en grafiekdetails</summary><p class="muted">Meetintervallen van {series["bin_s"]} seconden.{lap_note}</p></details></section>''',
+<details class="timeline-coverage"><summary>Meetpunten en grafiekdetails</summary><p class="muted">Meetintervallen van {series["bin_s"]} seconden.</p></details></section>''',
         chart_keys,
     )
 
@@ -6249,9 +6195,9 @@ class Handler(BaseHTTPRequestHandler):
                 query = parse_qs(route.query)
                 feedback = ""
                 if query.get("details") == ["queued"]:
-                    feedback = "Details in wachtrij. Vernieuw de pagina om de voortgang te zien."
+                    feedback = "Details in wachtrij."
                 elif query.get("history") == ["queued"]:
-                    feedback = "Import van geschiedenis aangevraagd. Vernieuw de pagina om de voortgang te zien."
+                    feedback = "Import van geschiedenis aangevraagd."
                 self.reply(
                     system_status(
                         self.server.config,
@@ -6347,9 +6293,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.not_found()
                     return
                 feedback = (
-                    "Garmin-synchronisatie aangevraagd. Vernieuw de pagina om de voortgang te zien."
-                    if query.get("sync") == ["queued"]
-                    else ""
+                    "Garmin-synchronisatie aangevraagd." if query.get("sync") == ["queued"] else ""
                 )
                 self.reply(
                     overview(

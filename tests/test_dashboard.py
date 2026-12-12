@@ -568,6 +568,8 @@ def test_dashboard_run_details_and_download(tmp_path, monkeypatch):
         detail = request(server, f"/runs/{run.id}")[2]
         assert "Metingen" in detail and "Meetreeks" in detail and "Afstand" in detail
         assert "Tijdlijn hardlooptraining" in detail and 'data-track="1"' in detail
+        assert '<output class="timeline-value" aria-live="polite"></output>' in detail
+        assert "Wijs een meetpunt aan" not in detail
         assert 'href="#activity-timeline">Naar grafieken' in detail
         assert 'data-label="Cadans" data-unit="spm"' in detail
         assert "<h2>Loopdynamiek</h2>" in detail
@@ -906,7 +908,7 @@ def test_dashboard_queues_summary_details_without_hiding_run(tmp_path, monkeypat
             code, headers, _ = request(server, "/enrich", body=form)
         assert code == 303 and "Location: /status?details=queued" in headers
         assert "Details in wachtrij" in request(server, "/status?details=queued")[2]
-        assert "Details van oudere activiteiten aangevraagd" in request(server, "/status")[2]
+        assert "Details in wachtrij." in request(server, "/status")[2]
         assert json.loads(request(server, f"/runs/{run.id}.json")[2]) == sample
         assert "Location: /status?details=queued" in request(server, "/enrich", body=form)[1]
         assert (tmp_path / ENRICHMENT_REQUEST).is_file()
@@ -1429,7 +1431,7 @@ def test_sparse_health_chart_keeps_missing_dates_and_links(tmp_path, monkeypatch
         assert data["points"][-3:] == [49.6, None, 49.7]
         assert data["links"][-1] == "/health?date=2026-12-03&days=7&metric=vo2_max_generic"
         assert data["unit"] == "mL/kg/min"
-        assert "Stippellijnen verbinden meetpunten over dagen zonder meting." in page
+        assert "Stippellijnen verbinden meetpunten over dagen zonder meting." not in page
         assert 'tabindex="0"' in page and 'aria-live="polite"' in page
         performance = request(server, "/performance?date=2026-12-02&period=rolling7")[2]
         history = performance.split('id="fitness-history"', 1)[1].split("</section>", 1)[0]

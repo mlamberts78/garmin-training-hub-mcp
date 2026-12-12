@@ -308,9 +308,9 @@ def today_panel(service: WorkoutManager) -> str:
         )
         content = f'{count}<ul class="today-list">{"".join(items)}</ul>'
     elif rest:
-        content = '<p class="today-state">Rustdag</p><p class="muted">Er staat vandaag geen training gepland.</p>'
+        content = '<p class="today-state">Rustdag</p>'
     elif rule["blocked"] and rule["reason"] == "unavailable":
-        content = '<p class="today-state">Verhinderd</p><p class="muted">Je bent vandaag niet beschikbaar volgens je trainingsvoorkeuren.</p>'
+        content = '<p class="today-state">Verhinderd</p>'
     else:
         preference = ""
         if not rule["blocked"] and (sport := rule.get("sport")):
@@ -1068,11 +1068,7 @@ def progress_summary(report: dict[str, Any], *, title: str = "Voortgang", link: 
     )
     if bar := volume_bar(total, planned["committed"], "total_duration_s"):
         bars["Totale trainingstijd"] = f'<div class="progress-bars">{bar}</div>'
-    return (
-        f'<section class="panel planner-progress">{heading}{kpi_strip(items, trends=bars)}'
-        '<p class="muted chart-note">De hoofdwaarden en volumebalken tonen alle uitgevoerde activiteiten, '
-        "ook extra activiteiten. Alleen gekoppelde activiteiten tellen als uitgevoerde workout.</p></section>"
-    )
+    return f'<section class="panel planner-progress">{heading}{kpi_strip(items, trends=bars)}</section>'
 
 
 def dashboard_progress(
@@ -1241,8 +1237,6 @@ def request_html(service: WorkoutManager, identifier: str, csrf: str) -> str:
             control(csrf, {"id": identifier}, "publish")
             + f'<button type="submit">{publish_label}</button></form>'
         )
-        if item["source"] == "mcp":
-            actions += '<p class="muted">Je kunt ook terug naar ChatGPT en vragen om deze goedgekeurde aanvraag uit te voeren.</p>'
     if state == "in_progress" and action == "plan":
         actions = (
             control(csrf, {"id": identifier}, "continue")
@@ -1500,15 +1494,15 @@ def builder(
 <label>Privénotitie <textarea data-field="notes" maxlength="500" rows="2"></textarea></label></div>
 <div class="heading"><h2>Stappen</h2><div class="controls"><button type="button" data-add-step>Stap toevoegen</button>
 <button type="button" class="secondary" data-add-repeat>Herhaalblok toevoegen</button></div></div>
-<div class="builder-steps" data-steps></div><p class="muted">Tijd in seconden, afstand in meters, fietssnelheid in km/u en roeitempo per 500 meter.</p>
-<p class="muted" data-local-workout hidden>Deze workout wordt alleen in de trainingsplanner opgeslagen.</p>
+<div class="builder-steps" data-steps></div>
+<p class="muted" data-local-workout hidden>Alleen lokaal</p>
 <button type="submit">Voorbeeld bekijken</button>
 <template data-step-template><fieldset class="builder-step"><legend>Stap</legend>
 <label>Inspanning <select data-step-kind>{phases}</select></label>
 <label>Geplande intensiteit <select data-step-intensity><option value="">Afleiden</option><option value="easy">Rustig</option><option value="moderate">Matig</option><option value="high">Intensief</option><option value="unclassified">Onbekend</option></select></label>
 <label>Duurtype <select data-duration-type><option value="time">Seconden</option><option value="distance">Meters</option><option value="lap_button">Lap-knop</option></select></label>
 <label>Waarde <input type="number" step="1" min="1" data-duration-value required></label>
-<label>Doel <select data-target-type><option value="">Vrij</option><option value="pace">Tempo /km</option><option value="heart_rate">Hartslag</option><option value="power">Vermogen</option><option value="cadence">Cadans</option><option value="speed">Snelheid</option><option value="rowing_pace">Tempo /500 m</option><option value="stroke_rate">Slagfrequentie</option></select></label>
+<label>Doel <select data-target-type><option value="">Vrij</option><option value="pace">Tempo /km</option><option value="heart_rate">Hartslag</option><option value="power">Vermogen</option><option value="cadence">Cadans</option><option value="speed">Snelheid (km/u)</option><option value="rowing_pace">Tempo /500 m</option><option value="stroke_rate">Slagfrequentie</option></select></label>
 <label>Ondergrens <input data-target-low></label><label>Bovengrens <input data-target-high></label>
 <div class="controls"><button type="button" class="secondary" data-up>Omhoog</button><button type="button" class="secondary" data-down>Omlaag</button><button type="button" class="secondary" data-remove>Verwijderen</button></div></fieldset></template>
 <template data-repeat-template><fieldset class="builder-repeat"><legend>Herhaalblok</legend><div class="controls">

@@ -136,9 +136,9 @@ def test_composition_change_compares_medians_of_recent_and_earlier_weigh_ins():
         history[day - timedelta(days=offset)] = {"weight_kg": weight, "body_fat_pct": fat}
     card = plain_units(recent_composition(history, day))
     # Medians 72.2 vs 73.3 kg; a single outlier (73.4) does not define the change.
-    assert '<small class="kpi-change">−1,1 kg t.o.v. 4 weken eerder</small>' in card
+    assert ">−1,1 kg t.o.v. 4 weken eerder</small>" in card
     assert "−0,8 procentpunt t.o.v. 4 weken eerder" in card
-    assert "Spiermassa" not in card and "mediaan van de laatste 14 dagen" in card
+    assert "Spiermassa" not in card and 'title="Verschillen vergelijken de mediaan' in card
     sparse = {day: {"weight_kg": 72.0}, day - timedelta(days=30): {"weight_kg": 73.0}}
     assert "kpi-change" not in recent_composition(sparse, day)
 

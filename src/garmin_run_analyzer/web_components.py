@@ -58,7 +58,7 @@ DISTRIBUTION_STATUS = {
     "insufficient": (
         "Onvoldoende gegevens voor advies",
         "unrated",
-        "Controleer de meetdekking en de gebruikte drempels.",
+        "",
     ),
     "race": (
         "Wedstrijd in deze periode",
@@ -68,12 +68,12 @@ DISTRIBUTION_STATUS = {
     "provisional": (
         "Voorlopige verdeling",
         "low",
-        "Deze periode loopt nog. Bekijk de verdeling opnieuw zodra de periode is afgerond.",
+        "",
     ),
     "estimated": (
         "Verdeling op basis van geschatte drempels",
         "low",
-        "Interpreteer deze verdeling voorzichtig. Een gedateerde Garmin-waarde of ingestelde drempel geeft meer zekerheid.",
+        "",
     ),
     "mostly_easy": (
         "Overwegend rustig",
@@ -83,7 +83,7 @@ DISTRIBUTION_STATUS = {
     "balanced": (
         "In balans met je doel",
         "typical",
-        "Het gemeten rustige aandeel ligt binnen je doelbereik.",
+        "",
     ),
     "more_easy": (
         "Meer rustige training aanbevolen",
@@ -913,15 +913,15 @@ def layout(title: str, body: str, *, section: str = "") -> str:
 <body><a class="skip" href="#main">Naar de inhoud</a><div class="workspace">
 <button class="nav-scrim" type="button" data-navigation-close hidden aria-label="Navigatie sluiten"></button>
 <aside id="main-navigation" class="sidebar"><div class="sidebar-head">
-<a class="brand" href="/">{BRAND_MARK}<span><strong>Training Hub</strong><small>Persoonlijke trainingsdata</small></span></a>
+<a class="brand" href="/">{BRAND_MARK}<strong>Training Hub</strong></a>
 <button class="icon-button sidebar-close" type="button" data-navigation-close aria-label="Navigatie sluiten">{icon("close", 20)}</button></div>
-<nav aria-label="Hoofdnavigatie"><p class="nav-heading">Werkruimte</p>{links}</nav>
+<nav aria-label="Hoofdnavigatie">{links}</nav>
 <div class="sidebar-settings"><p class="nav-heading" id="language-heading">Taal</p><nav class="segmented" aria-labelledby="language-heading" translate="no">{language_links}</nav></div></aside>
 <div class="workspace-body"><header class="topbar"><div class="breadcrumbs"><span class="crumb-parent">Training Hub</span><span class="crumb-divider" aria-hidden="true">/</span><strong>{current}</strong></div>
 <div class="topbar-actions"><select class="language-switch" aria-label="Taal">{languages}</select>
 <button class="icon-button theme-button" type="button" data-theme-toggle aria-label="Licht of donker thema kiezen">{icon("moon")}{icon("sun", 19)}</button></div></header>
 <main id="main" class="content{repeated}" tabindex="-1">{body}</main>
-<footer class="main-footer"><span>Garmin Training Hub</span><span>Gegevens van Garmin. Afgeleide waarden worden lokaal berekend.</span></footer></div>
+<footer class="main-footer">Gegevens van Garmin.</footer></div>
 <nav class="mobile-nav" aria-label="Snelle navigatie">{tabs}<button type="button" data-navigation-open aria-controls="main-navigation" aria-expanded="false"{more}>{icon("more", 22)}<span>Meer</span></button></nav>
 </div><script src="/dashboard.js" defer></script></body></html>"""
 
@@ -1003,7 +1003,7 @@ def running_distribution(
             )
             explanation = f"Het rustige aandeel ligt tot nu toe {relative} het richtbereik."
         verdict = (
-            f'<p class="zone-verdict"><strong class="load-level load-{tone}">{status}</strong> {explanation}</p>'
+            f'<p class="zone-verdict"><strong class="load-level load-{tone}">{status}</strong>{" " + explanation if explanation else ""}</p>'
             f'<p class="muted chart-note">Richtbereik {profile.easy_min}–{profile.easy_max}% rustig</p>'
         )
     share = (

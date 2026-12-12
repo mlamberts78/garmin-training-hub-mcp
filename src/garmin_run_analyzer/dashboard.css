@@ -182,9 +182,7 @@ strong { font-weight: 650; }
 .sidebar-head { display: flex; align-items: center; justify-content: space-between; padding: 0 3px 28px; }
 .brand { display: inline-flex; gap: 11px; align-items: center; color: var(--ink); text-decoration: none; }
 .brand svg { width: 38px; height: 38px; flex-shrink: 0; }
-.brand strong, .brand small { display: block; }
 .brand strong { font-size: 15px; letter-spacing: -.04em; line-height: 1.3; font-weight: 750; }
-.brand small { margin-top: 2px; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .sidebar nav { display: grid; gap: 3px; overflow: auto; }
 .nav-heading { margin: 0; padding: 0 11px 6px; color: var(--quiet); font-size: 10px; font-weight: 720; letter-spacing: .085em; text-transform: uppercase; }
 .sidebar nav a { display: flex; align-items: center; gap: 11px; min-height: 41px; padding: 8px 11px; border-radius: 9px; color: var(--muted); font-size: 14px; font-weight: 570; }
@@ -213,7 +211,7 @@ select.language-switch { min-height: 2rem; margin: 0; padding: .15rem .4rem; col
 nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.2rem; }
 nav a { color: var(--muted); text-decoration: none; font-weight: 550; }
 nav a:hover, nav a[aria-current] { color: var(--accent); }
-.main-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 7px; width: 100%; max-width: 92rem; margin-inline: auto; padding: 4px clamp(16px, 2.45vw, 37px) 24px; color: var(--quiet); font-size: .8rem; }
+.main-footer { width: 100%; max-width: 92rem; margin-inline: auto; padding: 4px clamp(16px, 2.45vw, 37px) 24px; color: var(--quiet); font-size: .8rem; }
 
 .sidebar-settings { display: none; }
 @media (max-width: 890px) {
@@ -1138,6 +1136,7 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
 .activity-stats dd { margin: 0; text-align: end; font-weight: 650; }
 .activity-elevation-toggle { display: inline-flex; align-items: center; gap: .55rem; min-height: 2.75rem; }
 .activity-timeline > .timeline-value { font-size: .85rem; min-height: 0; margin-block: .2rem; }
+.activity-timeline > .timeline-value:empty { margin: 0; }
 .activity-timeline > .timeline-coverage { margin-bottom: 1rem; }
 .activity-detail :is(summary, .back) { min-height: 2.75rem; align-content: center; }
 .activity-detail .back { display: inline-flex; align-items: center; margin-bottom: 0; }

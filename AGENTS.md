@@ -16,6 +16,7 @@ Keep the application private and single-user. Use Garmin's official Personal API
 ## Website usability
 
 - Keep athlete views simple, compact, and functional. Prioritize useful information and meaningful conclusions.
+- Keep visible text minimal on every page. Omit chart interaction tips, visual encoding explanations, repeated captions, and filler. Keep essential labels, units, warnings, and action status. Put detailed guidance in the user guide and keep accessible control descriptions.
 - Keep calendar entries, lists, and summary cards focused on status and navigation. Place destructive and infrequent editing actions on the existing detail page. Confirm destructive actions there. Put those controls in an overview only when explicitly requested.
 - Reuse existing UI components. Add navigation, tabs, cards, tables, forms, and settings only when they help the athlete understand or act.
 - Keep technical and administrative details in the views where they are needed. Show advanced details when they add value and avoid redundant presentations.

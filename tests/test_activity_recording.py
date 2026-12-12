@@ -43,6 +43,7 @@ def test_distance_splits_preserve_the_final_fraction_and_measured_statistics():
     view = activity_split_section(entries, "running")
     widths = [float(value) for value in re.findall(r'max="1" value="([^"]+)', view)]
     assert "Tussentijden" in view and "0,40 km" in view
+    assert "Langer is sneller" not in view
     assert '<th scope="row" title="1,00 km">1</th><td>5:00</td>' in view
     assert '<th scope="row" title="0,40 km">0,40</th><td>4:10</td>' in view
     assert 0 < widths[0] < widths[1] == 1
