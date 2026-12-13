@@ -416,10 +416,12 @@ def performance_overview(
     store: Any, zone: ZoneInfo, sport: str, place: str, start: date, end: date, *, detailed: bool
 ) -> dict[str, Any]:
     """The Performance page analysis for MCP; compact unless details are requested."""
-    report = performance(period_rows(store, zone, start, end, sport), zone, sport, place)
+    report = performance(
+        period_rows(store, zone, start, end, sport, only_sport=True), zone, sport, place
+    )
     series = report.pop("series")
     garmin = garmin_records(store)
-    records = personal_records(store.record_rows(), zone, sport, place, start, end, garmin)
+    records = personal_records(store.record_rows(sport), zone, sport, place, start, end, garmin)
     if detailed:
         report["observations"] = {
             metric: [{"date": day.isoformat(), "value": round(value, 1)} for day, value in values]
@@ -443,7 +445,7 @@ def performance_overview(
 
 def compact_overview(store: Any, zone: ZoneInfo, start: date, end: date) -> dict[str, Any]:
     """Cycling and rowing development and all-time records of every recorded sport."""
-    present = {record_sport(row) for row in store.record_rows()}
+    present = store.activity_sports()
     overview: dict[str, Any] = {}
     for sport, places in ENVIRONMENTS.items():
         if sport not in present:

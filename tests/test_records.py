@@ -10,7 +10,7 @@ from aerobic_data import easy, ride, row, store_activity, store_run
 from test_dashboard import configure, request
 from test_workouts import setup
 
-from garmin_run_analyzer.aerobic import performance, period_rows
+from garmin_run_analyzer.aerobic import activity_observation, performance, period_rows
 from garmin_run_analyzer.config import AppError, Config
 from garmin_run_analyzer.mcp_server import RunReports
 from garmin_run_analyzer.records import (
@@ -26,6 +26,31 @@ from garmin_run_analyzer.worker import Worker
 
 ZONE = ZoneInfo("Europe/Amsterdam")
 NOW = datetime(2026, 12, 2, 17, tzinfo=UTC)
+
+
+def test_observation_cache_uses_recorded_analysis_and_preserves_sport_filters(tmp_path):
+    config = Config(data=tmp_path)
+    store_run(config, 1, NOW, easy(49, 3.05, 141))
+    store_activity(config, 2, NOW, ride(45, 205, 134))
+    store_activity(config, 3, NOW, row(40, 3.2, 131))
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.db.execute(
+            "UPDATE other_activities SET kind='unknown_cycling_type', sport='cycling' WHERE id=2"
+        )
+        store.db.execute("UPDATE other_activities SET sport='cycling' WHERE id=3")
+        low, high = NOW.timestamp() - 1, NOW.timestamp() + 1
+        assert [item["id"] for item in store.aerobic_activities(low, high, sport="cycling")] == [2]
+        assert [item["id"] for item in store.record_rows("rowing")] == [3]
+        original = store.aerobic_runs(low, high)[0]
+        observation = activity_observation(original, ZONE, "running")
+        assert (
+            activity_observation(store.aerobic_runs(low, high)[0], ZONE, "running") is observation
+        )
+        store.db.execute(
+            "UPDATE training_analysis SET payload=json_set(payload,'$.race',json('true')) WHERE activity_id=1"
+        )
+        edited = activity_observation(store.aerobic_runs(low, high)[0], ZONE, "running")
+        assert edited[1] == "not_aerobic" and edited != observation
 
 
 def minutes(values: list[dict], key: str = "speed_mps", covered: float = 60) -> list[dict]:

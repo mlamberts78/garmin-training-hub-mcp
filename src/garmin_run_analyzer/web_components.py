@@ -20,6 +20,7 @@ from .config import AthleteProfile
 from .dashboard_language import language, language_url, request_path, theme, translate
 from .intelligence import Distribution, assess_distribution
 from .util import calendar_period_start, compact, iso_timestamp
+from .web_assets import asset_url
 
 NUMBER_SEPARATORS = str.maketrans(",.", ".,")
 ANALYSIS_MARKDOWN = MarkdownIt("js-default").disable(["link", "autolink", "image"])
@@ -898,9 +899,13 @@ def layout(title: str, body: str, *, section: str = "", route_map: bool = False)
         f"{' aria-current=true' if code == selected else ''}>{name}</a>"
         for code, name, _ in choices
     )
-    map_styles = '<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">' if route_map else ""
+    map_styles = (
+        f'<link rel="stylesheet" href="{asset_url("vendor/leaflet/leaflet.css")}">'
+        if route_map
+        else ""
+    )
     map_scripts = (
-        '<script src="/vendor/leaflet/leaflet.js" defer></script><script src="/route-map.js" defer></script>'
+        f'<script src="{asset_url("vendor/leaflet/leaflet.js")}" defer></script><script src="{asset_url("route-map.js")}" defer></script>'
         if route_map
         else ""
     )
@@ -910,12 +915,12 @@ def layout(title: str, body: str, *, section: str = "", route_map: bool = False)
 <meta name="color-scheme" content="{chosen}">
 <meta name="theme-color" content="{THEME_COLORS[chosen]}">
 <title>{text(translate(title))} · Garmin Training Hub</title>
-<link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/svg+xml" href="{asset_url("icon.svg")}"><link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="{asset_url("apple-touch-icon.png")}">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Training Hub">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-{map_styles}<link rel="stylesheet" href="/dashboard.css"></head>
+{map_styles}<link rel="stylesheet" href="{asset_url("dashboard.css")}"></head>
 <body><a class="skip" href="#main">Naar de inhoud</a><div class="workspace">
 <button class="nav-scrim" type="button" data-navigation-close hidden aria-label="Navigatie sluiten"></button>
 <aside id="main-navigation" class="sidebar"><div class="sidebar-head">
@@ -929,7 +934,7 @@ def layout(title: str, body: str, *, section: str = "", route_map: bool = False)
 <main id="main" class="content{repeated}" tabindex="-1">{body}</main>
 <footer class="main-footer">Gegevens van Garmin.</footer></div>
 <nav class="mobile-nav" aria-label="Snelle navigatie">{tabs}<button type="button" data-navigation-open aria-controls="main-navigation" aria-expanded="false"{more}>{icon("more", 22)}<span>Meer</span></button></nav>
-</div><script src="/dashboard.js" defer></script>{map_scripts}</body></html>"""
+</div><script src="{asset_url("dashboard.js")}" defer></script>{map_scripts}</body></html>"""
 
 
 def table(headers: tuple[str, ...], rows: Sequence[tuple[str, ...]]) -> str:

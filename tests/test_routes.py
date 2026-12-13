@@ -15,6 +15,7 @@ from garmin_run_analyzer.garmin import Activity, Run
 from garmin_run_analyzer.mcp_server import RunReports
 from garmin_run_analyzer.routes import MAX_ROUTE_POINTS, SEMICIRCLE, fit_position, recorded_route
 from garmin_run_analyzer.store import open_store
+from garmin_run_analyzer.web_assets import asset_url
 from garmin_run_analyzer.worker import Worker
 
 
@@ -177,7 +178,7 @@ def test_route_page_is_private_and_keeps_gps_out_of_exports_and_mcp(tmp_path, mo
             assert (
                 "Referrer-Policy: same-origin" in headers and "Cache-Control: no-store" in headers
             )
-            assert "52.125" in page and 'src="/vendor/leaflet/leaflet.js"' in page
+            assert "52.125" in page and f'src="{asset_url("vendor/leaflet/leaflet.js")}"' in page
             route = json.loads(unescape(re.search(r'data-activity-route="([^"]+)', page)[1]))
             assert route[0][0] == [52.125, -3.25]
             assert request(server, path, peer="203.0.113.42")[0] == 403

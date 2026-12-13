@@ -66,9 +66,8 @@ def pace_zone_reference(
         speed = number(points[key].get("threshold_speed"), 0.5, 12)
         if day is not None and day <= activity_day and speed is not None:
             return speed, day, "garmin_connect"
-    for row in reversed(store.fitness_activities(started, running=True)):
-        if (speed := number(row["threshold_speed"], 0.5, 12)) is not None:
-            return speed, datetime.fromtimestamp(row["started"], zone).date(), "garmin_activity"
+    if row := store.previous_pace_threshold(started):
+        return row["speed"], datetime.fromtimestamp(row["started"], zone).date(), "garmin_activity"
     return None
 
 
@@ -124,11 +123,18 @@ def fitness_indicators(
     """Use cached Garmin observations for both current and selected-period fitness."""
     zone = ZoneInfo(config.timezone)
     collected: dict[str, dict[tuple[str, int], dict[str, Any]]] = {}
+    latest: dict[str, dict[str, Any]] = {}
+    lower = start.isoformat() if start else ""
+    upper = end.isoformat() if end else ""
     weights: dict[str, float] = {}
     available_sports: set[str] = set()
 
     def add(key: str, value: float, day: str, source: str, kind: str, **metadata: Any) -> None:
-        collected.setdefault(key, {})[day, metadata.get("activity_id", 0)] = {
+        in_history = lower <= day <= upper
+        is_latest = key not in latest or day >= latest[key]["date"]
+        if not (in_history or is_latest):
+            return
+        point = {
             "value": rounded(value),
             "unit": FITNESS_UNITS[key],
             "date": day,
@@ -137,6 +143,10 @@ def fitness_indicators(
             "kind": kind,
             **metadata,
         }
+        if is_latest:
+            latest[key] = point
+        if in_history:
+            collected.setdefault(key, {})[day, metadata.get("activity_id", 0)] = point
 
     for row in store.fitness_health(zone.key, today):
         data = json.loads(row["payload"])
@@ -177,7 +187,7 @@ def fitness_indicators(
                 )
 
     cutoff = datetime.combine(today + timedelta(days=1), time.min, zone)
-    for row in store.fitness_activities(cutoff.timestamp(), running=sport == "running"):
+    for row in store.fitness_activities(cutoff.timestamp(), sport=sport):
         if stored_sport(row) != sport:
             continue
         observed = datetime.fromtimestamp(row["started"], zone)
@@ -222,15 +232,10 @@ def fitness_indicators(
             }
         add(power_key, watts, day, "garmin_activity", "recorded_reference", **activity, **relative)
 
-    observations = {
-        key: sorted(series.values(), key=lambda item: item["date"])
-        for key, series in collected.items()
-    }
     current: dict[str, Any] = {}
-    for key, points in observations.items():
-        latest = points[-1]
-        age_days = (today - date.fromisoformat(latest["date"])).days
-        current[key] = latest | {"age_days": age_days}
+    for key, point in latest.items():
+        age_days = (today - date.fromisoformat(point["date"])).days
+        current[key] = point | {"age_days": age_days}
     if "vo2_max" in current:
         vo2 = current["vo2_max"]
         birth, sex = vo2_profile(config, store)
@@ -291,11 +296,9 @@ def fitness_indicators(
         report["garmin_threshold"] = garmin
         current.update(garmin["current"])
     if start is not None and end is not None:
-        lower, upper = start.isoformat(), end.isoformat()
         report["history"] = {
-            key: points
-            for key, series in observations.items()
-            if (points := [point for point in series if lower <= point["date"] <= upper])
+            key: sorted(series.values(), key=lambda item: item["date"])
+            for key, series in collected.items()
         }
     return report
 

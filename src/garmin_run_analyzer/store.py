@@ -13,8 +13,9 @@ from .garmin import Activity, Run
 from .normalize import TRAINING_METRICS, Metrics
 from .payload import ACTIVITY_METRICS_VERSION, refresh_activity_type
 from .routes import Route
-from .sports import ENRICHED_SPORTS, SPORT_TYPES
+from .sports import ENRICHED_SPORTS, SPORT_BY_TYPE, SPORT_TYPES, stored_sport
 from .util import atomic_write, compact, iso_timestamp
+from .web_performance import page_request
 
 MIGRATIONS = (
     """
@@ -240,6 +241,18 @@ RUN_STATE = f"""id, kind, started, metrics, payload, exported, completed, attemp
                 {SUMMARY_ONLY} AS summary_only, json_extract(payload, '$.partial') AS partial"""
 
 
+def other_sport_filter(sport: str) -> tuple[str, tuple[str, ...]]:
+    kinds = tuple(sorted(SPORT_TYPES.get(sport, ())))
+    if not kinds:
+        return "", ()
+    selected = ",".join("?" for _ in kinds)
+    known = ",".join("?" for _ in SPORT_BY_TYPE)
+    return (
+        f" AND (kind IN ({selected}) OR (kind NOT IN ({known}) AND sport IN ({selected})))",
+        (*kinds, *SPORT_BY_TYPE, *kinds),
+    )
+
+
 @contextmanager
 def open_store(data: Path, *, write: bool = False) -> Iterator[Store]:
     path = data / "analyzer.sqlite3"
@@ -263,6 +276,8 @@ def open_store(data: Path, *, write: bool = False) -> Iterator[Store]:
             )
         if not write:
             db.execute("BEGIN")
+        if request := page_request.get():
+            db.set_trace_callback(request.trace)
         yield Store(db, data / "exports")
     finally:
         db.close()
@@ -400,9 +415,19 @@ class Store:
                 (metric, value, payload, compact(entry), activity_id, metric, existing),
             )
 
-    def activities_between(self, start: float, end: float) -> list[sqlite3.Row]:
+    def activities_between(
+        self, start: float, end: float, *, running_only: bool = False
+    ) -> list[sqlite3.Row]:
+        others = (
+            ""
+            if running_only
+            else """
+            UNION ALL
+            SELECT id, kind, started, json_patch(metrics, COALESCE(json_extract(payload, '$.metrics'), '{}')), 0, sport, NULL, 1
+            FROM other_activities WHERE started>=? AND started<?"""
+        )
         return self.db.execute(
-            """SELECT sessions.*, json_extract(analysis.payload, '$.zones') AS zones,
+            f"""SELECT sessions.*, json_extract(analysis.payload, '$.zones') AS zones,
                       json_extract(analysis.payload, '$.friel') AS friel,
                       json_extract(analysis.payload, '$.workouts') AS workouts,
                       json_extract(analysis.payload, '$.interval_workout') AS interval_workout,
@@ -414,13 +439,10 @@ class Store:
                  SELECT id, kind, started, metrics, 1 AS is_run, 'running' AS sport,
                         json_extract(payload, '$.trend') AS trend,
                         exported=1 AND payload IS NOT NULL AS report_ready FROM activities
-                 WHERE kind!='pruned' AND started>=? AND started<?
-                 UNION ALL
-                 SELECT id, kind, started, json_patch(metrics, COALESCE(json_extract(payload, '$.metrics'), '{}')), 0, sport, NULL, 1
-                 FROM other_activities WHERE started>=? AND started<?
+                 WHERE kind!='pruned' AND started>=? AND started<? {others}
                ) AS sessions LEFT JOIN training_analysis AS analysis ON analysis.activity_id=sessions.id
                ORDER BY sessions.started DESC, sessions.id DESC""",
-            (start, end, start, end),
+            (start, end) if running_only else (start, end, start, end),
         ).fetchall()
 
     def aerobic_runs(self, start: float, end: float) -> list[sqlite3.Row]:
@@ -440,20 +462,21 @@ class Store:
             (start, end),
         ).fetchall()
 
-    def aerobic_activities(self, start: float, end: float) -> list[sqlite3.Row]:
+    def aerobic_activities(self, start: float, end: float, *, sport: str = "") -> list[sqlite3.Row]:
         """Other sports with their stored per-minute series and training analysis, newest first."""
+        selected, kinds = other_sport_filter(sport)
         return self.db.execute(
-            """SELECT o.id, o.kind, o.sport AS parent, o.started,
-                      json_patch(o.metrics, COALESCE(json_extract(o.payload, '$.metrics'), '{}')) AS metrics,
+            f"""SELECT o.id, o.kind, o.sport AS parent, o.started,
+                      json_patch(o.metrics, COALESCE(json_extract(o.payload, '$.metrics'), '{{}}')) AS metrics,
                       json_extract(o.payload, '$.time_series.bins') AS bins,
                       json_extract(o.payload, '$.time_series.bin_s') AS bin_s,
                       json_extract(t.payload, '$.friel') AS friel,
                       json_extract(t.payload, '$.interval_workout') AS interval_workout,
                       json_extract(t.payload, '$.race') AS race
                FROM other_activities AS o LEFT JOIN training_analysis AS t ON t.activity_id=o.id
-               WHERE o.started>=? AND o.started<?
+               WHERE o.started>=? AND o.started<? {selected}
                ORDER BY o.started DESC, o.id DESC""",
-            (start, end),
+            (start, end, *kinds),
         ).fetchall()
 
     def previous_threshold(self, started: float) -> dict[str, Any] | None:
@@ -719,23 +742,24 @@ class Store:
             (activity_id, version, compact(efforts)),
         )
 
-    def record_rows(self) -> list[sqlite3.Row]:
-        """Every stored activity with summary metrics and cached best efforts, without series."""
+    def record_rows(self, sport: str = "") -> list[sqlite3.Row]:
+        """All-time summary metrics and cached best efforts for the requested sport."""
+        runs = """SELECT id, kind, NULL AS parent, 1 AS is_run, started, metrics,
+                         json_type(payload, '$.time_series.bins') IS NOT NULL AS has_series
+                  FROM activities WHERE kind!='pruned'"""
+        selected, kinds = other_sport_filter(sport)
+        others = f"""SELECT id, kind, sport AS parent, 0 AS is_run, started,
+                            json_patch(metrics, COALESCE(json_extract(payload, '$.metrics'), '{{}}')) AS metrics,
+                            json_type(payload, '$.time_series.bins') IS NOT NULL AS has_series
+                     FROM other_activities WHERE 1 {selected}"""
+        sessions = others if selected and sport != "running" else f"{runs} UNION ALL {others}"
         return self.db.execute(
-            """SELECT sessions.*, json_extract(t.payload, '$.race') AS race,
+            f"""SELECT sessions.*, json_extract(t.payload, '$.race') AS race,
                       e.efforts, e.version AS efforts_version
-               FROM (
-                   SELECT id, kind, NULL AS parent, 1 AS is_run, started, metrics,
-                          json_type(payload, '$.time_series.bins') IS NOT NULL AS has_series
-                   FROM activities WHERE kind!='pruned'
-                   UNION ALL
-                   SELECT id, kind, sport, 0, started,
-                          json_patch(metrics, COALESCE(json_extract(payload, '$.metrics'), '{}')),
-                          json_type(payload, '$.time_series.bins') IS NOT NULL
-                   FROM other_activities
-               ) AS sessions
+               FROM ({sessions}) AS sessions
                LEFT JOIN training_analysis AS t ON t.activity_id=sessions.id
-               LEFT JOIN activity_efforts AS e ON e.activity_id=sessions.id"""
+               LEFT JOIN activity_efforts AS e ON e.activity_id=sessions.id""",
+            kinds,
         ).fetchall()
 
     def export_pending(self) -> int:
@@ -791,6 +815,17 @@ class Store:
                SELECT kind, 0, count(*), max(NULLIF(sport, 'other')), min(started)
                FROM other_activities GROUP BY kind"""
         ).fetchall()
+
+    def activity_sports(self) -> set[str]:
+        return {
+            stored_sport(row)
+            for row in self.db.execute(
+                """SELECT DISTINCT kind, sport, 0 AS is_run FROM other_activities
+                   UNION ALL
+                   SELECT 'running', 'running', 1 WHERE EXISTS (
+                       SELECT 1 FROM activities WHERE kind!='pruned')"""
+            )
+        }
 
     def enrichable_count(self) -> int:
         return int(
@@ -989,8 +1024,8 @@ class Store:
             (timezone, end.isoformat()),
         ).fetchall()
 
-    def fitness_activities(self, end: float, *, running: bool) -> list[sqlite3.Row]:
-        if running:
+    def fitness_activities(self, end: float, *, sport: str) -> list[sqlite3.Row]:
+        if sport == "running":
             return self.db.execute(
                 """SELECT a.id, a.kind, a.started, 'running' AS sport,
                           COALESCE(json_extract(t.payload, '$.activity_lthr'),
@@ -1006,17 +1041,30 @@ class Store:
                    ORDER BY a.started, a.id""",
                 (end,),
             ).fetchall()
+        selected, kinds = other_sport_filter(sport)
         return self.db.execute(
-            """SELECT id, kind, started, sport,
+            f"""SELECT id, kind, started, sport,
                       COALESCE(json_extract(payload, '$.metrics.lactate_threshold_hr_bpm'),
                                json_extract(metrics, '$.lactate_threshold_hr_bpm')) AS threshold_hr,
                       COALESCE(json_extract(payload, '$.metrics.ftp_w'),
                                json_extract(metrics, '$.ftp_w')) AS ftp
                FROM other_activities
-               WHERE started<? AND (threshold_hr IS NOT NULL OR ftp IS NOT NULL)
+               WHERE started<? AND (threshold_hr IS NOT NULL OR ftp IS NOT NULL) {selected}
                ORDER BY started, id""",
-            (end,),
+            (end, *kinds),
         ).fetchall()
+
+    def previous_pace_threshold(self, started: float) -> sqlite3.Row | None:
+        return self.db.execute(
+            """SELECT a.started, COALESCE(json_extract(t.payload, '$.threshold_speed_mps'),
+                                         json_extract(t.payload, '$.listing_threshold_speed_mps')) AS speed
+               FROM activities AS a JOIN training_analysis AS t ON a.id=t.activity_id
+               WHERE a.kind!='pruned' AND a.started<? AND speed BETWEEN 0.5 AND 12
+                 AND COALESCE(NULLIF(json_type(t.payload, '$.threshold_speed_mps'), 'null'),
+                              json_type(t.payload, '$.listing_threshold_speed_mps')) IN ('integer', 'real')
+               ORDER BY a.started DESC, a.id DESC LIMIT 1""",
+            (started,),
+        ).fetchone()
 
     def health_values_between(self, timezone: str, start: str, end: str) -> list[sqlite3.Row]:
         return self.db.execute(

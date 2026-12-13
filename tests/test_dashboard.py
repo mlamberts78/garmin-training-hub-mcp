@@ -35,6 +35,8 @@ from garmin_run_analyzer.util import (
     utcnow,
     zone_request_path,
 )
+from garmin_run_analyzer.web_assets import asset_url
+from garmin_run_analyzer.web_performance import SAMPLE_LIMIT, PagePerformance, PageRequest
 from garmin_run_analyzer.worker import Worker
 
 CLOUDFLARE_HOST = "garmin.example.com"
@@ -627,14 +629,14 @@ def test_home_screen_assets_and_mobile_navigation(tmp_path, monkeypatch):
         assert manifest["display"] == "standalone" and manifest["start_url"] == "/"
         assert manifest["background_color"] == manifest["theme_color"] == "#000000"
         assert {icon["src"] for icon in manifest["icons"]} == {
-            "/icon-192.png",
-            "/icon-512.png",
-            "/icon.svg",
+            asset_url("icon-192.png"),
+            asset_url("icon-512.png"),
+            asset_url("icon.svg"),
         }
 
         _, headers, page = request(server, "/summary")
         assert "img-src 'self'; manifest-src 'self'" in headers
-        assert '<link rel="apple-touch-icon" href="/apple-touch-icon.png">' in page
+        assert f'<link rel="apple-touch-icon" href="{asset_url("apple-touch-icon.png")}">' in page
         assert 'href="/manifest.webmanifest" crossorigin="use-credentials"' in page
         assert '<meta name="apple-mobile-web-app-capable" content="yes">' in page
         assert "viewport-fit=cover" in page and "<img" not in page
@@ -645,7 +647,6 @@ def test_home_screen_assets_and_mobile_navigation(tmp_path, monkeypatch):
         assert 'aria-expanded="false" aria-current=page>' in tabs and "<span>Meer</span>" in tabs
         assert "<strong>Training</strong></div>" in page
         assert page.count("<span>Systeem</span>") == 1
-
         health = request(server, "/health")[2]
         tabs = health.split('class="mobile-nav"', 1)[1].split("</nav>", 1)[0]
         assert (
@@ -655,6 +656,49 @@ def test_home_screen_assets_and_mobile_navigation(tmp_path, monkeypatch):
         english = request(server, "/health?lang=en")[2]
         assert '<nav class="mobile-nav" aria-label="Quick navigation">' in english
         assert "<span>More</span>" in english and 'aria-label="Close navigation"' in english
+
+
+def test_static_asset_caching_keeps_private_pages_uncached(tmp_path, monkeypatch):
+    with configure(tmp_path, monkeypatch) as server:
+        asset = asset_url("dashboard.js")
+        status, headers, body = request(server, asset)
+        assert status == 200 and body
+        assert "Cache-Control: public, max-age=31536000, immutable" in headers
+        assert "Content-Security-Policy:" in headers
+        assert request(server, asset, peer="8.8.8.8")[0] == 403
+        etag = re.search(r'ETag: ("[^"]+")', headers)[1]
+        conditional = (("If-None-Match", f'W/{etag}, "different"'),)
+        code, unchanged, empty = request(server, asset, request_headers=conditional)
+        assert code == 304 and empty == ""
+        assert f"ETag: {etag}" in unchanged and "Content-Length:" not in unchanged
+        assert "Cache-Control: no-cache" in request(server, "/manifest.webmanifest")[1]
+        assert request(server, "/dashboard.js", request_headers=conditional)[0] == 304
+        _, private_headers, page = request(server, "/?lang=en")
+        assert f'src="{asset}"' in page
+        assert "Cache-Control: no-store" in private_headers
+        assert "ETag:" not in private_headers
+
+
+def test_system_performance_groups_requests_and_excludes_assets(tmp_path, monkeypatch):
+    with configure(tmp_path, monkeypatch) as server:
+        with open_store(tmp_path, write=True) as store, store.db:
+            store.set_meta("initialized", str(START.timestamp()))
+        assert request(server, "/activities?size=15")[0] == 200
+        assert request(server, "/activities?size=30")[0] == 200
+        assert request(server, asset_url("dashboard.js"))[0] == 200
+        assert request(server, "/runs/987654321?hidden=secret")[0] == 404
+        ((label, count, elapsed, p95, queries, size),) = server.performance.rows()
+        assert (label, count, p95) == ("Activiteiten", 2, None)
+        assert elapsed > 0 and queries > 0 and size > 0
+        page = request(server, "/status?lang=en")[2]
+        assert "Page performance" in page and "Median SQL queries" in page
+        assert "987654321" not in page and "hidden=secret" not in page
+    timings = PagePerformance()
+    for _ in range(SAMPLE_LIMIT + 10):
+        timings.record(PageRequest("activity"), 500)
+    _, count, elapsed, p95, queries, size = timings.rows()[0]
+    assert count == SAMPLE_LIMIT and p95 >= elapsed
+    assert (queries, size) == (0, 500)
 
 
 def test_dashboard_remembers_language_and_preserves_filters(tmp_path, monkeypatch):

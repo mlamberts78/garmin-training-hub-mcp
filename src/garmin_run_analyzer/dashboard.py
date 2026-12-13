@@ -13,7 +13,6 @@ from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib.resources import files
 from ipaddress import IPv6Address, ip_address, ip_network
 from itertools import pairwise
 from statistics import mean, median
@@ -63,6 +62,7 @@ from .intelligence import (
     comparable,
     distribution,
     personal_trend,
+    recorded_race,
     running_surface,
     weekly_volume,
 )
@@ -99,6 +99,9 @@ from .util import (
     RECENT_HEALTH_DAYS,
     SYNC_CLAIM,
     SYNC_REQUEST,
+    TRAINING_REQUEST_PREFIX,
+    ZONE_REQUEST_PREFIX,
+    activity_requests,
     atomic_write,
     calendar_period_start,
     compact,
@@ -112,6 +115,7 @@ from .util import (
     utcnow,
     zone_request_path,
 )
+from .web_assets import ASSETS
 from .web_components import (
     ANALYSIS_MARKDOWN,
     HISTORY_PERIODS,
@@ -160,6 +164,14 @@ from .web_components import (
     verbatim,
     vo2_gauge,
     weekday_name,
+)
+from .web_performance import (
+    P95_MINIMUM,
+    PAGES,
+    SAMPLE_LIMIT,
+    PagePerformance,
+    PageRequest,
+    page_request,
 )
 from .workout_completion import compare_period
 from .workout_service import WorkoutManager
@@ -463,7 +475,12 @@ def retry_time(timestamp: float, zone: ZoneInfo) -> str:
 
 
 def system_status(
-    config: Config, status: dict[str, Any], csrf: str, feedback: str, workouts: str = ""
+    config: Config,
+    status: dict[str, Any],
+    csrf: str,
+    feedback: str,
+    workouts: str = "",
+    performance: PagePerformance | None = None,
 ) -> str:
     zone = ZoneInfo(config.timezone)
     progress = ""
@@ -523,17 +540,42 @@ def system_status(
     if counts["awaiting_details"]:
         action += f'<p class="muted" role="status">Oudere hardloopactiviteiten die wachten op details: {counts["awaiting_details"]}.</p>'
     message = f'<p class="message" role="status">{text(feedback)}</p>' if feedback else ""
+    timings = ""
+    if performance is not None:
+        rows = [
+            (
+                text(label),
+                str(count),
+                measure(typical, "ms", 1),
+                measure(p95, "ms", 1),
+                format_number(queries, 1),
+                measure(size / 1024, "KiB", 1),
+            )
+            for label, count, typical, p95, queries, size in performance.rows()
+        ]
+        content = (
+            table(
+                ("Pagina", "Verzoeken", "Mediaan", "P95", "Mediaan SQL-query’s", "Mediane grootte"),
+                rows,
+            )
+            if rows
+            else "<p>Nog geen paginametingen.</p>"
+        )
+        timings = (
+            '<section class="panel" id="page-performance"><h2>Paginaprestaties</h2>'
+            f'<p class="muted">Laatste {SAMPLE_LIMIT} geslaagde verzoeken per pagina sinds herstart. '
+            f"P95 vanaf {P95_MINIMUM} metingen.</p>{content}</section>"
+        )
     return layout(
         "Status",
         '<div class="heading"><h1>Status en imports</h1><a class="button secondary" href="/status">Vernieuwen</a></div>'
         f'{message}<section class="cards" aria-label="Status van de verwerking">{summary}</section>{sync_panel(status, csrf, zone)}{workouts}{problems}'
-        f"{history_panel(status, csrf, zone, action)}",
+        f"{history_panel(status, csrf, zone, action)}{timings}",
     )
 
 
 def overview(
     config: Config,
-    status: dict[str, Any],
     page: int,
     csrf: str,
     feedback: str,
@@ -547,16 +589,17 @@ def overview(
     sports = sports or {}
     runs = []
     analysis_ids: set[int] = set()
-    if status["initialized"]:
+    if (config.data / "analyzer.sqlite3").is_file():
         with open_store(config.data) as store:
-            runs = store.recent_activities(
-                page_size + 1,
-                (page - 1) * page_size,
-                data_quality,
-                include_other=True,
-                kinds=sports.get(sport, ()),
-            )
-            analysis_ids = store.activity_analysis_ids({run["id"] for run in runs[:page_size]})
+            if store.meta("initialized") is not None:
+                runs = store.recent_activities(
+                    page_size + 1,
+                    (page - 1) * page_size,
+                    data_quality,
+                    include_other=True,
+                    kinds=sports.get(sport, ()),
+                )
+                analysis_ids = store.activity_analysis_ids({run["id"] for run in runs[:page_size]})
     rows = []
     for run in runs[:page_size]:
         data = json.loads(run["metrics"])
@@ -895,12 +938,13 @@ def history_chart_data(
 
 
 def bucket_history(
-    history: dict[date, dict[str, Any]], resolution: str
+    history: dict[date, dict[str, Any]], resolution: str, keys: Sequence[str]
 ) -> list[tuple[date, dict[str, Any], int]]:
     """Newest first: readings per day, or per bucket the mean of numeric readings, the latest
     category and the number of days with any reading."""
     if resolution == "day":
         return [(day, values, int(bool(values))) for day, values in reversed(history.items())]
+    requested = set(keys)
     grouped: dict[date, list[dict[str, Any]]] = {}
     for day, values in history.items():
         grouped.setdefault(bucket_start(day, resolution), []).append(values)
@@ -909,7 +953,8 @@ def bucket_history(
         readings: dict[str, list[Any]] = {}
         for values in rows:
             for key, value in values.items():
-                readings.setdefault(key, []).append(value)
+                if key in requested:
+                    readings.setdefault(key, []).append(value)
         combined = {
             key: mean(items) if all(isinstance(item, int | float) for item in items) else items[-1]
             for key, items in readings.items()
@@ -938,7 +983,7 @@ def history_table(
             *(() if daily else (str(measured),)),
             *(health_value(values.get(key), definitions[key]["unit"]) for key in keys),
         )
-        for day, values, measured in bucket_history(history, resolution)
+        for day, values, measured in bucket_history(history, resolution, keys)
     ]
     headers = ("Datum",) if daily else ("Periode", "Meetdagen")
     return table((*headers, *labels), rows)
@@ -1428,17 +1473,18 @@ def health_overview(
     if (config.data / "analyzer.sqlite3").is_file():
         with open_store(config.data) as store:
             ready = store.meta("initialized") is not None
-            # Intraday series only matter for daily views, not for multi-year aggregates.
-            cache = read_health_cache(
-                store, config.timezone, start, end, series=resolution == "day"
+            intraday = (period == "day" or legacy) and (
+                metric.startswith("resting_")
+                or metric in {"min_heart_rate", "max_heart_rate", "body_battery_latest"}
             )
+            cache = read_health_cache(store, config.timezone, start, end, series=intraday)
             context_start = previous_date(end, 120 if composition else 45)
             context = (
                 cache
                 if start <= context_start
                 else {
                     **read_health_cache(
-                        store, config.timezone, context_start, previous_date(start, 1)
+                        store, config.timezone, context_start, previous_date(start, 1), series=False
                     ),
                     **cache,
                 }
@@ -2409,7 +2455,7 @@ def period_comparison(config: Config, period: str, value: str) -> str:
                 distribution_for_rows(runs),
                 profile,
                 partial=ongoing,
-                race=any(row_classification(row).kind == "race" for row in runs),
+                race=any(recorded_race(row["kind"], bool(row["race"])) for row in runs),
             )
             intensities.append(f"<section><h3>{text(label)}</h3>{intensity}</section>")
         headings.append(
@@ -3211,7 +3257,9 @@ def athlete_dashboard(
                 rows = store.activities_between(period_first.timestamp(), windows.end.timestamp())
                 recent = store.activities_between(history_start.timestamp(), now.timestamp())
             daily = health_days(
-                read_health_cache(store, config.timezone, previous_date(today, 41), today)
+                read_health_cache(
+                    store, config.timezone, previous_date(today, 41), today, series=False
+                )
             )
             # Rows are ordered newest first across all sports.
             latest = recent[0] if recent else None
@@ -3279,7 +3327,9 @@ def athlete_dashboard(
         distribution_for_rows(current),
         profile,
         partial=start <= today < end,
-        race=any(row["is_run"] and row_classification(row).kind == "race" for row in current),
+        race=any(
+            row["is_run"] and recorded_race(row["kind"], bool(row["race"])) for row in current
+        ),
     )
     picker = period_picker(
         "/", period, anchor, today, (start, end), choices=HISTORY_PERIODS, coverage=coverage
@@ -4048,21 +4098,24 @@ def performance_view(
     rows: list[sqlite3.Row] = []
     aerobic_rows: list[sqlite3.Row] = []
     record_rows: list[sqlite3.Row] = []
+    present = {sport}
     garmin: dict[str, Any] = {}
     fitness_report: dict[str, Any] = {}
     profile: tuple[date | None, str] = (None, "")
     if (config.data / "analyzer.sqlite3").is_file():
         with open_store(config.data) as store:
             if sport == "running":
-                rows = store.activities_between(local_start.timestamp(), cutoff.timestamp())
-            aerobic_rows = period_rows(store, zone, start, end, sport)
-            record_rows = store.record_rows()
+                rows = store.activities_between(
+                    local_start.timestamp(), cutoff.timestamp(), running_only=True
+                )
+            aerobic_rows = period_rows(store, zone, start, end, sport, only_sport=True)
+            record_rows = store.record_rows(sport)
+            present.update(store.activity_sports())
             garmin = garmin_records(store)
             fitness_report = fitness_indicators(config, store, sport, today, start, end)
             profile = vo2_profile(config, store)
     dates = list(calendar_days(start, end))
     records = personal_records(record_rows, zone, sport, surface, start, end, garmin)
-    present = {record_sport(row) for row in record_rows} | {sport}
     present.update(fitness_report.get("sports_with_vo2_max", []))
     sports = select_options(
         ((key, label) for key, label in PERFORMANCE_SPORTS.items() if key in present), sport
@@ -4136,7 +4189,7 @@ def performance_view(
         metrics = json.loads(row["metrics"] or "{}")
         if value := metrics.get("distance_m"):
             distances[when.date()] = max(value / 1000, distances.get(when.date(), 0))
-        if classify(row["kind"], metrics, row_run_analysis(row)).kind == "race":
+        if recorded_race(row["kind"], bool(row["race"])):
             race_rows.append(
                 (
                     activity_link(row, display_date(when.date())),
@@ -4228,7 +4281,7 @@ def zone_summary(
             coached,
             profile if period != "day" else None,
             partial=partial,
-            race=any(row_classification(row).kind == "race" for row in runs),
+            race=any(recorded_race(row["kind"], bool(row["race"])) for row in runs),
         )
         if running
         else ""
@@ -4441,22 +4494,23 @@ def period_detail(
     run_days: dict[date, list[dict[str, Any]]] = {}
     running_metrics = []
     kinds: dict[str, int] = {}
-    for row in activities:
+    for index, row in enumerate(activities):
         metrics = json.loads(row["metrics"] or "{}")
-        name = activity_name(row["kind"])
         groups.setdefault(sport_key(row), []).append(metrics)
         if row["is_run"]:
             running_metrics.append(metrics)
-            category = row_classification(row).kind
+            category = classify(row["kind"], metrics, row_run_analysis(row)).kind
             kinds[category] = kinds.get(category, 0) + 1
         when = datetime.fromtimestamp(row["started"], zone)
         by_day.setdefault(when.date(), []).append(metrics)
         if row["is_run"]:
             run_days.setdefault(when.date(), []).append(metrics)
+        if index >= ACTIVITY_TABLE_LIMIT:
+            continue
         load = metrics.get("activity_training_load")
         sessions.append(
             (
-                activity_link(row, name),
+                activity_link(row, activity_name(row["kind"])),
                 text(clock_time(when.isoformat(), zone)),
                 distance(metrics.get("distance_m")),
                 duration(metrics.get("timer_s")),
@@ -4485,12 +4539,12 @@ def period_detail(
                 "Trainingsbelasting",
                 *EFFECT_LABELS.values(),
             ),
-            sessions[:ACTIVITY_TABLE_LIMIT],
+            sessions,
         )
     )
-    if len(sessions) > ACTIVITY_TABLE_LIMIT:
+    if len(activities) > ACTIVITY_TABLE_LIMIT:
         # Long periods list the newest activities; the totals above include all of them.
-        details += f'<p class="muted chart-note">De nieuwste {ACTIVITY_TABLE_LIMIT} van {len(sessions)} activiteiten.</p>'
+        details += f'<p class="muted chart-note">De nieuwste {ACTIVITY_TABLE_LIMIT} van {len(activities)} activiteiten.</p>'
     all_metrics = [metrics for group in groups.values() for metrics in group]
     _, total_time, load = training_totals(all_metrics)
     running_distance, _, _ = training_totals(running_metrics)
@@ -5942,24 +5996,6 @@ def run_detail(
 
 
 # Files served from the package; the icons and manifest let iOS add the hub to the home screen.
-STATIC_ASSETS = {
-    "dashboard.css": "text/css; charset=utf-8",
-    "dashboard.js": "text/javascript; charset=utf-8",
-    "route-map.js": "text/javascript; charset=utf-8",
-    "vendor/leaflet/leaflet.css": "text/css; charset=utf-8",
-    "vendor/leaflet/leaflet.js": "text/javascript; charset=utf-8",
-    **{
-        f"vendor/leaflet/images/{name}.png": "image/png"
-        for name in ("layers", "layers-2x", "marker-icon", "marker-icon-2x", "marker-shadow")
-    },
-    "manifest.webmanifest": "application/manifest+json",
-    "icon.svg": "image/svg+xml",
-    "apple-touch-icon.png": "image/png",
-    "icon-192.png": "image/png",
-    "icon-512.png": "image/png",
-}
-
-
 class Dashboard(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -5971,11 +6007,7 @@ class Dashboard(ThreadingHTTPServer):
         self.calendar = CalendarFeed(config, utcnow)
         self.workouts = WorkoutManager(config, lambda: utcnow())
         self.csrf = secrets.token_hex(32)
-        package = files(__package__)
-        self.assets = {
-            f"/{name}": (package.joinpath(name).read_bytes(), content_type)
-            for name, content_type in STATIC_ASSETS.items()
-        }
+        self.performance = PagePerformance()
         super().__init__(address, Handler)
 
 
@@ -5986,10 +6018,12 @@ class Handler(BaseHTTPRequestHandler):
         token = language.set("nl")
         path_token = request_path.set("/")
         theme_token = theme.set("")
+        measurement_token = page_request.set(None)
         self.saved_language: str | None = None
         try:
             super().handle_one_request()
         finally:
+            page_request.reset(measurement_token)
             theme.reset(theme_token)
             request_path.reset(path_token)
             language.reset(token)
@@ -6020,6 +6054,7 @@ class Handler(BaseHTTPRequestHandler):
         content_type: str = "text/html; charset=utf-8",
         headers: dict[str, str] | None = None,
         route_tiles: bool = False,
+        cache_control: str = "no-store",
     ) -> None:
         html = content_type.startswith("text/html")
         if isinstance(body, str):
@@ -6028,7 +6063,8 @@ class Handler(BaseHTTPRequestHandler):
             body = body.encode("utf-8")
         self.send_response_only(status)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
+        if status != HTTPStatus.NOT_MODIFIED:
+            self.send_header("Content-Length", str(len(body)))
         if html:
             self.send_header("Content-Language", language.get())
             if self.saved_language:
@@ -6036,7 +6072,7 @@ class Handler(BaseHTTPRequestHandler):
                     "Set-Cookie",
                     f"{COOKIE_NAME}={self.saved_language}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
                 )
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache_control)
         self.send_header("X-Content-Type-Options", "nosniff")
         # Browsers send a null Origin for form POSTs under no-referrer.
         self.send_header("Referrer-Policy", "same-origin")
@@ -6050,6 +6086,20 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
+        if html and status == HTTPStatus.OK and (request := page_request.get()):
+            self.server.performance.record(request, len(body))
+
+    def serve_asset(self, asset: tuple[bytes, str, str, str]) -> None:
+        body, content_type, etag, cache_control = asset
+        matches = self.headers.get("If-None-Match", "").split(",")
+        unchanged = any(value.strip().removeprefix("W/") in {"*", etag} for value in matches)
+        self.reply(
+            b"" if unchanged else body,
+            status=HTTPStatus.NOT_MODIFIED if unchanged else HTTPStatus.OK,
+            content_type=content_type,
+            headers={"ETag": etag},
+            cache_control=cache_control,
+        )
 
     def valid_request(self) -> bool:
         if not HOST.fullmatch(self.headers.get("Host", "")):
@@ -6068,10 +6118,20 @@ class Handler(BaseHTTPRequestHandler):
             self.not_found()
             return
         route = urlsplit(self.path)
+        category = PAGES.get(route.path)
+        if route.path == "/" and {"page", "size", "quality"}.intersection(parse_qs(route.query)):
+            category = "activities"
+        elif (
+            ACTIVITY_PATH.fullmatch(route.path)
+            or (run := RUN_PATH.fullmatch(route.path))
+            and not run[2]
+        ):
+            category = "activity"
+        if category:
+            page_request.set(PageRequest(category))
         try:
-            if route.path in self.server.assets:
-                body, content_type = self.server.assets[route.path]
-                self.reply(body, content_type=content_type)
+            if asset := ASSETS.get(route.path):
+                self.serve_asset(asset)
             elif route.path == "/health":
                 query = parse_qs(route.query, keep_blank_values=True)
                 config = self.server.config
@@ -6238,6 +6298,7 @@ class Handler(BaseHTTPRequestHandler):
                         self.server.csrf,
                         feedback,
                         workout_web.status_panel(self.server.workouts.status()),
+                        self.server.performance,
                     )
                 )
             elif route.path in {"/", "/activities"}:
@@ -6331,7 +6392,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(
                     overview(
                         self.server.config,
-                        self.server.status(),
                         int(page),
                         self.server.csrf,
                         feedback,
@@ -6593,7 +6653,11 @@ class Handler(BaseHTTPRequestHandler):
                     cache = read_health_cache(store, config.timezone, start, last_day, series=False)
                 else:
                     recovery_cache = read_health_cache(
-                        store, config.timezone, previous_date(today, RECOVERY_BASELINE_DAYS), today
+                        store,
+                        config.timezone,
+                        previous_date(today, RECOVERY_BASELINE_DAYS),
+                        today,
+                        series=False,
                     )
                     cache = {key: entry for key, entry in recovery_cache.items() if key[0] >= start}
                 backoff = retry_time(store.garmin_retry_at(), zone)
@@ -6624,11 +6688,13 @@ class Handler(BaseHTTPRequestHandler):
             loads = [row for row in loads if in_sport(row, sport)]
             recovery_cache = None
         development_end = current_window.end - timedelta(microseconds=1)
-        pending = sum(
-            zone_request_path(config.data, row["id"]).is_file()
-            or training_request_path(config.data, row["id"]).is_file()
-            for row in rows
-        )
+        queued = {
+            activity_id
+            for prefix in (ZONE_REQUEST_PREFIX, TRAINING_REQUEST_PREFIX)
+            for activity_id, marker in activity_requests(config.data, prefix)
+            if marker.is_file()
+        }
+        pending = sum(row["id"] in queued for row in rows)
         health_pending = health_request_path(
             config.data, last_day, (last_day - start).days + 1
         ).is_file()

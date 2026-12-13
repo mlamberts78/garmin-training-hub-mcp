@@ -62,6 +62,12 @@ The Garmin key is in your private Compose file by default. The official bearer-t
 
 The database and its backups can contain private GPS routes. Use the same private LAN or authenticated proxy for activity pages. The visible route preview and full-screen map ask OpenStreetMap for tiles using the browser's normal cache and origin-only referrer. OpenStreetMap can see the client's IP address and approximate map area. The route itself is excluded from MCP, activity JSON downloads and logs. [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/)
 
+On **System → Page performance**, each row summarizes up to 128 recent successful page requests in one category, regardless of period or filter. The table shows median server time through the response write, median SQL read count, and median uncompressed response size. P95 appears after 20 samples. Restarting the dashboard clears the counters. The dashboard keeps no raw URLs or personal data in these measurements.
+
+[See the offline performance audit and benchmark results.](performance-audit.md)
+
+Fingerprinted static assets are reusable across visits. The app manifest and legacy asset URLs use ETag revalidation. Private HTML and API responses keep their no-store policy. The dashboard emits uncompressed responses and leaves compression to the existing proxy. If the proxy already compresses eligible assets, keep a single compression layer.
+
 ## Upcoming Garmin workouts
 
 The optional Garmin calendar feed provides upcoming dates and titles, including suggested workouts only when Garmin includes them. See [calendar feed setup](garmin-api.md#optional-calendar-feed). The feed does not grant workout publication access.

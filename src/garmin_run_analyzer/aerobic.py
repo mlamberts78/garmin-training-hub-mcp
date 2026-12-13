@@ -14,6 +14,7 @@ import sqlite3
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from statistics import median
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -417,7 +418,11 @@ def efficiency_report(results: list[tuple[Observation, str | None]]) -> dict[str
 
 def aerobic_efficiency(rows: list[sqlite3.Row], zone: ZoneInfo, surface: str) -> dict[str, Any]:
     """Analyse the stored runs of one surface: running, treadmill and trail stay separate."""
-    results = [observe(row, zone) for row in rows if running_surface(row["kind"]) == surface]
+    results = [
+        activity_observation(row, zone, "running")
+        for row in rows
+        if running_surface(row["kind"]) == surface
+    ]
     report = {"surface": surface, **efficiency_report(results)}
     steady = [item for item, reason in results if reason is None]
     if len({item.day for item in steady}) >= 2:
@@ -441,12 +446,21 @@ def aerobic_efficiency(rows: list[sqlite3.Row], zone: ZoneInfo, surface: str) ->
 
 
 def period_rows(
-    store: Any, zone: ZoneInfo, start: date, end: date, sport: str = "running"
+    store: Any,
+    zone: ZoneInfo,
+    start: date,
+    end: date,
+    sport: str = "running",
+    *,
+    only_sport: bool = False,
 ) -> list[sqlite3.Row]:
     first = datetime.combine(start, datetime.min.time(), zone).timestamp()
     last = datetime.combine(end + timedelta(days=1), datetime.min.time(), zone).timestamp()
-    query = store.aerobic_runs if sport == "running" else store.aerobic_activities
-    rows: list[sqlite3.Row] = query(first, last)
+    rows: list[sqlite3.Row] = (
+        store.aerobic_runs(first, last)
+        if sport == "running"
+        else store.aerobic_activities(first, last, sport=sport if only_sport else "")
+    )
     return rows
 
 
@@ -669,12 +683,30 @@ def sport_report(results: list[tuple[Observation, str | None]], sport: str) -> d
     }
 
 
+def calculate_observation(
+    row: sqlite3.Row, zone: ZoneInfo, sport: str
+) -> tuple[Observation, str | None]:
+    return observe(row, zone) if sport == "running" else observe_activity(row, zone, sport)
+
+
+_cached_observation = lru_cache(maxsize=1536)(calculate_observation)
+
+
+def activity_observation(
+    row: sqlite3.Row, zone: ZoneInfo, sport: str
+) -> tuple[Observation, str | None]:
+    # The complete row is the cache key, so changes to a recording or its analysis invalidate it.
+    # Large recordings stay outside the cache to bound retained input memory.
+    calculate = _cached_observation if len(row["bins"] or "") <= 32768 else calculate_observation
+    return calculate(row, zone, sport)
+
+
 def performance(rows: list[sqlite3.Row], zone: ZoneInfo, sport: str, place: str) -> dict[str, Any]:
     """The shared website and MCP analysis for one sport and environment."""
     if sport == "running":
         return aerobic_efficiency(rows, zone, place)
     results = [
-        observe_activity(row, zone, sport)
+        activity_observation(row, zone, sport)
         for row in rows
         if activity_sport(row["kind"], parent=row["parent"]) == sport
         and environment(sport, row["kind"]) == place

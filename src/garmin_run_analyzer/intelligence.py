@@ -136,9 +136,13 @@ class Classification:
     confidence: str = "unknown"
 
 
+def recorded_race(kind: str, race: bool) -> bool:
+    return race or kind in {"race", "running_race"}
+
+
 def classify(kind: str, metrics: Metrics, report: dict[str, Any] | None) -> Classification:
     report = report or {}
-    if report.get("race") or kind in {"race", "running_race"}:
+    if recorded_race(kind, bool(report.get("race"))):
         return Classification("race", "recorded")
     workouts = report.get("workouts", [])
     if len(workouts) == 1:
