@@ -209,7 +209,7 @@ def test_today_shows_completed_unplanned_and_remaining_workouts(tmp_path, monkey
     service.associate(linked["occurrence_id"], 81)
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
-        top = request(server, "/")[2].split('<div class="today-grid">', 1)[1]
+        top = request(server, "/")[2].split('<div class="dashboard-overview">', 1)[1]
         today = top.split("</section>", 1)[0]
         assert "3 trainingen vandaag" in today and "Geen workout gepland" not in today
         done = today.split("Easy 8 km", 1)[1].split("</li>", 1)[0]
@@ -232,7 +232,7 @@ def test_today_keeps_rest_days_and_optional_workouts_visible(tmp_path, monkeypat
         )
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
-        today = request(server, "/")[2].split('<div class="today-grid">', 1)[1]
+        today = request(server, "/")[2].split('<div class="dashboard-overview">', 1)[1]
         today = today.split("</section>", 1)[0]
         assert "Rustdag volgens je planning" in today and "Wandelen" in today
         assert '<p class="today-state">Rustdag</p>' not in today
@@ -258,7 +258,7 @@ def test_today_keeps_rest_days_and_optional_workouts_visible(tmp_path, monkeypat
     publish(optional, plan)
     with configure(tmp_path / "optional", monkeypatch, workouts=True) as server:
         server.workouts = optional
-        today = request(server, "/")[2].split('<div class="today-grid">', 1)[1]
+        today = request(server, "/")[2].split('<div class="dashboard-overview">', 1)[1]
         today = today.split("</section>", 1)[0]
         assert "Threshold 3 × 6" in today and "Indoor cycling" in today
         assert "Optioneel" in today
@@ -538,6 +538,10 @@ def test_dashboard_progress_and_current_updates_layout(tmp_path, monkeypatch):
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
         home = request(server, "/")[2]
+        week_card = plain_units(home.split('class="panel dashboard-training-week"', 1)[1])
+        week_card = week_card.split("</section>", 1)[0]
+        assert "41,00 km" in week_card and "/ 28,00 km" in week_card
+        assert "<small>146%</small>" in week_card and "1 van 2 verplichte workouts" in week_card
         progress = plain_units(home).split('class="panel planner-progress"', 1)[1]
         progress = progress.split("</section>", 1)[0]
         # 41 km recorded (including the unlinked run) against 28 km planned: 146%.
@@ -549,5 +553,14 @@ def test_dashboard_progress_and_current_updates_layout(tmp_path, monkeypatch):
         assert home.index('class="updates-grid"') < home.index("Gekozen periode")
         assert "Recente updates" not in home
         english = request(server, "/?lang=en")[2]
+        assert "<h2>Training week</h2>" in english
         assert "1 of 2 required workouts completed" in english
         assert "146% of the planned required volume" in english
+        previous = request(server, "/?period=week&date=2026-11-23")[2]
+        assert 'class="panel dashboard-training-week"' in previous
+        assert (
+            "date=2026-12-02"
+            in previous.split('class="panel dashboard-training-week"', 1)[1].split("</section>", 1)[
+                0
+            ]
+        )

@@ -379,6 +379,7 @@ def period_picker(
     allow_future: bool = False,
     choices: Mapping[str, str] = PERIOD_CHOICES,
     coverage: date | None = None,
+    caption: str = "",
 ) -> str:
     """Period shortcuts, previous and next navigation and a date form.
 
@@ -428,9 +429,15 @@ def period_picker(
                 first = date.fromordinal(max(1, end.toordinal() - length.days + 1))
             return f'<a class="button secondary" href="{url(period, day, first)}">{label}</a>'
 
+        period_caption = period_label(period, start, stop)
+        if caption:
+            period_caption = (
+                f'<span class="period-caption-full">{period_caption}</span>'
+                f'<span class="period-caption-compact">{caption}</span>'
+            )
         navigation = (
             link("Vorige", previous, available=previous is not None and period != "all")
-            + f'<strong class="period-current">{period_label(period, start, stop)}</strong>'
+            + f'<strong class="period-current">{period_caption}</strong>'
             + link(
                 "Volgende", next_day, available=(allow_future or stop <= today) and period != "all"
             )

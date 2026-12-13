@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 from conftest import START, plain_units
 from test_dashboard import configure, request
 
+from garmin_run_analyzer.dashboard import recovery_overview
 from garmin_run_analyzer.dashboard_language import language
 from garmin_run_analyzer.garmin import Activity
 from garmin_run_analyzer.mcp_server import RunReports
@@ -52,6 +53,28 @@ def test_english_readings_are_translated_before_their_units_are_split():
         assert "deels" not in reading_html("10,00 km (deels bepaald)")
     finally:
         language.reset(token)
+
+
+def test_mobile_recovery_combines_same_night_sleep_score_and_keeps_real_trends():
+    daily = {
+        TODAY - timedelta(days=age): {
+            "hrv_nightly_average": 42 - age % 3,
+            "resting_heart_rate": 44 + age % 2,
+            "sleep_duration": 27000,
+        }
+        for age in range(10)
+    }
+    daily[TODAY].update(sleep_score=82, body_battery_latest=84)
+    block = recovery_overview(daily, TODAY, show_trends=True, mobile_summary=True)
+    compact = block.split('class="recovery-mobile"', 1)[1]
+    assert "Rond normaal" in compact
+    assert compact.count('class="mini-trend"') == 2
+    assert "<small>Slaapscore 82</small>" in compact
+    assert 'value="84" aria-label="Body Battery"' in compact
+    daily[TODAY].pop("sleep_score")
+    daily[TODAY - timedelta(days=1)]["sleep_score"] = 91
+    block = recovery_overview(daily, TODAY, show_trends=True, mobile_summary=True)
+    assert "Slaapscore 91" not in block.split('class="recovery-mobile"', 1)[1]
 
 
 def test_phone_period_picker_shows_common_ranges_and_reveals_the_others():

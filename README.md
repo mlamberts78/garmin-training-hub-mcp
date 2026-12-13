@@ -88,7 +88,7 @@ On phones, the bottom navigation provides quick access to the Dashboard, Calenda
 
 | Dashboard | Calendar |
 | --- | --- |
-| [![Mobile dashboard with today's workout, recovery readings, and bottom navigation](docs/screenshots/dashboard-mobile-en.png)](docs/screenshots/dashboard-mobile-en.png) | [![Mobile agenda below a compact week picker, with dated rows and workout statuses](docs/screenshots/calendar-mobile-en.png)](docs/screenshots/calendar-mobile-en.png) |
+| [![Mobile dashboard with today's workout, recovery trends, and running progress this week](docs/screenshots/dashboard-mobile-en.png)](docs/screenshots/dashboard-mobile-en.png) | [![Mobile calendar with a tappable strip of weekdays, activity summaries, and completion marks](docs/screenshots/calendar-mobile-en.png)](docs/screenshots/calendar-mobile-en.png) |
 
 | Performance | Health in light mode |
 | --- | --- |

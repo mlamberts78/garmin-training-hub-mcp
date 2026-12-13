@@ -2706,9 +2706,13 @@ def recovery_overview(
     *,
     expanded: bool = False,
     show_trends: bool = False,
+    mobile_summary: bool = False,
 ) -> str:
     cards = []
     trends = {}
+    mobile_readings = []
+    sleep_day = None
+    sleep_score = ""
     signals = 0
     flags = []
     selected: tuple[tuple[str, str, str], ...] = (
@@ -2747,14 +2751,34 @@ def recovery_overview(
                     flags.append(label)
                     context += " · wijkt af"
         cards.append((label, value, context))
+        sparkline = ""
         if show_trends and key in {"hrv_nightly_average", "resting_heart_rate"}:
             change = change_note(daily, key, today, unit, decimals=0, minimum=5)
-            trends[label] = mini_trend(
+            sparkline = mini_trend(
                 [
                     daily.get(day, {}).get(key)
                     for day in calendar_days(previous_date(today, 20), today)
                 ]
-            ) + change_line(change)
+            )
+            trends[label] = sparkline + change_line(change)
+        if mobile_summary:
+            if key == "sleep_score":
+                if reading and reading.day == sleep_day:
+                    sleep_score = f"<small>{text(f'Slaapscore {reading.latest:.0f}')}</small>"
+                continue
+            if key == "sleep_duration" and reading:
+                sleep_day = reading.day
+            if key == "body_battery_latest" and reading and 0 <= reading.latest <= 100:
+                sparkline = (
+                    f'<meter min="0" max="100" value="{reading.latest:g}" '
+                    'aria-label="Body Battery"></meter>'
+                )
+            stale = (
+                f"<small>{short_date(reading.day, today)}</small>"
+                if reading and reading.day < today
+                else ""
+            )
+            mobile_readings.append((key, label, value, sparkline + stale))
     if flags:
         verdict = f"Afwijkende signalen bij {', '.join(flags).lower()}."
     elif signals >= 2:
@@ -2763,7 +2787,26 @@ def recovery_overview(
         verdict = (
             "Er zijn te weinig recente metingen of eerdere meetdagen om herstel te beoordelen."
         )
-    return f'<p class="insight">{text(verdict)}</p>{kpi_strip(cards, trends=trends)}'
+    details = f'<p class="insight">{text(verdict)}</p>{kpi_strip(cards, trends=trends)}'
+    if not mobile_summary:
+        return details
+    tone, status = (
+        ("warning", "Afwijkende metingen")
+        if flags
+        else ("normal", "Rond normaal")
+        if signals >= 2
+        else ("unknown", "Weinig gegevens")
+    )
+    readings = "".join(
+        f"<div><dt>{label}</dt><dd>{reading_html(value)}{chart}"
+        f"{sleep_score if key == 'sleep_duration' else ''}</dd></div>"
+        for key, label, value, chart in mobile_readings
+    )
+    return (
+        f'<div class="recovery-details">{details}</div><div class="recovery-mobile">'
+        f'<p class="recovery-status recovery-{tone}" title="{text(verdict)}">{status}</p>'
+        f"<dl>{readings}</dl></div>"
+    )
 
 
 def recent_composition(daily: dict[date, dict[str, Any]], today: date) -> str:
@@ -3207,6 +3250,8 @@ def athlete_dashboard(
     progress: str = "",
     *,
     csrf: str,
+    events_view: str = "",
+    week_view: str = "",
     first: date | None = None,
     coverage: date | None = None,
 ) -> str:
@@ -3353,10 +3398,10 @@ def athlete_dashboard(
         "Dashboard",
         f'''<div class="heading page-intro"><div><h1>Dashboard</h1>
 <p class="muted">{text(weekday_name(today).capitalize())} {display_date(today)}</p></div></div>{feedback}
-<h2 class="group-label">Actueel</h2>
-{f'<div class="today-grid">{today_view}</div>' if today_view else ""}
-<div class="current-grid"><section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today, show_trends=True)}</section>
-{latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}</div>
+<h2 class="group-label dashboard-current-label">Actueel</h2>
+<div class="dashboard-overview">{today_view}
+<section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today, show_trends=True, mobile_summary=True)}</section>
+{week_view}{latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}{events_view}</div>
 {fitness_row}{updates}
 {picker}{progress}
 <section class="panel athlete-training"><div class="heading"><h2>Hardlopen</h2><a href="{text(summary_url(period, anchor, start=start))}">Naar training</a></div>
@@ -6349,14 +6394,14 @@ class Handler(BaseHTTPRequestHandler):
                             '<a href="/planner">Open de agenda</a>.</p></section>'
                         )
                     try:
-                        progress = workout_web.dashboard_progress(
+                        progress, week_view = workout_web.dashboard_progress(
                             workouts, period, anchor, range_first
                         )
                     except (AppError, OSError, sqlite3.Error, ValueError) as exc:
                         LOG.warning(
                             "dashboard progress unavailable (%s)", operational_error_code(exc)
                         )
-                        progress = ""
+                        progress, week_view = "", ""
                     self.reply(
                         athlete_dashboard(
                             config,
@@ -6364,9 +6409,11 @@ class Handler(BaseHTTPRequestHandler):
                             anchor,
                             upcoming,
                             query.get("sync") == ["queued"],
-                            today_view + workout_web.next_event_panel(workouts),
+                            today_view,
                             progress,
                             csrf=self.server.csrf,
+                            events_view=workout_web.next_event_panel(workouts),
+                            week_view=week_view,
                             first=range_first,
                             coverage=earliest,
                         )

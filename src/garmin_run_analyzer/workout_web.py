@@ -46,13 +46,16 @@ from .web_components import (
     display_range,
     distance,
     duration,
+    icon,
     kpi_strip,
     per_km,
     period_bounds,
     period_picker,
+    reading_html,
     table,
     text,
     verbatim,
+    weekday_name,
 )
 from .workout_completion import compare_period
 from .workout_model import (
@@ -203,13 +206,24 @@ def today_item(
         workout_sport_label(workout.sport_type, workout.activity_type),
         translate(CLASSIFICATIONS[workout.classification]),
     ]
-    facts.append(planned_volume(workout_summary(workout)))
+    totals = workout_summary(workout)
+    volume = planned_volume(totals)
+    facts.append(volume)
     targets = workout_targets(workout)
+    primary_volume = (
+        distance(totals["exact_distance_m"])
+        if totals["exact_distance_m"] is not None
+        else duration(totals["exact_duration_s"])
+        if totals["exact_duration_s"] is not None
+        else volume
+    )
+    compact_facts = " · ".join(filter(None, (primary_volume, targets)))
     return (
         f'<li class="today-item workout-{workout.classification} entry-{status}">'
         f'<a class="today-name" href="{details}">{verbatim(name)}</a>{status_label(status, label)}'
-        f'<p class="muted">{" · ".join(facts)}</p>'
-        + (f"<p>Doel {targets}</p>" if targets else "")
+        f'<p class="muted today-facts">{" · ".join(facts)}</p>'
+        + (f'<p class="today-facts">Doel {targets}</p>' if targets else "")
+        + (f'<p class="muted today-compact-facts">{compact_facts}</p>' if compact_facts else "")
         + (f"<p>{activity}</p>" if activity else "")
         + "</li>"
     )
@@ -320,7 +334,8 @@ def today_panel(service: WorkoutManager) -> str:
             preference = f'<p class="muted">Weekindeling · {choices}</p>'
         content = f'<p class="today-state">Geen workout gepland</p>{preference}'
     return (
-        '<section class="panel today-training"><div class="heading"><h2>Vandaag</h2>'
+        '<section class="panel today-training"><div class="heading">'
+        f'<h2><span class="today-icon">{icon("activity")}</span>Vandaag</h2>'
         f'<a href="{href("/planner", date=key, period="week")}">Naar agenda</a></div>'
         f"{content}</section>"
     )
@@ -549,15 +564,17 @@ def calendar_entry(
     compact: bool,
     classes: str = "",
     title: str = "",
+    symbol: str = "activity",
 ) -> str:
     lines = [context, summary]
     body = "".join(f"<small>{line}</small>" for line in lines if line)
     if links:
         body += f'<small class="entry-links">{links}</small>'
     title_attr = f' title="{text(title)}"' if title and compact else ""
+    marker = "" if compact else f'<i class="entry-icon">{icon(symbol)}</i>'
     return (
         f'<li class="workout-entry entry-{status}{" " + classes if classes else ""}"{title_attr}>'
-        f"{name}{status_label(status, label)}{body}</li>"
+        f"{name}{marker}{status_label(status, label)}{body}</li>"
     )
 
 
@@ -645,7 +662,14 @@ def calendar_html(
         else ""
     )
     controls = period_picker(
-        "/planner", period, selected, today, (start, stop), actions=actions, allow_future=True
+        "/planner",
+        period,
+        selected,
+        today,
+        (start, stop),
+        actions=actions,
+        allow_future=True,
+        caption=display_range(start, end) if period == "week" else "",
     )
     if period == "year":
         return page(f"{page_heading}{controls}{calendar_year(service, start, stop)}")
@@ -803,6 +827,7 @@ def calendar_html(
                 compact=compact,
                 classes="planner-event",
                 title=event["name"],
+                symbol="trophy",
             )
         )
     for activity in activities:
@@ -871,6 +896,7 @@ def calendar_html(
                         )
                     )
     active_days = []
+    day_strip = []
     for index in range(days):
         day = start + timedelta(days=index)
         key = day.isoformat()
@@ -894,6 +920,7 @@ def calendar_html(
                 "Rust" if rest else "Alleen in de trainingsplanner",
                 compact=compact,
                 classes="planner-rest" if rest else "",
+                symbol="moon" if rest else "activity",
             )
         if rule["blocked"] and not (local and local["activity"] == "rest"):
             label = {
@@ -903,7 +930,8 @@ def calendar_html(
                 "conflicting_exceptions": "Beschikbaarheid controleren",
             }[rule["reason"]]
             local_card += (
-                f'<li class="workout-entry entry-rest planner-rest"><strong>{label}</strong></li>'
+                f'<li class="workout-entry entry-rest planner-rest"><strong>{label}</strong>'
+                f'<i class="entry-icon">{icon("moon")}</i></li>'
             )
         if (
             day >= today
@@ -935,8 +963,20 @@ def calendar_html(
             if day == today
             else f'<time datetime="{key}">{weekday} {day_label}</time>'
         )
+        day_anchor = ""
+        if period == "week":
+            day_anchor = f' id="agenda-{key}" tabindex="-1"'
+            current = ' aria-current="date"' if day == today else ""
+            marker = '<span class="planner-day-dot" aria-hidden="true"></span>'
+            label = f"{weekday_name(day).capitalize()} {display_date(day)}"
+            has_entries = bool(card_items.get(key) or (local and local["activity"] != "rest"))
+            day_strip.append(
+                f'<a href="#agenda-{key}" aria-label="{text(label)}"{current}>'
+                f"<span>{weekday}</span><strong>{day.day}</strong>"
+                f"{marker if has_entries else ''}</a>"
+            )
         active_days.append(
-            f'<section class="{classes}"><h3>{heading}</h3><ul>{content}</ul></section>'
+            f'<section class="{classes}"{day_anchor}><h3>{heading}</h3><ul>{content}</ul></section>'
         )
     if compact:
         active_days[:0] = ['<div class="planner-skip" aria-hidden="true"></div>'] * start.weekday()
@@ -958,7 +998,11 @@ def calendar_html(
         notice += '<p class="message">De Garmin-agenda wijkt af van de planning. <a href="/planner/reconcile">Bekijk de verschillen</a>.</p>'
     weekdays = "".join(f"<span>{name}</span>" for name in WEEKDAYS_SHORT[language.get()])
     header = f'<div class="planner-weekdays" aria-hidden="true">{weekdays}</div>' if compact else ""
-    calendar_class = " planner-month" if compact else " planner-single-day" if days == 1 else ""
+    if period == "week":
+        calendar_class = " planner-week"
+        header = f'<nav class="planner-day-strip" aria-label="Weekdagen">{"".join(day_strip)}</nav>'
+    else:
+        calendar_class = " planner-month" if compact else " planner-single-day" if days == 1 else ""
     return page(f"""{page_heading}{controls}{notice}{coaching_update_panel(update, service.zone, relation=relation, collapsible=True)}{progress_summary(report)}
 <section class="panel planner-calendar-panel{calendar_class}" aria-label="Agenda {text(period_name)}">{event_link}{header}<div class="planner-calendar">{"".join(active_days)}</div></section>{period_progress(report, alternative_links)}{comparisons(entries)}
 <details class="panel"><summary>Publicatie en verzoeken</summary>{waiting}</details>""")
@@ -1073,18 +1117,53 @@ def progress_summary(report: dict[str, Any], *, title: str = "Voortgang", link: 
 
 def dashboard_progress(
     service: WorkoutManager, period: str, anchor: date, first: date | None = None
-) -> str:
-    """Planned-versus-completed progress for the dashboard's selected period."""
+) -> tuple[str, str]:
+    """Return selected-period details and a compact summary of the current week."""
     if not service.cfg.workouts.enabled or service.cfg.workouts.error:
-        return ""
+        return "", ""
+    today = service.today()
+    week_start, week_stop = period_bounds("week", today)
+    weekly = review_period(service, week_start, week_stop - timedelta(days=1), detailed=False)
+    week_view = training_week_panel(weekly, today)
     start, stop = period_bounds(period, anchor, first)
     end = stop - timedelta(days=1)
     if (end - start).days >= 90:
-        return ""
-    report = review_period(service, start, end, detailed=False)
+        return "", week_view
+    report = (
+        weekly
+        if (start, stop) == (week_start, week_stop)
+        else review_period(service, start, end, detailed=False)
+    )
     target = period if period in PERIOD_CHOICES else "week"
     link = f'<a href="{href("/planner", date=anchor, period=target)}">Naar agenda</a>'
-    return progress_summary(report, title="Voortgang", link=link)
+    return progress_summary(report, title="Voortgang", link=link), week_view
+
+
+def training_week_panel(report: dict[str, Any], today: date) -> str:
+    committed = report["planned"]["committed"]["by_sport"].get("running")
+    recorded = report["actual"]["by_sport"].get("running")
+    if not committed and not recorded:
+        return ""
+    done = recorded["distance_m"]["recorded_sum"] if recorded else 0
+    target = committed["distance_m"] if committed else None
+    planned = (
+        f"<small> / {planned_amount(target, distance)}</small>"
+        if target and target["quality"] not in {"empty", "unavailable"}
+        else ""
+    )
+    required = report["adherence"]["by_sport"].get("running", {}).get("required", {})
+    completion = ""
+    if required.get("planned"):
+        count = f"{required['completed']} van {required['planned']} verplichte workouts uitgevoerd"
+        completion = f'<p class="muted">{text(count)}</p>'
+    calendar = href("/planner", date=today, period="week")
+    return (
+        '<section class="panel dashboard-training-week"><div class="heading">'
+        f'<h2>Trainingsweek</h2><a href="{calendar}">Naar agenda</a></div>'
+        '<p class="muted">Hardloopafstand</p>'
+        f'<p class="training-week-distance">{reading_html(distance(done))}{planned}</p>'
+        f"{volume_bar(done, committed, 'distance_m')}{completion}</section>"
+    )
 
 
 def period_progress(report: dict[str, Any], alternative_links: list[str]) -> str:

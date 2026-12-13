@@ -1249,8 +1249,10 @@ def test_dashboard_shows_todays_workouts_and_distinct_garmin_events(tmp_path, mo
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
         page = request(server, "/")[2]
-        top = page.split('<div class="today-grid">', 1)[1].split('class="athlete-grid"', 1)[0]
-        assert "<h2>Vandaag</h2>" in top and "2 trainingen vandaag" in top
+        top = page.split('<div class="dashboard-overview">', 1)[1].split('class="athlete-grid"', 1)[
+            0
+        ]
+        assert "Vandaag</h2>" in top and "2 trainingen vandaag" in top
         assert "Threshold 3 × 6" in top and "Gepland in Garmin" in top
         assert "Hardlopen · Drempel" in top and "Doel 4:35–4:45 /km" in top
         assert escape(f"/planner/workout?id={remote['workout_id']}") in top
@@ -1264,7 +1266,7 @@ def test_dashboard_shows_todays_workouts_and_distinct_garmin_events(tmp_path, mo
         assert "Doel 1:15:00 · 4:40 /km" in top
         primary[0] = 2
         refresh_events(service)
-        top = request(server, "/")[2].split('<div class="today-grid">', 1)[1]
+        top = request(server, "/")[2].split('<div class="dashboard-overview">', 1)[1]
         assert top.count("Synthetic 10 Miles") == 1 and top.count("Synthetic Marathon") == 1
         assert '<p class="label">Eerstvolgend</p>' in top and "Primair in Garmin" in top
         assert "Geen doeltijd ingesteld" in top
@@ -1286,7 +1288,7 @@ def test_dashboard_reports_rest_and_empty_days_without_recommendations(
     service.save_preferences(PlanningPreferences.model_validate(preferences))
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
-        top = request(server, "/")[2].split('<div class="today-grid">', 1)[1]
+        top = request(server, "/")[2].split('<div class="dashboard-overview">', 1)[1]
         assert f'<p class="today-state">{expected}</p>' in top
         assert "Geen aankomende Garmin-evenementen" in top or "nog niet gesynchroniseerd" in top
         if expected == "Geen workout gepland":
@@ -1308,6 +1310,15 @@ def test_calendar_shows_stored_metrics_status_and_compact_month_entries(tmp_path
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
         week = request(server, f"/planner?date={DAY}")[2]
+        strip = week.split('<nav class="planner-day-strip" aria-label="Weekdagen">', 1)[1]
+        strip = strip.split("</nav>", 1)[0]
+        assert strip.count('href="#agenda-') == 7
+        assert strip.count('class="planner-day-dot"') == 1
+        assert (
+            'href="#agenda-2026-12-02" aria-label="Woensdag 2 december 2026" aria-current="date"'
+            in strip
+        )
+        assert f'id="agenda-{DAY}" tabindex="-1"' in week
         grid = week.split('<div class="planner-calendar">', 1)[1]
         linked = grid.split("entry-completed workout-threshold", 1)[1].split("</li>", 1)[0]
         assert "✓</span> Uitgevoerd" in linked and "Hardlopen · Drempel" in linked
@@ -1331,6 +1342,7 @@ def test_calendar_shows_stored_metrics_status_and_compact_month_entries(tmp_path
         assert week.index("planner-progress") < week.index('<div class="planner-calendar">')
         assert "<summary>Trainingsoverzicht per sport en intensiteit</summary>" in week
         month = request(server, f"/planner?date={DAY}&period=month")[2]
+        assert 'class="planner-day-strip"' not in month
         grid = month.split('<div class="planner-calendar">', 1)[1]
         assert (
             'class="panel planner-calendar-panel planner-month"' in month
