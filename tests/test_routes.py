@@ -5,7 +5,7 @@ from html import unescape
 from math import sin
 
 import pytest
-from conftest import START, synthetic_fit
+from conftest import START, plain_units, synthetic_fit
 from test_dashboard import configure, request
 from test_worker import Clock, Source
 
@@ -108,6 +108,7 @@ class RouteSource(Source):
             activity.start,
             sport=sport or "cycling",
             position=None if activity.kind == "treadmill_running" else outdoor_position,
+            summary_fields={"total_calories": 122},
         )
 
 
@@ -181,6 +182,10 @@ def test_route_page_is_private_and_keeps_gps_out_of_exports_and_mcp(tmp_path, mo
             assert "52.125" in page and f'src="{asset_url("vendor/leaflet/leaflet.js")}"' in page
             route = json.loads(unescape(re.search(r'data-activity-route="([^"]+)', page)[1]))
             assert route[0][0] == [52.125, -3.25]
+            assert page.index("data-activity-route") < page.index('class="activity-kpis"')
+            summary = plain_units(page.split('class="activity-kpis"', 1)[1].split("</dl>", 1)[0])
+            assert "<dt>Elevation gain</dt><dd>2 m</dd>" in summary
+            assert "<dt>Calories</dt><dd>122 kcal</dd>" in summary
             assert request(server, path, peer="203.0.113.42")[0] == 403
         assert "data-activity-route" not in request(server, "/runs/11")[2]
         assert "tile.openstreetmap.org" not in request(server, "/runs/11")[1]

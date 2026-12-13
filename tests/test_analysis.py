@@ -113,7 +113,7 @@ def test_rest_sport_units_and_running_speed_limit_remain_independent():
 
 
 def test_real_synthetic_fit_cli_worker_and_privacy():
-    raw = synthetic_fit(pauses=True)
+    raw = synthetic_fit(pauses=True, summary_fields={"total_calories": 122})
     fit = parse(zipped(("nested/activity.FIT", raw)), Config(), lambda _: None)
     assert fit.summary["cadence_spm"] == 171
     result = build(Run(1, "running", START, {}), {}, fit, Config(), warnings=[], history=[])
@@ -122,6 +122,8 @@ def test_real_synthetic_fit_cli_worker_and_privacy():
     assert result["metrics"]["elapsed_s"]["value"] == 120
     assert result["metrics"]["moving_s"]["value"] is None
     assert result["metrics"]["step_length_m"]["value"] == 1.06
+    assert result["metrics"]["calories_kcal"] == {"value": 122, "source": "garmin_fit"}
+    assert "calories_kcal" not in result["laps"][0]["metrics"]
     assert result["average_pace_s_per_km"]["value"] == 333.33
     assert result["laps"][0]["source"] == "garmin_fit"
     assert result["time_series"]["coverage"]["speed_mps"]["covered_s"] == 100
@@ -201,6 +203,7 @@ def test_dst_summary_units_and_missing():
             "avgPower": -1,
             "averageHR": True,
             "elevationGain": float("inf"),
+            "calories": 385,
         }
     )
     assert rest == {
@@ -208,6 +211,7 @@ def test_dst_summary_units_and_missing():
         "vertical_oscillation_mm": 82,
         "cadence_spm": 171.5,
         "max_power_w": 0,
+        "calories_kcal": 385,
     }
     past = build(
         Run(1, "running", START - timedelta(hours=1), rest),
@@ -219,6 +223,7 @@ def test_dst_summary_units_and_missing():
     )
     assert past["start_time"] == "2026-10-25T02:15:00+02:00"
     assert past["metrics"]["power_w"] == {"value": None, "source": None}
+    assert past["metrics"]["calories_kcal"] == {"value": 385, "source": "garmin_rest"}
 
 
 def test_decoupling_and_exclusions():

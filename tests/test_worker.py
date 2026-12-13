@@ -752,8 +752,16 @@ def test_three_year_archive_resumes_and_retries_only_unchecked_data(tmp_path):
 
     with open_store(tmp_path, write=True) as store:
         Worker(cfg, store, source, lambda _: None, clock).bootstrap(42)
+        assert "calories_kcal" not in json.loads(store.run_payload(9))["metrics"]
         source.runs[-1] = Run(
-            9, "running", recent, {"aerobic_training_effect": 3.8, "anaerobic_training_effect": 1.0}
+            9,
+            "running",
+            recent,
+            {
+                "aerobic_training_effect": 3.8,
+                "anaerobic_training_effect": 1.0,
+                "calories_kcal": 428,
+            },
         )
         with store.db:
             store.save_health(
@@ -810,6 +818,7 @@ def test_three_year_archive_resumes_and_retries_only_unchecked_data(tmp_path):
         run = json.loads(store.run_payload(9))
         assert run["metrics"]["aerobic_training_effect"] == {"value": 3.8, "source": "garmin_rest"}
         assert run["metrics"]["anaerobic_training_effect"]["value"] == 2.3
+        assert run["metrics"]["calories_kcal"] == {"value": 428, "source": "garmin_rest"}
     marker.touch()
     assert step() == progress and not marker.exists()
 

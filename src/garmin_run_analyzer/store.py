@@ -348,7 +348,7 @@ class Store:
         if added:
             self.db.execute("DELETE FROM other_activities WHERE id=?", (run.id,))
             return True
-        self.fill_training_metrics(run.id, run.metrics, running=True)
+        self.fill_summary_metrics(run.id, run.metrics, running=True)
         if run.kind != "running":
             row = self.db.execute(
                 "SELECT payload FROM activities WHERE id=? AND kind NOT IN (?, 'pruned')",
@@ -393,13 +393,13 @@ class Store:
                WHERE id=? AND ((kind, started, metrics) != (?, ?, ?) OR (? IS NOT NULL AND sport IS NOT ?))""",
             (*fields, activity.sport, activity.id, *fields, activity.sport, activity.sport),
         )
-        self.fill_training_metrics(activity.id, activity.metrics, running=False)
+        self.fill_summary_metrics(activity.id, activity.metrics, running=False)
         return False
 
-    def fill_training_metrics(self, activity_id: int, metrics: Metrics, *, running: bool) -> None:
+    def fill_summary_metrics(self, activity_id: int, metrics: Metrics, *, running: bool) -> None:
         table = "activities" if running else "other_activities"
         publish = ", exported=CASE WHEN payload IS NULL THEN exported ELSE 0 END" if running else ""
-        for key in TRAINING_METRICS:
+        for key in (*TRAINING_METRICS, "calories_kcal"):
             if (value := metrics.get(key)) is None:
                 continue
             entry: object = {"value": value, "source": "garmin_rest"} if running else value

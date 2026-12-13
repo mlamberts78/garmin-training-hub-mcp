@@ -5254,7 +5254,6 @@ PRIMARY_MEASUREMENTS = {
             "cycling_cadence_rpm",
             "power_w",
             "normalized_power_w",
-            "elevation_gain_m",
             "activity_training_load",
         }
     ),
@@ -5275,7 +5274,6 @@ PRIMARY_MEASUREMENTS = {
             "timer_s",
             "speed_mps",
             "heart_rate_bpm",
-            "elevation_gain_m",
             "activity_training_load",
         }
     ),
@@ -5352,7 +5350,7 @@ def activity_sections(
     primary_keys: Iterable[str],
     pace_reference: tuple[float, date, str] | None = None,
 ) -> tuple[str, str, str]:
-    primary = tuple(primary_keys)
+    primary = (*primary_keys, "elevation_gain_m", "calories_kcal")
     summary = activity_stat_list(readings, primary)
     summary = (
         f'<section><h2 class="visually-hidden">Metingen</h2><dl class="activity-kpis">{summary}</dl></section>'
@@ -5602,9 +5600,7 @@ def activity_detail(
         key for key in readings if key in primary_keys and key not in ACTIVITY_LOAD_FIELDS
     )
     if report and report["time_series"]["bins"]:
-        primary = tuple(
-            key for key in primary if key not in {"normalized_power_w", "elevation_gain_m"}
-        )
+        primary = tuple(key for key in primary if key != "normalized_power_w")
     if "moving_s" in readings and metrics["moving_s"] > 0:
         primary = tuple("moving_s" if key == "timer_s" else key for key in primary)
     measurements, charts, secondary = activity_sections(
@@ -5925,6 +5921,7 @@ def running_readings(
         ("Hoogste cadans", "max_cadence_spm", lambda n: measure(n, "spm")),
         ("Hoogtemeters stijgen", "elevation_gain_m", lambda n: measure(n, "m")),
         ("Hoogtemeters dalen", "elevation_loss_m", lambda n: measure(n, "m")),
+        ("Calorieën", "calories_kcal", lambda n: measure(n, "kcal")),
         ("Paslengte", "step_length_m", lambda n: measure(n, "m", 2)),
         ("Grondcontacttijd", "ground_contact_ms", lambda n: measure(n, "ms")),
         ("Verticale oscillatie", "vertical_oscillation_mm", lambda n: measure(n, "mm", 1)),

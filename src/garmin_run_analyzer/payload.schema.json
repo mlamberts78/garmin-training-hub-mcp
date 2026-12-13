@@ -319,6 +319,21 @@
     "measurement": {
       "type": "object",
       "properties": {
+        "calories_kcal": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "source": {
+              "enum": ["garmin_rest", "garmin_fit"]
+            }
+          },
+          "required": ["value", "source"],
+          "additionalProperties": false
+        },
         "activity_training_load": {
           "type": "object",
           "properties": {

@@ -16,6 +16,7 @@ LIMITS: dict[str, tuple[float, float]] = {
     "speed_mps": (0, 20),
     "elevation_gain_m": (0, 30000),
     "elevation_loss_m": (0, 30000),
+    "calories_kcal": (0, 100000),
     "heart_rate_bpm": (1, 255),
     "max_heart_rate_bpm": (1, 255),
     "power_w": (0, 5000),
@@ -34,7 +35,6 @@ ACTIVITY_LIMITS: dict[str, tuple[float, float]] = {
     **LIMITS,
     "speed_mps": (0, 55),
     "max_speed_mps": (0, 55),
-    "calories_kcal": (0, 100000),
     "steps": (0, 1000000),
     "cycling_cadence_rpm": (0, 255),
     "max_cycling_cadence_rpm": (0, 255),
@@ -71,6 +71,7 @@ COMMON_REST = {
     "speed_mps": "averageSpeed",
     "elevation_gain_m": "elevationGain",
     "elevation_loss_m": "elevationLoss",
+    "calories_kcal": "calories",
     "heart_rate_bpm": "averageHR",
     "max_heart_rate_bpm": "maxHR",
     "max_power_w": "maxPower",
@@ -174,7 +175,7 @@ def rest_metrics(values: dict[str, Any], *, details: bool = False) -> Metrics:
 def activity_metrics(values: dict[str, Any], *, sport: str, details: bool = False) -> Metrics:
     rest = REST_DETAIL if details else REST_LIST
     mapping = {key: rest[key] for key in (*COMMON_REST, "power_w", "aerobic_training_effect")}
-    mapping.update(max_speed_mps="maxSpeed", calories_kcal="calories")
+    mapping["max_speed_mps"] = "maxSpeed"
     factors = {}
     if details and sport in {"cycling", "rowing"}:
         mapping["lactate_threshold_hr_bpm"] = "lactateThresholdHeartRate"
@@ -209,9 +210,16 @@ def activity_metrics(values: dict[str, Any], *, sport: str, details: bool = Fals
 
 
 def fit_metrics(
-    values: dict[str, Any], *, summary: bool, running: bool = True, sport: str = "other"
+    values: dict[str, Any],
+    *,
+    summary: bool,
+    running: bool = True,
+    sport: str = "other",
+    session: bool = False,
 ) -> Metrics:
     mapping = FIT_SUMMARY if summary else FIT_RECORD
+    if running and session:
+        mapping = {**mapping, "calories_kcal": "total_calories"}
     if not running:
         keys = (
             (

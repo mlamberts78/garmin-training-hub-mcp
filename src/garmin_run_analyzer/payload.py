@@ -185,7 +185,7 @@ def build(
         "metrics": {
             name: {"value": values.get(name), "source": sources.get(name)}
             for name in LIMITS
-            if name != "activity_training_load" or name in values
+            if name not in {"activity_training_load", "calories_kcal"} or name in values
         },
         "average_pace_s_per_km": {
             "value": avg_pace,

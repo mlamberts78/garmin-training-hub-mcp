@@ -428,9 +428,9 @@ def stored_activity(tmp_path, activity: Activity):
         ),
         (
             "yoga",
-            {"timer_s": 3600, "calories_kcal": 200},
-            ("Timertijd",),
-            ("Calorieën",),
+            {"timer_s": 3600, "elapsed_s": 3650, "calories_kcal": 200},
+            ("Timertijd", "Calorieën"),
+            ("Verstreken tijd",),
         ),
     ],
 )

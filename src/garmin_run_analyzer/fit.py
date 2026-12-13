@@ -194,7 +194,7 @@ def decode(data: bytes, *, running: bool = True, sport: str = "other") -> FitRun
             sessions.append(
                 (
                     start,
-                    fit_metrics(message, summary=True, running=running, sport=sport),
+                    fit_metrics(message, summary=True, running=running, sport=sport, session=True),
                     message.get("sport"),
                 )
             )

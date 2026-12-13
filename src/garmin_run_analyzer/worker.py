@@ -480,7 +480,7 @@ class Worker:
             )
         if details:
             with self.store.db:
-                self.store.fill_training_metrics(activity.id, details, running=running)
+                self.store.fill_summary_metrics(activity.id, details, running=running)
             self.store.export_pending()
         saved_histogram = report.get("heart_rate_time")
         # Older analyses may need a recording for distance splits or new workout steps.
