@@ -39,6 +39,7 @@ from .workout_model import (
     workout_reuse_key,
     workout_summary,
 )
+from .workout_previews import close_published_previews
 from .workout_session import WorkoutSession, library_version, sdk_client, translate_error
 
 APPROVAL_SECONDS = 1800
@@ -608,7 +609,7 @@ class WorkoutManager:
         item = dict(rows[0])
         item["body"] = json.loads(item["body"])
         item["result"] = json.loads(item["result"]) if item["result"] is not None else None
-        if item["state"] in {"pending", "approved"} and item["expires"] <= self.now():
+        if item["state"] in {"preview", "pending", "approved"} and item["expires"] <= self.now():
             item["state"] = "expired"
         return item
 
@@ -618,8 +619,9 @@ class WorkoutManager:
             raise AppError("workout_invalid_operation")
         identifier = token_hex(16)
         now = self.now()
+        state = "preview" if source == "mcp" and operation in MCP_DIRECT_OPERATIONS else "pending"
         self.write(
-            "INSERT INTO workout_requests(id,digest,operation,body,source,created,expires,state) VALUES (?,?,?,?,?,?,?,'pending')",
+            "INSERT INTO workout_requests(id,digest,operation,body,source,created,expires,state) VALUES (?,?,?,?,?,?,?,?)",
             identifier,
             fingerprint([operation, body]),
             operation,
@@ -627,12 +629,19 @@ class WorkoutManager:
             source,
             now,
             now + APPROVAL_SECONDS,
+            state,
         )
         return {
             "preview_id": identifier,
             "operation": operation,
-            "state": "pending",
-            "approval_url": f"{self.cfg.workouts.dashboard_url}/planner/request?id={identifier}",
+            "state": state,
+            **(
+                {
+                    "approval_url": f"{self.cfg.workouts.dashboard_url}/planner/request?id={identifier}"
+                }
+                if state == "pending"
+                else {}
+            ),
             "expires_at": datetime.fromtimestamp(now + APPROVAL_SECONDS, UTC).isoformat(),
         }
 
@@ -968,20 +977,33 @@ class WorkoutManager:
         if item["operation"] != "plan" or item["state"] not in {"partial", "failed"}:
             raise AppError("workout_plan_retry_unavailable")
         body = item["body"]
-        success = {
-            entry["date"]
-            for entry in item["result"].get("entries", [])
-            if entry["status"] == "succeeded"
-        }
+        results = item["result"]["entries"]
         remaining = [
-            entry["workout"] | {"scheduled_date": entry["date"]}
-            for entry in body["entries"]
-            if entry["date"] not in success
+            entry
+            for entry, result in zip(body["entries"], results, strict=True)
+            if result["status"] != "succeeded"
         ]
+        if any("role" in entry for entry in remaining):
+            multisport = parse_model(
+                MultisportPlan,
+                {
+                    **{key: body[key] for key in ("name", "start_date", "end_date", "rest_days")},
+                    "sessions": [
+                        {key: entry[key] for key in ("role", "selected", "alternative_group")}
+                        | {"workout": entry["workout"] | {"scheduled_date": entry["date"]}}
+                        for entry in remaining
+                    ],
+                },
+            )
+            return self.preview_multisport(multisport, source)
         plan = parse_model(
             TrainingPlan,
             {key: value for key, value in body.items() if key not in {"entries", "advice", "weeks"}}
-            | {"workouts": remaining},
+            | {
+                "workouts": [
+                    entry["workout"] | {"scheduled_date": entry["date"]} for entry in remaining
+                ]
+            },
         )
         return self.preview_plan(plan, source)
 
@@ -1123,19 +1145,17 @@ class WorkoutManager:
                 raise AppError("workout_preview_mismatch")
             if item["state"] == "expired":
                 raise AppError("workout_preview_expired")
-            if item["state"] in {"succeeded", "partial", "failed"}:
+            if item["state"] in {"succeeded", "partial", "failed", "superseded"}:
                 return {"status": "already_consumed", "previous_result": item["result"]}
             authorized = (
                 direct_mcp and item["source"] == "mcp" and expected in MCP_DIRECT_OPERATIONS
             )
-            if item["state"] != "approved" and not (authorized and item["state"] == "pending"):
+            if item["state"] != "approved" and not (authorized and item["state"] == "preview"):
                 raise AppError(
                     "workout_approval_required"
-                    if item["state"] == "pending"
+                    if item["state"] in {"pending", "preview"}
                     else "workout_reconciliation_required"
                 )
-            if item["state"] == "pending":
-                self.write("UPDATE workout_requests SET state='approved' WHERE id=?", identifier)
             if expected == "plan":
                 return self.plan_batch(item)
             local = (
@@ -1153,13 +1173,7 @@ class WorkoutManager:
                 }
             result["operation_id"] = identifier
             result["watch_sync"] = "unknown"
-            self.write(
-                "UPDATE workout_requests SET state=?,result=?,completed=? WHERE id=?",
-                result["status"],
-                compact(result),
-                self.now(),
-                identifier,
-            )
+            self.save_publication_result(identifier, result, completed=True)
             return result
 
     def continue_plan(self, identifier: str) -> dict[str, Any]:
@@ -1209,14 +1223,19 @@ class WorkoutManager:
             "operation_id": item["id"],
             "watch_sync": "unknown",
         }
-        self.write(
-            "UPDATE workout_requests SET state=?,result=?,completed=? WHERE id=?",
-            status,
-            compact(result),
-            None if remaining else self.now(),
-            item["id"],
-        )
+        self.save_publication_result(item["id"], result, completed=not remaining)
         return result
+
+    def save_publication_result(
+        self, identifier: str, result: dict[str, Any], *, completed: bool
+    ) -> None:
+        now = self.now()
+        with open_store(self.cfg.data, write=True) as store, store.db:
+            store.db.execute(
+                "UPDATE workout_requests SET state=?,result=?,completed=? WHERE id=?",
+                (result["status"], compact(result), now if completed else None, identifier),
+            )
+            close_published_previews(store.db, now, publication_id=identifier)
 
     def verified(self, item: dict[str, Any], payload: dict[str, Any], marker: str) -> bool:
         return (

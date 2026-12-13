@@ -8,6 +8,7 @@ from .config import AppError
 from .store import open_store
 from .util import compact, iso_timestamp
 from .workout_model import local_day
+from .workout_previews import close_published_previews
 
 if TYPE_CHECKING:
     from .workout_service import WorkoutManager
@@ -91,6 +92,7 @@ def reconcile(
             with open_store(service.cfg.data, write=True) as store, store.db:
                 store.set_meta("workouts_reconcile_snapshot", compact(snapshot))
                 store.db.execute("DELETE FROM meta WHERE key='workouts_reconcile_error'")
+                close_published_previews(store.db, service.now(), calendar=observed)
         except AppError as error:
             service.meta("reconcile_error", error.code)
             raise
@@ -102,6 +104,25 @@ def reconciliation_status(
 ) -> dict[str, Any]:
     snapshot = json.loads(service.meta("reconcile_snapshot") or "{}")
     observed = snapshot.pop("observed", [])
+    if include_calendar and observed:
+        managed = {
+            (row["id"], row["workout_id"], row["day"])
+            for row in service.rows(
+                """SELECT id,workout_id,day FROM workout_occurrences
+                   WHERE state='published' AND day BETWEEN ? AND ?""",
+                snapshot["start_date"],
+                snapshot["end_date"],
+            )
+        }
+        seen = set()
+        records = []
+        for entry in observed:
+            key = (entry["occurrence_id"], entry["workout_id"], entry["date"])
+            if entry["occurrence_id"] is not None and key in seen:
+                continue
+            seen.add(key)
+            records.append(entry | {"managed": entry["managed"] or key in managed})
+        observed = records
     checked = snapshot.pop("checked_at", 0)
     attempted = float(service.meta("reconcile_attempt") or 0)
     error = service.meta("reconcile_error")

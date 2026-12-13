@@ -116,7 +116,7 @@ def register_workout_tools(server: FastMCP, service: WorkoutManager) -> None:
 
     @server.tool(annotations=write)
     async def preview_workout(workout: StructuredWorkout) -> dict[str, Any]:
-        """Validate a structured workout for a supported sport and estimate volume without publishing it."""
+        """Validate a structured workout and estimate volume without publishing it or requesting approval."""
         return await result(service.preview, workout, "mcp")
 
     @server.tool(annotations=write)
@@ -147,7 +147,7 @@ def register_workout_tools(server: FastMCP, service: WorkoutManager) -> None:
 
     @server.tool(annotations=write)
     async def preview_multisport_plan(plan: MultisportPlan) -> dict[str, Any]:
-        """Preview the effect of selected, optional and alternative sessions with separate estimated volume by sport. No workout is scheduled."""
+        """Preview selected, optional and alternative sessions with estimated volume by sport. This does not schedule workouts or request approval."""
         return await result(service.preview_multisport, plan, "mcp")
 
     @server.tool(annotations=write)
@@ -316,7 +316,7 @@ def register_workout_tools(server: FastMCP, service: WorkoutManager) -> None:
 
     @server.tool(annotations=read)
     async def preview_training_plan(plan: TrainingPlan) -> dict[str, Any]:
-        """Preview a batch of dated running workouts with weekly totals and calendar conflicts. Rest days and cross-training entries remain local."""
+        """Validate a batch of dated runs with weekly totals and calendar conflicts. This preview does not request approval. Rest days and cross-training entries remain local."""
         return await result(service.preview_plan, plan, "mcp")
 
     @server.tool(annotations=write)
@@ -338,14 +338,14 @@ def register_workout_tools(server: FastMCP, service: WorkoutManager) -> None:
 
     @server.tool(annotations=read)
     async def preview_training_plan_retry(operation_id: PreviewId) -> dict[str, Any]:
-        """Preview only failed or unpublished entries from a previous plan. Reconciles existing Garmin definitions when the athlete requests the retry."""
+        """Preview the unfinished sessions from a previous batch without requesting approval. Publication verifies existing Garmin definitions before reusing them."""
         return await result(service.retry_plan, operation_id, "mcp")
 
     @server.tool(
         annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
     )
     async def get_workout_operation(operation_id: PreviewId) -> dict[str, Any]:
-        """Read the state and outcome of a pending approval or publication, including any partial result."""
+        """Read the state and outcome of a validation preview, pending approval or publication, including any partial result."""
 
         def find():
             item = service.inspect_request(operation_id)

@@ -219,6 +219,10 @@ MIGRATIONS = (
         retry_at REAL
     );
     """,
+    """
+    UPDATE workout_requests SET state='preview' WHERE source='mcp' AND state='pending'
+        AND operation IN ('create','create_schedule','plan','schedule','reschedule','update','replace');
+    """,
 )
 
 SUMMARY_ONLY = (

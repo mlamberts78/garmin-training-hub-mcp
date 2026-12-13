@@ -246,7 +246,7 @@ def test_open_and_mixed_totals_and_bad_inputs():
 
 def test_approval_idempotency_expiry_and_exact_operation(tmp_path):
     manager, fake = setup(tmp_path)
-    view = manager.preview(threshold(DAY), "mcp")
+    view = manager.preview(threshold(DAY), "website")
     ident = view["preview_id"]
     assert not fake.calls
     with pytest.raises(AppError, match="workout_approval_required"):
@@ -259,7 +259,7 @@ def test_approval_idempotency_expiry_and_exact_operation(tmp_path):
         result["status"] == "succeeded" and result["verified"] and result["watch_sync"] == "unknown"
     )
     assert manager.publish(ident, "create_schedule")["status"] == "already_consumed"
-    again = approved(manager, manager.preview(threshold(DAY), "mcp"))
+    again = approved(manager, manager.preview(threshold(DAY), "website"))
     assert manager.publish(again, "create_schedule")["scheduling"] == "already_present"
     assert fake.calls == ["create", "schedule"]
     assert fake.reloads == 2  # interactive authentication and one saved token login
@@ -273,12 +273,12 @@ def test_creation_timeout_is_reconciled_and_calendar_failure_is_retried(tmp_path
     manager, fake = setup(tmp_path)
     fake.create_timeout = True
     fake.schedule_error = AppError("workout_garmin_http_400", status=400)
-    first = approved(manager, manager.preview(threshold(DAY), "mcp"))
+    first = approved(manager, manager.preview(threshold(DAY), "website"))
     result = manager.publish(first, "create_schedule")
     assert result["status"] == "partial" and result["creation"] == "reconciled"
     assert result["workout_id"] == 100
     fake.schedule_error = None
-    second = approved(manager, manager.preview(threshold(DAY), "mcp"))
+    second = approved(manager, manager.preview(threshold(DAY), "website"))
     assert manager.publish(second, "create_schedule")["status"] == "succeeded"
     assert fake.calls == ["create", "schedule", "schedule"]
 
@@ -349,7 +349,7 @@ def test_scheduling_backfills_legacy_distance_without_creating_a_workout(tmp_pat
 
     if operation == "schedule":
         preview = manager.preview_mutation(operation, "mcp", workout_id=ident, day=next_day)
-        result = manager.publish(approved(manager, preview), operation)
+        result = manager.publish(preview["preview_id"], operation, direct_mcp=True)
     else:
         result = manager.submit_workout(operation, threshold(next_day))
         assert result["creation"] == "reused"
@@ -404,7 +404,7 @@ def test_scheduling_preserves_verified_workout_if_garmin_refuses_distance(tmp_pa
 def test_only_owned_occurrences_can_move_or_be_removed(tmp_path):
     manager, fake = setup(tmp_path)
     created = manager.publish(
-        approved(manager, manager.preview(threshold(DAY), "mcp")), "create_schedule"
+        approved(manager, manager.preview(threshold(DAY), "website")), "create_schedule"
     )
     assert created["workout_id"] == 100 and created["occurrence_id"] == 200
     fake.library[101] = fake.library[100] | {"workoutId": 101, "description": "External Coach"}
@@ -426,7 +426,7 @@ def test_only_owned_occurrences_can_move_or_be_removed(tmp_path):
 
 def test_update_verifies_in_place_and_refuses_a_changed_external_definition(tmp_path):
     manager, fake = setup(tmp_path)
-    original = approved(manager, manager.preview(threshold(), "mcp"))
+    original = approved(manager, manager.preview(threshold(), "website"))
     assert manager.publish(original, "create")["workout_id"] == 100
     fake.library[100].pop("estimatedDistanceInMeters")
     update = threshold().model_copy(update={"name": "Adjusted threshold"})
@@ -437,7 +437,7 @@ def test_update_verifies_in_place_and_refuses_a_changed_external_definition(tmp_
     assert fake.calls == ["create", "update"]
     fake.library[100]["workoutName"] = "Externally edited"
     preview = manager.preview_mutation("schedule", "mcp", workout_id=100, day=DAY)
-    result = manager.publish(approved(manager, preview), "schedule")
+    result = manager.publish(preview["preview_id"], "schedule", direct_mcp=True)
     assert result["error"] == "workout_definition_changed_in_garmin"
     assert fake.calls == ["create", "update"]
 
@@ -453,7 +453,7 @@ def test_plan_continues_exact_approved_entries_and_records_partial_results(tmp_p
             "workouts": [threshold(f"2026-12-0{day}").model_dump() for day in (3, 4, 5, 6)],
         }
     )
-    view = manager.preview_plan(plan, "mcp")
+    view = manager.preview_plan(plan, "website")
     assert view["weeks"]["2026-11-30"]["workouts"] == 4
     identifier = approved(manager, view)
     first = manager.publish(identifier, "plan")
@@ -465,6 +465,42 @@ def test_plan_continues_exact_approved_entries_and_records_partial_results(tmp_p
     retry = manager.retry_plan(identifier, "mcp")
     assert [entry["date"] for entry in retry["entries"]] == ["2026-12-06"]
     assert fake.calls.count("create") == 1
+
+
+def test_automatic_batch_closes_only_matching_previews_as_sessions_are_published(tmp_path):
+    manager, fake = setup(tmp_path)
+    days = [f"2026-12-0{day}" for day in (3, 4, 5, 6)]
+    plan = TrainingPlan(
+        name="December",
+        start_date=days[0],
+        end_date=days[-1],
+        workouts=[threshold(day) for day in days],
+    )
+    batch = manager.preview_plan(plan, "mcp")
+    first = manager.preview(threshold(days[0]), "mcp")
+    last = manager.preview(threshold(days[-1]), "mcp")
+    other = manager.preview(
+        threshold(days[-1]).model_copy(update={"description": "Different"}), "mcp"
+    )
+    assert manager.status()["pending_approvals"] == 0
+    assert not fake.calls
+
+    published = manager.submit_plan(plan)
+    assert published["status"] == "in_progress"
+    assert manager.inspect_request(first["preview_id"])["state"] == "superseded"
+    assert manager.inspect_request(last["preview_id"])["state"] == "preview"
+    assert manager.inspect_request(batch["preview_id"])["state"] == "preview"
+
+    publication_id = published["operation_id"]
+    assert manager.continue_plan(publication_id)["status"] == "succeeded"
+    assert manager.inspect_request(last["preview_id"])["state"] == "superseded"
+    assert manager.inspect_request(other["preview_id"])["state"] == "preview"
+    assert manager.publish(batch["preview_id"], "plan", direct_mcp=True) == {
+        "status": "already_consumed",
+        "previous_result": {"status": "superseded", "publication_ids": [publication_id]},
+    }
+    assert fake.calls == ["create", "schedule", "schedule", "schedule", "schedule"]
+    assert len(fake.calendar) == 4
 
 
 def test_expired_session_and_rate_limit_are_redacted(tmp_path):
@@ -547,6 +583,12 @@ def test_mcp_workout_preview_and_explicit_publication_share_the_same_definition(
             },
         )
         identifier = preview["preview_id"]
+        assert preview["state"] == "preview"
+        assert "approval_url" not in preview and service.status()["pending_approvals"] == 0
+        with pytest.raises(AppError, match="workout_preview_not_pending"):
+            service.approve(identifier, "approve")
+        with pytest.raises(AppError, match="workout_approval_required"):
+            service.publish(identifier, "create_schedule")
         tools = {item.name: item for item in await server.list_tools()}
         assert {"get_training_plans", "save_training_plan"}.isdisjoint(tools)
         assert {

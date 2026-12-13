@@ -94,6 +94,8 @@ KINDS = {
     "cooldown": "Uitlopen",
 }
 STATES = {
+    "preview": "Validatievoorbeeld",
+    "superseded": "Al gepubliceerd",
     "pending": "Wacht op goedkeuring",
     "approved": "Goedgekeurd",
     "in_progress": "In uitvoering",

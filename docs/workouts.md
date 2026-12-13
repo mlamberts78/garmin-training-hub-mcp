@@ -29,11 +29,13 @@ Use the **Activity variant** picker or `get_supported_workout_sports` for the av
 
 ## Publication and safeguards
 
-- Preview a workout in the builder or through MCP to check executable steps, repeats, targets, date, and estimated duration or distance. A preview is a proposal. An explicit request to publish a schedule can authorize the applicable MCP tools to write. A dashboard draft is published using its existing review flow.
+- Preview a workout in the builder or through MCP to check executable steps, repeats, targets, date, and estimated duration or distance. An MCP validation preview stays out of the calendar and approval queue. An explicit request to publish a schedule authorizes the applicable MCP tools to write. Once the corresponding sessions are verified, any matching validation preview is closed. Dashboard drafts, standalone removal and library deletion use their existing confirmation flows.
 - Equivalent workouts reuse the same managed Garmin definition when the name, sport, activity variant, and executable steps match. Changing targets or executable steps can create a different workout. Occurrence-specific purpose and notes stay attached to the date.
 - The app checks managed workout ownership and verifies Garmin's returned definition and schedule. Replacing a managed occurrence verifies the new workout on the original date before removing the old entry. Both reusable definitions remain in the library. External workouts, linked activities, and Garmin events have separate protections.
-- A batch publishes in groups of up to three. Continue the same operation until every date has a result, and retry only unfinished entries. A successful library upload can still have an unverified calendar entry. Report local-only sessions, conflicts, and unknown outcomes accurately. A timed-out upload is reconciled against the remote ownership marker before any retry can create another copy.
+- A batch publishes in groups of up to three. Continue the same operation until every session has a result, and retry only unfinished entries. A successful library upload can still have an unverified calendar entry. Report local-only sessions, conflicts, and unknown outcomes accurately. A timed-out upload is reconciled against the remote ownership marker before any retry can create another copy.
 - When a complete distance is calculable, Garmin receives the exact distance or the midpoint of the estimate. The estimate includes executable warm-up, repeats, recovery and cool-down. Reusing an older managed workout can fill in missing distance on the same ID. The result uses `estimated_distance_m` for the intended value and `garmin_estimated_distance_m` for the value read back. A null Garmin value means no usable distance was returned.
+
+On upgrade, legacy pending MCP previews for automatically publishable actions are reclassified in the local database. The upgrade keeps Garmin calendar entries, workout definitions, and publication history intact.
 
 ### Remove a calendar entry or delete a workout
 

@@ -27,7 +27,7 @@ from garmin_run_analyzer.planner_reconciliation import (
 )
 from garmin_run_analyzer.planner_review import coaching_context, review_period, volume_metric
 from garmin_run_analyzer.sports import SPORT_TYPES
-from garmin_run_analyzer.store import open_store
+from garmin_run_analyzer.store import MIGRATIONS, open_store
 from garmin_run_analyzer.util import compact
 from garmin_run_analyzer.worker import Worker
 from garmin_run_analyzer.workout_completion import interval_execution
@@ -252,6 +252,56 @@ def test_additional_sports_schedule_locally_and_count_in_calendar_totals(tmp_pat
         )
         assert "<dd>20:00</dd>" in calendar and "Verplicht gepland 2:00:00" in calendar
         assert request(server, "/planner/preferences")[0] == 200
+
+
+def test_partial_multisport_retry_preserves_other_sessions_on_the_same_day(tmp_path):
+    service, fake = setup(tmp_path)
+    plan = MultisportPlan.model_validate(
+        {
+            "name": "Run and ride",
+            "start_date": DAY,
+            "end_date": DAY,
+            "sessions": [
+                {"workout": threshold(DAY).model_dump()},
+                {"workout": indoor("cycling").model_dump(), "role": "optional", "selected": True},
+                {"workout": indoor("rowing").model_dump(), "role": "optional"},
+            ],
+        }
+    )
+    preview = service.preview_multisport(plan, "mcp")
+    pending_ride = service.preview(indoor("cycling"), "mcp")
+    schedule = fake.schedule_workout
+
+    def reject_ride(workout_id, day):
+        if fake.library[workout_id]["sportType"]["sportTypeKey"] == "cycling":
+            raise AppError("workout_garmin_http_400", status=400)
+        return schedule(workout_id, day)
+
+    fake.schedule_workout = reject_ride
+    result = service.submit_multisport(plan)
+    assert result["status"] == "partial"
+    assert [entry["status"] for entry in result["entries"]] == ["succeeded", "partial", "succeeded"]
+    assert service.inspect_request(preview["preview_id"])["state"] == "preview"
+    assert service.inspect_request(pending_ride["preview_id"])["state"] == "preview"
+    assert service.status()["pending_approvals"] == 0
+
+    retry = service.retry_plan(result["operation_id"], "mcp")
+    assert retry["state"] == "preview" and "approval_url" not in retry
+    assert len(retry["entries"]) == 1
+    entry = retry["entries"][0]
+    assert entry["date"] == DAY and entry["workout"]["sport_type"] == "cycling"
+    assert entry["role"] == "optional" and entry["selected"]
+    fake.schedule_workout = schedule
+    finished = service.publish(retry["preview_id"], "plan", direct_mcp=True)
+    assert finished["status"] == "succeeded"
+    original = service.inspect_request(preview["preview_id"])
+    assert original["state"] == "superseded"
+    assert set(original["result"]["publication_ids"]) == {
+        result["operation_id"],
+        finished["operation_id"],
+    }
+    assert fake.calls == ["create", "schedule", "create", "schedule"]
+    assert len(fake.calendar) == 2 and len(service.local_structured(DAY, DAY)) == 1
 
 
 def test_multisport_same_day_plan_publishes_only_selected_workouts(tmp_path):
@@ -1175,6 +1225,47 @@ def test_manual_association_is_unique_and_can_be_removed(tmp_path):
     assert service.execution(first)["activity_id"] is None
     assert service.execution(first)["association_removed_locally"]
     assert len(service.rows("SELECT id FROM training_association_history")) == 2
+
+
+def test_reconciliation_closes_legacy_previews_and_shows_one_published_entry(tmp_path, monkeypatch):
+    service, fake = setup(tmp_path)
+    legacy = service.preview(threshold(DAY), "mcp")["preview_id"]
+    published = service.submit_workout("create_schedule", threshold(DAY))
+    occurrence_id = published["occurrence_id"]
+    remove = service.preview_mutation("unschedule", "mcp", occurrence_id=occurrence_id)
+    delete = service.preview_mutation("delete", "mcp", workout_id=published["workout_id"])
+    separate = service.preview(threshold("2026-12-04"), "website")
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.db.execute(
+            "UPDATE workout_requests SET state='pending',result=NULL,completed=NULL WHERE id=?",
+            (legacy,),
+        )
+        store.db.execute(f"PRAGMA user_version={len(MIGRATIONS) - 1}")
+    with open_store(tmp_path, write=True):
+        pass
+    assert service.inspect_request(legacy)["state"] == "preview"
+    assert service.status()["pending_approvals"] == 3
+    with pytest.raises(AppError, match="workout_approval_required"):
+        service.publish(remove["preview_id"], "unschedule", direct_mcp=True)
+    with pytest.raises(AppError, match="workout_approval_required"):
+        service.publish(delete["preview_id"], "delete", direct_mcp=True)
+    assert reconcile(service, DAY, DAY)["discrepancies"] == []
+    assert service.inspect_request(legacy)["state"] == "superseded"
+    assert all(
+        service.inspect_request(item["preview_id"])["state"] == "pending"
+        for item in (remove, delete, separate)
+    )
+    saved = json.loads(service.meta("reconcile_snapshot"))
+    cached = saved["observed"][0] | {"managed": False}
+    service.meta("reconcile_snapshot", compact(saved | {"observed": [cached, cached]}))
+    with configure(tmp_path, monkeypatch, workouts=True) as server:
+        server.workouts = service
+        page = request(server, f"/planner?date={DAY}&period=day")[2]
+        grid = page.split('<div class="planner-calendar">', 1)[1].split("</section>", 1)[0]
+        assert grid.count("Threshold 3 × 6") == 1
+        assert f"/planner/request?id={legacy}" not in page
+    assert fake.calls == ["create", "schedule"]
+    assert len(fake.library) == len(fake.calendar) == 1
 
 
 def test_reconciliation_separates_external_move_from_local_continuity(tmp_path):
