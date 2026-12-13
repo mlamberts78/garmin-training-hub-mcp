@@ -2,7 +2,7 @@
 
 Garmin Training Hub is a self-hosted Garmin MCP server and training dashboard for one athlete. It brings activities, health and recovery, performance trends, race goals, and workouts into one place. Use it alongside Garmin Connect to compare training over time, understand a session in the context of your recovery, and review what you planned against what you did.
 
-![Garmin Training Hub dashboard with current fitness, recovery, latest activity and body composition](docs/screenshots/dashboard-en.png)
+![Garmin Training Hub dashboard with today's training, recovery, current week and twelve weeks of training trends](docs/screenshots/dashboard-en.png)
 
 *Dashboard with synthetic activity and health data. The interface is available in English and Dutch.*
 
@@ -82,7 +82,7 @@ All examples use synthetic data. Select an image to open it at full size.
 
 ### Small screens
 
-On phones, the bottom navigation provides quick access to the Dashboard, Calendar, Activities, and Health. Open **More** for the other pages and the language. Use a period shortcut, or open **More** in the period control for longer periods, the calendar, and custom dates. Slide a finger across a chart to read individual values; linked charts show the selected date once. The button at the top right switches between light and dark mode.
+On phones, the bottom navigation provides quick access to the Dashboard, Calendar, Activities, and Health. Open **More** for the other pages and the language. Dashboard shows the current week and twelve weeks of training trends. On **Training**, **Performance** and **Health**, use a period shortcut or open **More** for longer periods, the calendar and custom dates. Slide a finger across a chart to read individual values; linked charts show the selected date once. The button at the top right switches between light and dark mode.
 
 The back button in the header returns to the previous Training Hub page with its filters, dates, and pagination. The browser also restores the scroll position where supported.
 

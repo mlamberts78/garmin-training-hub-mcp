@@ -989,6 +989,15 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
   onThemeChange(redraw);
 }
 
+function weeklyTicks(axis, maximum) {
+  if (axis === "percent") return [0, 25, 50, 75, 100];
+  if (axis === "days") return [0, 1, 2, 3, 4, 5, 6, 7];
+  const target = Math.max(maximum / 4, axis === "distance" ? 0.1 : 1);
+  const magnitude = 10 ** Math.floor(Math.log10(target));
+  const step = [1, 2, 5, 10].find((factor) => factor * magnitude >= target) * magnitude;
+  return Array.from({length: Math.max(2, Math.ceil(maximum / step)) + 1}, (_, i) => i * step);
+}
+
 const healthCharts = Array.from(document.querySelectorAll("[data-health-chart]"), (chart) =>
   [chart, JSON.parse(chart.dataset.healthChart)]);
 const linkedHealthCharts = new Map();
@@ -1018,25 +1027,28 @@ for (const [chart, data] of healthCharts) {
   const {
     points, label, unit, start, end, timestamps, timezone,
     links = [], overlays = [], overlayLabels = [], markers = [], stacks = [], dates = [],
-    scatter = false, resolution = "day", counts = [], compositionMetric,
+    scatter = false, resolution = "day", counts = [], compositionMetric, weeklyAxis, incomplete = [],
   } = data;
   const canvas = chart.querySelector("canvas");
   if (!canvas) continue;
   const readings = [points, ...overlays].flat().filter((point) => point !== null);
   const group = linkedHealthCharts.get(chart.closest("[data-linked-health-charts]"));
+  const weekReading = chart.querySelector(".week-reading");
   const indices = group?.indices ?? points.flatMap((value, index) =>
-    value !== null || overlays.some((series) => series[index] !== null) ? [index] : []);
+    weeklyAxis || value !== null || overlays.some((series) => series[index] !== null) ? [index] : []);
   if (!indices.length && !group) continue;
-  const low = stacks.length || !readings.length ? 0 : Math.min(...readings);
-  const high = readings.length ? Math.max(...readings) : 1;
-  const padding = Math.max(0.1, (high - low) * 0.1);
+  const maximum = readings.length ? Math.max(...readings) : 1;
+  const ticks = weeklyAxis ? weeklyTicks(weeklyAxis, maximum) : null;
+  const low = ticks || stacks.length || !readings.length ? 0 : Math.min(...readings);
+  const high = ticks ? ticks.at(-1) : maximum;
+  const padding = ticks ? 0 : Math.max(0.1, (high - low) * 0.1);
   const left = 44;
   const rightMargin = 10;
   const steps = Math.max(1, points.length - 1);
   const date = new Intl.DateTimeFormat(dashboardLocale, { dateStyle: "medium", timeZone: "UTC" });
   const timestamp = timestamps ? dateTimeFormat(timezone) : null;
   const startDay = timestamps ? null : Date.parse(`${start}T00:00:00Z`);
-  const number = new Intl.NumberFormat(dashboardLocale, { maximumFractionDigits: 2, useGrouping: false });
+  const number = new Intl.NumberFormat(dashboardLocale, { maximumFractionDigits: weeklyAxis ? 1 : 2, useGrouping: false });
   const phases = english ? ["Deep sleep", "Light sleep", "REM sleep", "Awake"]
     : ["Diepe slaap", "Lichte slaap", "REM-slaap", "Wakker"];
   let selected = null;
@@ -1063,6 +1075,10 @@ for (const [chart, data] of healthCharts) {
 
   function bucketLabel(index, includeCount = true) {
     const day = dates.length ? Date.parse(dates[index]) : startDay + index * DAY_MS;
+    if (weeklyAxis) {
+      const current = index === steps ? ui(" · nu", " · current") : "";
+      return `Week ${isoWeek(day)} · ${date.formatRange(day, day + 6 * DAY_MS)}${current}`;
+    }
     let label = date.format(day);
     if (resolution === "week") label = `${ui("Week", "Week")} ${isoWeek(day)} · ${ui("vanaf", "from")} ${label}`;
     if (resolution === "month") label = monthLabel(day, true);
@@ -1117,8 +1133,8 @@ for (const [chart, data] of healthCharts) {
     const rounded = new Intl.NumberFormat(dashboardLocale, {
       maximumFractionDigits: range >= 10 ? 0 : range >= 1 ? 1 : 2, useGrouping: false,
     });
-    for (const tick of readings.length ? new Set([low, ...middle, high]) : []) {
-      const format = middle.includes(tick) ? rounded : number;
+    for (const tick of ticks ?? (readings.length ? new Set([low, ...middle, high]) : [])) {
+      const format = !ticks && middle.includes(tick) ? rounded : number;
       gridLine(context, unit.startsWith("min/") ? clockLabel(tick) : format.format(tick), left + 1, right, y(tick));
     }
     const capacity = Math.max(2, Math.floor((right - left) / 56));
@@ -1155,8 +1171,8 @@ for (const [chart, data] of healthCharts) {
       let previous = null;
       values.forEach((value, index) => {
         if (value === null) return;
-        const linked = connect && previous !== null && (!timestamps || index - previous === 1)
-          && (!scatter || index - previous === 1);
+        const linked = connect && previous !== null &&
+          (index - previous === 1 || !(timestamps || scatter || weeklyAxis));
         if (!linked) runs.push([]);
         runs.at(-1).push(index);
         previous = index;
@@ -1177,7 +1193,19 @@ for (const [chart, data] of healthCharts) {
           context.stroke();
         });
         context.setLineDash([]);
-        if (showPoints && scatter) {
+        if (weeklyAxis) {
+          for (const index of run) {
+            context.beginPath();
+            context.arc(x(index), y(values[index]), area ? 3.5 : 3, 0, Math.PI * 2);
+            if (index === steps) {
+              context.fillStyle = chartColor("surface");
+              context.fill();
+              context.stroke();
+            } else {
+              context.fill();
+            }
+          }
+        } else if (showPoints && scatter) {
           // Individual runs stay visible but subdued, so the trend line carries the message.
           context.globalAlpha = 0.55;
           for (const index of run) {
@@ -1220,9 +1248,17 @@ for (const [chart, data] of healthCharts) {
   }
 
   function drawSelection() {
+    if (weekReading && visible) {
+      const index = selected ?? steps;
+      const value = points[index] === null ? ui("Geen meting", "No reading") : readingLabel(points[index]);
+      const values = [value];
+      if (overlays[0]?.[index] != null) values.push(`${overlayLabels[0]} ${readingLabel(overlays[0][index])}`);
+      if (incomplete.includes(index)) values.push(ui("Onvolledig", "Partial"));
+      weekReading.textContent = `${bucketLabel(index)}\n${values.join(" · ")}`;
+    }
     if (!visible || !plot || selected === null) {
       cursor.hidden = true;
-      if (!group) showTooltip(canvas, null);
+      if (!group && !weekReading) showTooltip(canvas, null);
       return;
     }
     const x = plot.x(selected);
@@ -1232,7 +1268,7 @@ for (const [chart, data] of healthCharts) {
       ...(points[selected] === null ? [] : [[plot.y(points[selected]), plot.color]]),
     ];
     positionCursor(cursor, x, 9, plot.bottom, dots);
-    if (!group) showTooltip(canvas, tooltipText(selected), x);
+    if (!group && !weekReading) showTooltip(canvas, tooltipText(selected), x);
   }
 
   function updateSelection(index) {

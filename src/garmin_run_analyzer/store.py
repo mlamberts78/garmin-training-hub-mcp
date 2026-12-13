@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from .config import AppError
 from .garmin import Activity, Run
@@ -298,6 +299,39 @@ class Store:
 
     def set_meta(self, key: str, value: str) -> None:
         self.db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, value))
+
+    def activity_windows(self, timezone: str) -> list[tuple[float, float]]:
+        """Return successfully listed intervals. A watermark alone has no lower bound."""
+        row = self.db.execute(
+            """SELECT key, value FROM meta WHERE key IN ('activity_windows', 'archive_result')
+               ORDER BY key = 'activity_windows' DESC LIMIT 1"""
+        ).fetchone()
+        if row is None:
+            return []
+        if row[0] == "activity_windows":
+            return [(start, end) for start, end in json.loads(row[1])]
+        # Older archives recorded full local dates except for the initial partial day.
+        archive = json.loads(row[1])
+        if archive.get("activities_until") and archive.get("end"):
+            zone = ZoneInfo(timezone)
+            first = datetime.fromisoformat(archive["activities_until"]).replace(tzinfo=zone)
+            last = datetime.fromisoformat(archive["end"]).replace(tzinfo=zone)
+            if first < last:
+                return [(first.timestamp(), last.timestamp())]
+        return []
+
+    def record_activity_window(self, start: datetime, end: datetime, timezone: str) -> None:
+        windows = self.activity_windows(timezone)
+        windows.append((start.timestamp(), end.timestamp()))
+        merged: list[tuple[float, float]] = []
+        for first, last in sorted(windows):
+            if first >= last:
+                continue
+            if merged and first <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], last))
+            else:
+                merged.append((first, last))
+        self.set_meta("activity_windows", compact(merged))
 
     def garmin_retry_at(self) -> float:
         return float(self.meta("poll_not_before") or 0)
@@ -1154,6 +1188,9 @@ class Store:
 
     def prune(self, before: float) -> None:
         with self.db:
+            windows = json.loads(self.meta("activity_windows") or "[]")
+            retained = [(max(a, before), b) for a, b in windows if b > before]
+            self.set_meta("activity_windows", compact(retained))
             self.db.execute("DELETE FROM health_cache WHERE fetched<?", (before,))
             self.db.execute(
                 """DELETE FROM activity_analyses WHERE activity_id IN (

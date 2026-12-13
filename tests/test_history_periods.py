@@ -190,14 +190,14 @@ def test_custom_ranges_carry_between_pages_with_filters(tmp_path, monkeypatch):
     with configure(tmp_path, monkeypatch) as server:
         page = request(server, "/performance?period=custom&from=2024-02-01&date=2026-01-31")[2]
         carried = "?period=custom&amp;date=2026-01-31&amp;from=2024-02-01"
-        for path in ("/", "/summary", "/performance", "/health"):
+        for path in ("/summary", "/performance", "/health"):
             assert f'<a href="{path}{carried}"' in page
         assert '<a href="/planner"><svg class="icon"' in page
         # Phones only show the date fields for a custom range.
         assert 'aria-labelledby="period-picker-title" data-custom>' in page
         assert page.count('<label class="period-date">') == 2
         assert "data-custom" not in request(server, "/performance?period=months6")[2]
-        for path in ("/", "/summary", "/health"):
+        for path in ("/summary", "/health"):
             status, _, view = request(server, path + carried.replace("&amp;", "&"))
             assert status == 200, path
             assert "1 februari 2024 – 31 januari 2026" in visible(view)
@@ -250,7 +250,6 @@ def test_legacy_period_urls_and_validation_remain_supported(tmp_path, monkeypatc
             "/summary?period=years4",
             "/performance?period=all&date=2026-12-08",
             "/health?period=custom&from=2026-12-01&date=2026-11-01",
-            "/?period=custom&from=1990-01-01&date=2026-12-07",
             "/performance?days=200",
         ):
             assert request(server, path)[0] == 400, path
@@ -301,22 +300,90 @@ def test_dashboard_keeps_current_panels_and_bounds_historical_queries(tmp_path, 
 
     monkeypatch.setattr("garmin_run_analyzer.store.Store.activities_between", recorded)
     with configure(tmp_path, monkeypatch) as server:
-        page = visible(request(server, "/?period=year&date=2024-06-01")[2])
-        current, selected = page.split("Gekozen periode", 1)
-        # Current panels stay current while the selected period lies in 2024.
-        # Current readings in the current year name their date without the year.
-        assert "Laatste activiteit" in current and "6 december" in current
-        assert "Jaar 2024" in selected or "2024" in selected
-        assert "Hardloopsessies 1" in page
-        # The 2024 period and the current twelve weeks are separate bounded queries.
-        # Baseline windows start at the first stored activity (1 June 2023).
-        assert min(start for start, _ in calls) >= datetime(2022, 12, 31, tzinfo=UTC).timestamp()
-        assert all(
-            end <= datetime(2025, 1, 1, tzinfo=UTC).timestamp() or end >= NOW.timestamp() - 1
-            for _, end in calls
+        for path in (
+            "/",
+            "/?period=year&date=2024-06-01",
+            "/?period=years3",
+            "/?period=custom&from=1990-01-01&date=2026-12-07",
+            "/?date=invalid&period=bad",
+        ):
+            calls.clear()
+            status, _, page = request(server, path)
+            assert status == 200
+            assert "Gekozen periode" not in page and "period-picker" not in page
+            assert "Laatste activiteit" in page and "6 december" in page
+            assert "Trainingsintensiteit" not in page and "planner-progress" not in page
+            assert '<a href="/performance">Naar prestaties</a>' in page
+            assert calls == [(datetime(2026, 9, 20, 22, tzinfo=UTC).timestamp(), NOW.timestamp())]
+
+
+def test_dashboard_weekly_coverage_and_time_weighted_zones(tmp_path, monkeypatch):
+    now = datetime(2026, 1, 7, 10, tzinfo=UTC)
+    first = datetime(2025, 12, 1, 9, tzinfo=UTC)
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: now)
+    with open_store(tmp_path, write=True) as store, store.db:
+        # A partial week before the first full Monday is not a confirmed rest week.
+        store.record_activity_window(first - timedelta(days=2), now, ZONE)
+        for ident, offset, metres in [(1, 0, 5000), (2, 14, 8000), (3, 35, 3400), (4, 35, 1200)]:
+            start = first + timedelta(days=offset, hours=ident)
+            store.discover(Run(ident, "running", start, {"distance_m": metres}), now.timestamp())
+        store.discover_activity(
+            Activity(5, "walking", first + timedelta(days=7), {"activity_training_load": 18}),
+            now.timestamp(),
         )
-        calls.clear()
-        three = visible(request(server, "/?period=years3")[2])
-        assert "Hardloopsessies 4" in three and "Laatste activiteit" in three
-        # No baseline windows: the query covers only the three years themselves.
-        assert max(round((end - start) / 86400) for start, end in calls) <= 1100
+        for ident, bins in [
+            (2, [0] * 7),
+            (3, [0, 900, 0, 0, 0, 0, 0]),
+            (4, [0, 0, 300, 0, 0, 0, 0]),
+        ]:
+            store.save_training_analysis(ident, now.timestamp(), {"friel": {"seconds": bins}})
+    with configure(tmp_path, monkeypatch) as server:
+        page = request(server, "/?period=all&lang=en")[2]
+        assert "Training week" in page and 'href="/summary">Go to training' in page
+        charts = [
+            json.loads(unescape(item)) for item in re.findall(r'data-health-chart="([^"]+)"', page)
+        ]
+        assert [chart["weeklyAxis"] for chart in charts] == ["distance", "load", "percent", "days"]
+        distance, load, zones, days = charts
+        for chart in charts:
+            assert len(chart["points"]) == len(chart["dates"]) == 12
+            assert chart["dates"][-2:] == ["2025-12-29", "2026-01-05"]
+            assert [date.fromisoformat(day).isocalendar().week for day in chart["dates"]] == [
+                *range(43, 53),
+                1,
+                2,
+            ]
+            assert chart["points"][:6] == [None] * 6
+        assert distance["points"][6:] == [5, 0, 8, 0, 0, 4.6]
+        assert distance["incomplete"] == list(range(6))
+        assert days["points"][6:] == [1, 0, 1, 0, 0, 1]
+        assert load["points"][6:] == [None, 18, None, 0, 0, None]
+        assert zones["points"] == [None] * 11 + [75]
+        with open_store(tmp_path, write=True) as store, store.db:
+            store.discover(Run(6, "running", first + timedelta(days=21), {}), now.timestamp())
+        home = request(server, "/")[2]
+        distance = json.loads(unescape(re.search(r'data-health-chart="([^"]+)"', home)[1]))
+        assert distance["points"][9] is None
+
+
+def test_legacy_archive_only_confirms_fully_listed_weeks(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.set_meta("watermark", str(NOW.timestamp()))
+        assert store.activity_windows(ZONE) == []
+        store.set_meta(
+            "archive_result",
+            json.dumps({"activities_until": "2026-11-18", "end": "2026-12-01"}),
+        )
+    with configure(tmp_path, monkeypatch) as server:
+
+        def distance_points():
+            page = request(server, "/")[2]
+            return json.loads(unescape(re.search(r'data-health-chart="([^"]+)"', page)[1]))[
+                "points"
+            ]
+
+        assert distance_points()[-4:] == [None, 0, None, None]
+        with open_store(tmp_path, write=True) as store, store.db:
+            store.record_activity_window(NOW - timedelta(days=8), NOW, ZONE)
+        assert distance_points()[-4:] == [None, 0, 0, 0]

@@ -3048,83 +3048,91 @@ def weekly_charts(
     *,
     ongoing: bool = True,
     resolution: str = "week",
+    coverage: list[tuple[float, float]] | None = None,
 ) -> str:
-    """Running volume per week, or per month or year when the period spans several years."""
+    """Only the fixed dashboard series includes import coverage and a current week."""
     resolution = "week" if resolution in {"day", "week"} else resolution
     per = RESOLUTION_LABELS[resolution]
     weeks, bucket = week_buckets(rows, now, start, resolution)
-    totals = [running_totals(bucket[week]) for week in weeks]
-    running_load = []
-    all_load = []
-    zone_share = []
-    active_days = []
-    for week in weeks:
+    dashboard = coverage is not None
+    distances: list[float | None] = []
+    running_load: list[float | None] = []
+    all_load: list[float | None] = []
+    zone_share: list[float | None] = []
+    active_days: list[float | None] = []
+    unverified = []
+    partial_load = []
+    partial_zones = []
+    for index, week in enumerate(weeks):
         group = bucket[week]
-        all_load.append(
-            load_total(
-                json.loads(row["metrics"] or "{}").get("activity_training_load") for row in group
-            ).points
+        runs, metres, _ = running_totals(group)
+        total = load_total(
+            json.loads(row["metrics"] or "{}").get("activity_training_load") for row in group
         )
-        running_load.append(
-            load_total(
-                json.loads(row["metrics"] or "{}").get("activity_training_load")
-                for row in group
-                if row["is_run"]
-            ).points
-        )
-        zone_share.append(distribution_for_rows(group).easy_pct)
-        active_days.append(
-            float(
-                len(
-                    {
-                        datetime.fromtimestamp(row["started"], now.tzinfo).date()
-                        for row in group
-                        if row["is_run"]
-                    }
-                )
-            )
-        )
+        running = load_total(run.get("activity_training_load") for run in runs)
+        zones = distribution_for_rows(group)
+        days = {
+            datetime.fromtimestamp(row["started"], now.tzinfo).date()
+            for row in group
+            if row["is_run"]
+        }
+        covered = False
+        if coverage is not None:
+            first = datetime.combine(week, time.min, now.tzinfo)
+            # Completed weeks need the entire interval. This week uses the latest sync today.
+            through = min(week + timedelta(weeks=1), now.date())
+            last = datetime.combine(through, time.min, now.tzinfo)
+            covered = any(a <= first.timestamp() < b and b >= last.timestamp() for a, b in coverage)
+            if not covered:
+                unverified.append(index)
+            if total.scored < total.activities:
+                partial_load.append(index)
+            if zones.included < len(runs) or (
+                zones.coverage is not None and zones.quality != "high"
+            ):
+                partial_zones.append(index)
+            if any("distance_m" not in run for run in runs):
+                metres = None
+            if not runs and covered:
+                metres = 0
+        distances.append(metres / 1000 if metres is not None else None)
+        all_load.append(0 if covered and not group else total.points)
+        running_load.append(0 if covered and not runs else running.points)
+        zone_share.append(zones.easy_pct)
+        active_days.append(float(len(days)) if days or covered or not dashboard else None)
+
     counts = [len(bucket[week]) for week in weeks] if resolution != "week" else []
+
+    def series(
+        label: str,
+        unit: str,
+        values: list[float | None],
+        axis: str,
+        partial: list[int] | None = None,
+    ) -> str:
+        return chart_series(
+            f"{label} {per}",
+            unit,
+            weeks,
+            values,
+            overlays=[running_load] if axis == "load" else [],
+            overlay_labels=["Hardlopen"] if axis == "load" else [],
+            resolution=resolution,
+            counts=counts,
+            weekly_axis=axis if dashboard else "",
+            incomplete=sorted(set(unverified + (partial or []))),
+        )
+
     charts = "".join(
         (
-            chart_series(
-                f"Hardloopafstand {per}",
-                "km",
-                weeks,
-                [metres / 1000 if metres is not None else None for _, metres, _ in totals],
-                resolution=resolution,
-                counts=counts,
-            ),
-            chart_series(
-                f"Garmin-belasting {per}",
-                "punten",
-                weeks,
-                all_load,
-                overlays=[running_load],
-                overlay_labels=["Hardlopen"],
-                resolution=resolution,
-                counts=counts,
-            ),
-            chart_series(
-                f"Rustige hardlooptijd {per}",
-                "%",
-                weeks,
-                zone_share,
-                resolution=resolution,
-                counts=counts,
-            ),
-            chart_series(
-                f"Loopdagen {per}",
-                "dagen",
-                weeks,
-                active_days,
-                resolution=resolution,
-                counts=counts,
-            )
-            if rows
-            else "",
+            series("Hardloopafstand", "km", distances, "distance"),
+            series("Garmin-belasting", "punten", all_load, "load", partial_load),
+            series("Rustige hardlooptijd", "%", zone_share, "percent", partial_zones),
+            series("Loopdagen", "dagen", active_days, "days") if rows or dashboard else "",
         )
     )
+    if dashboard:
+        return f'<div class="health-charts">{charts}</div>'
     if not charts:
         return '<p class="muted">Na de eerste import verschijnen hier je trainingstrends.</p>'
     partial = (
@@ -3206,9 +3214,6 @@ def volume_comparison(
     return f'<p class="insight">{change} dan in de voorafgaande vergelijkbare periode.</p>'
 
 
-DASHBOARD_PERIOD_ALIASES = {"previous-week": "week", "previous-month": "month"}
-
-
 def latest_activity_panel(
     latest: sqlite3.Row | None,
     zone: ZoneInfo,
@@ -3252,42 +3257,20 @@ def latest_activity_panel(
 
 def athlete_dashboard(
     config: Config,
-    period: str,
-    anchor: date,
     upcoming: str,
     queued: bool,
     today_view: str = "",
-    progress: str = "",
     *,
     csrf: str,
     events_view: str = "",
     week_view: str = "",
-    first: date | None = None,
-    coverage: date | None = None,
 ) -> str:
     zone = ZoneInfo(config.timezone)
     now = utcnow().astimezone(zone)
     today = now.date()
     start_of_week = today - timedelta(days=today.weekday())
-    start, end = period_bounds(period, anchor, first)
-    # Only periods up to a year get a baseline from earlier periods of the same length.
-    windows, prior = load_windows(
-        period,
-        start,
-        end,
-        now,
-        # Baseline windows before the first stored activity would stay empty.
-        max(previous_date(start, max(35, (end - start).days * 6)), coverage or date.min)
-        if (end - start).days <= COMPARABLE_DAYS
-        else None,
-    )
     history_start = datetime.combine(start_of_week - timedelta(weeks=11), time.min, zone)
-    # The weekly band of a selected week uses the eleven weeks before it.
-    period_first = min(
-        prior[-1].start if prior else windows.start,
-        windows.start - timedelta(weeks=11) if period == "week" else windows.start,
-    )
-    rows: list[sqlite3.Row] = []
+    coverage: list[tuple[float, float]] = []
     recent: list[sqlite3.Row] = []
     daily: dict[date, dict[str, Any]] = {}
     latest = None
@@ -3297,20 +3280,10 @@ def athlete_dashboard(
     update, relation = None, ""
     health_update = None
     fitness = ""
-    profile = config.athlete
     if (config.data / "analyzer.sqlite3").is_file():
         with open_store(config.data) as store:
-            profile = training_profile(config, store)
-            if windows.end >= history_start:
-                # A recent period shares one query with the current twelve weeks.
-                rows = store.activities_between(
-                    min(history_start, period_first).timestamp(), now.timestamp()
-                )
-                recent = [row for row in rows if row["started"] >= history_start.timestamp()]
-            else:
-                # An older period loads only its own range, not every year up to today.
-                rows = store.activities_between(period_first.timestamp(), windows.end.timestamp())
-                recent = store.activities_between(history_start.timestamp(), now.timestamp())
+            recent = store.activities_between(history_start.timestamp(), now.timestamp())
+            coverage = store.activity_windows(config.timezone)
             daily = health_days(
                 read_health_cache(
                     store, config.timezone, previous_date(today, 41), today, series=False
@@ -3338,57 +3311,11 @@ def athlete_dashboard(
                     profile=vo2_profile(config, store),
                     dashboard=True,
                 )
-    current = [
-        row for row in rows if windows.start.timestamp() <= row["started"] < windows.end.timestamp()
-    ]
-    runs, metres, timer = running_totals(current)
-    baseline = []
-    for window in prior:
-        earlier = [
-            row
-            for row in rows
-            if row["is_run"] and window.start.timestamp() <= row["started"] < window.end.timestamp()
-        ]
-        total = load_total(
-            json.loads(row["metrics"] or "{}").get("activity_training_load") for row in earlier
-        )
-        if window.matches_elapsed and total.complete and total.points is not None and earlier:
-            baseline.append(total.points)
-    current_load = load_total(run.get("activity_training_load") for run in runs)
-    load_note = f"{current_load.scored} van {len(runs)} met score"
-    if current_load.complete and current_load.points is not None and len(baseline) >= 2:
-        load_note = load_difference(current_load.points, median(baseline))
-    targets = ""
-    if period == "week":
-        targets = week_volume_view(start, zone, rows, profile, runs, partial=start <= today < end)
-    sessions = (
-        "Hardloopsessies",
-        str(len(runs)),
-        f"Voorkeur {profile.weekly_runs} per week" if period == "week" else "",
-    )
-    running_load = ("Garmin-loopbelasting", measure(current_load.points, "punten", 1), load_note)
-    # The multisport progress already shows running distance against the actual plan.
-    volume = kpi_strip(
-        (sessions, running_load)
-        if progress
-        else (
-            ("Hardloopafstand", distance(metres), ""),
-            ("Hardlooptijd", duration(timer), ""),
-            sessions,
-            running_load,
-        )
-    )
-    intensity = running_distribution(
-        distribution_for_rows(current),
-        profile,
-        partial=start <= today < end,
-        race=any(
-            row["is_run"] and recorded_race(row["kind"], bool(row["race"])) for row in current
-        ),
-    )
-    picker = period_picker(
-        "/", period, anchor, today, (start, end), choices=HISTORY_PERIODS, coverage=coverage
-    )
+    if not week_view and recent:
+        monday = datetime.combine(start_of_week, time.min, zone).timestamp()
+        runs, metres, _ = running_totals([row for row in recent if row["started"] >= monday])
+        if metres is not None and all("distance_m" in run for run in runs):
+            week_view = workout_web.training_week_panel(today, metres)
     updates = coaching_update_panel(
         update, zone, calendar_link=True, relation=relation, compact=True
     )
@@ -3406,18 +3333,15 @@ def athlete_dashboard(
         fitness_row = f'<div class="dashboard-fitness-grid">{fitness_row}</div>'
     return layout(
         "Dashboard",
-        f'''<div class="heading page-intro"><div><h1>Dashboard</h1>
+        f"""<div class="heading page-intro"><div><h1>Dashboard</h1>
 <p class="muted">{text(weekday_name(today).capitalize())} {display_date(today)}</p></div></div>{feedback}
 <h2 class="group-label dashboard-current-label">Actueel</h2>
 <div class="dashboard-overview">{today_view}
 <section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today, show_trends=True, compact=True)}</section>
 {week_view}{latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}{events_view}</div>
-{fitness_row}{updates}
-{picker}{progress}
-<section class="panel athlete-training"><div class="heading"><h2>Hardlopen</h2><a href="{text(summary_url(period, anchor, start=start))}">Naar training</a></div>
-<div class="athlete-training-grid"><div>{volume}{targets}</div><div><h3>Trainingsintensiteit</h3>{intensity}</div></div></section>
-<details class="panel development" open data-phone-closed><summary>Trainingsontwikkeling <span class="muted">· afgelopen 12 weken</span></summary>
-<p><a href="/performance">Naar prestaties</a></p>{weekly_charts(recent, now)}</details>{upcoming}''',
+<section class="panel development"><div class="heading"><h2>Trainingsontwikkeling <span class="muted">· afgelopen 12 weken</span></h2>
+<a href="/performance">Naar prestaties</a></div>{weekly_charts(recent, now, coverage=coverage)}</section>
+{fitness_row}{updates}{upcoming}""",
     )
 
 
@@ -6370,32 +6294,6 @@ class Handler(BaseHTTPRequestHandler):
             elif route.path in {"/", "/activities"}:
                 query = parse_qs(route.query)
                 if route.path == "/" and not {"page", "size", "quality"}.intersection(query):
-                    selected = query.get("period", ["week"])[0]
-                    today = self.summary_today()
-                    day_value = query.get("date", [today.isoformat()])[0]
-                    period = DASHBOARD_PERIOD_ALIASES.get(selected, selected)
-                    try:
-                        anchor = date.fromisoformat(day_value)
-                        if (
-                            anchor.isoformat() != day_value
-                            or anchor > today
-                            or period not in {*HISTORY_PERIODS, "rolling28"}
-                        ):
-                            raise ValueError("invalid_dashboard_period")
-                        if selected in DASHBOARD_PERIOD_ALIASES:
-                            first, _ = period_bounds(period, anchor)
-                            anchor = previous_date(first, 1)
-                        earliest = activity_history_start(self.server.config)
-                        start_value = query.get("from", [""])[0]
-                        period = form_period(period, anchor, start_value, earliest)
-                        range_first = custom_start(period, anchor, start_value)
-                        if period == "all":
-                            range_first = earliest
-                    except ValueError:
-                        self.reply(
-                            "Kies een geldige datum en periode.", status=HTTPStatus.BAD_REQUEST
-                        )
-                        return
                     config = self.server.config
                     upcoming = (
                         planned_workouts(self.server.calendar.upcoming())
@@ -6415,28 +6313,21 @@ class Handler(BaseHTTPRequestHandler):
                             '<a href="/planner">Open de agenda</a>.</p></section>'
                         )
                     try:
-                        progress, week_view = workout_web.dashboard_progress(
-                            workouts, period, anchor, range_first
-                        )
+                        week_view = workout_web.dashboard_training_week(workouts)
                     except (AppError, OSError, sqlite3.Error, ValueError) as exc:
                         LOG.warning(
                             "dashboard progress unavailable (%s)", operational_error_code(exc)
                         )
-                        progress, week_view = "", ""
+                        week_view = ""
                     self.reply(
                         athlete_dashboard(
                             config,
-                            period,
-                            anchor,
                             upcoming,
                             query.get("sync") == ["queued"],
                             today_view,
-                            progress,
                             csrf=self.server.csrf,
                             events_view=workout_web.next_event_panel(workouts),
                             week_view=week_view,
-                            first=range_first,
-                            coverage=earliest,
                         )
                     )
                     return

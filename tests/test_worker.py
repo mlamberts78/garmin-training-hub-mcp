@@ -122,6 +122,9 @@ def test_synthetic_ingest_repoll_and_restart(tmp_path):
         ]
         assert worker.once()
         assert src.downloads == [2, 3, 1]  # New runs first, then the historical summary.
+        assert store.activity_windows(cfg.timezone) == [
+            ((START - timedelta(days=42)).timestamp(), clock.now.timestamp())
+        ]
         previous_watermark = store.meta("watermark")
         assert worker.bootstrap(42) == 0 and previous_watermark == store.meta("watermark")
     with open_store(tmp_path, write=True) as store:
@@ -403,10 +406,16 @@ def test_failed_listing_watermark_gap_and_bootstrap_gate(tmp_path, monkeypatch, 
         assert not worker.once()
         assert store.meta("watermark") == old
         assert store.status(clock.now.timestamp())["lookback_gap"]
+        assert store.activity_windows(cfg.timezone)[-1][1] == START.timestamp()
         assert src.requested[-1][0] == clock.now - timedelta(days=cfg.lookback)
         src.error = None
         assert worker.once()
         assert store.meta("watermark") != old
+        assert len(store.activity_windows(cfg.timezone)) == 2
+        store.prune(START.timestamp())
+        assert store.activity_windows(cfg.timezone) == [
+            ((clock.now - timedelta(days=cfg.lookback)).timestamp(), clock.now.timestamp())
+        ]
 
 
 def test_compose_watch_bootstraps_only_empty_state(tmp_path, monkeypatch, capsys):
@@ -791,6 +800,10 @@ def test_three_year_archive_resumes_and_retries_only_unchecked_data(tmp_path):
     )
     _, *archive_activity_calls = activity_calls
     assert archive_activity_calls[0][1] == START
+    with open_store(tmp_path) as store:
+        assert store.activity_windows(cfg.timezone) == [
+            (archive_activity_calls[-1][0].timestamp(), START.timestamp())
+        ]
     assert archive_activity_calls[-1][0].date() == date(2023, 10, 25)
     assert all(
         next_end == previous_start

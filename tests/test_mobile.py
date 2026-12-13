@@ -145,7 +145,7 @@ def test_previews_never_end_with_a_heading_and_keep_the_complete_markdown():
     assert head.startswith("# Title") and "Long paragraph" in head and rest.strip() == "More."
 
 
-def test_phone_pages_collapse_long_history_and_list_activities_as_rows(tmp_path, monkeypatch):
+def test_phone_shows_dashboard_trends_and_lists_activities_as_rows(tmp_path, monkeypatch):
     now = datetime(2026, 12, 3, 10, tzinfo=UTC)
     monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: now)
     with configure(tmp_path, monkeypatch) as server:
@@ -153,7 +153,9 @@ def test_phone_pages_collapse_long_history_and_list_activities_as_rows(tmp_path,
             store.set_meta("initialized", str(START.timestamp()))
             store.discover_activity(Activity(5, "strength_training", START, {}), START.timestamp())
         home = request(server, "/")[2]
-        assert '<details class="panel development" open data-phone-closed>' in home
+        assert '<section class="panel development">' in home
+        assert home.count('class="week-reading"') == 4
+        assert "period-picker" not in home
         listing = request(server, "/activities")[2]
         assert '<div class="activity-rows"><div class="table-scroll">' in listing
         assert 'class="controls activity-filters" method="get"' in listing

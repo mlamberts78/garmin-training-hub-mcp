@@ -1,6 +1,17 @@
 # Performance audit
 
-## Method
+## Current dashboard follow-up
+
+The fixed twelve-week view replaces the selectable Dashboard periods in the original audit below. This separate comparison used revision `a2170b3` as the baseline, 1,092 synthetic activities over 156 weeks, and the same local handler and SQLite fixture on Windows. The System page counters recorded 24 requests per URL after six warm-ups. Times exclude browser rendering and network traffic.
+
+| Request | Median ms | P95 ms | Median SQL reads | HTML bytes |
+| --- | ---: | ---: | ---: | ---: |
+| `/` | 29.8 → 28.2 | 36.6 → 37.4 | 46 → 45 | 22,634 → 17,025 |
+| `/?period=all&date=2026-12-13` | 38.6 → 26.8 | 44.0 → 35.9 | 46 → 45 | 21,658 → 17,165 |
+
+The default view served less HTML with a slightly higher P95 in this sample. The old all-history bookmark now performs the same bounded trend query as the default view. Open [the offline canvas test](../tests/weekly_charts.html) locally in a browser to check the zero baseline, measurement points, axis scales, ISO week rollover and keyboard selection.
+
+## Original method
 
 The reference is commit `0ba1489`. Both versions used the same local SQLite fixture and clock, with 785 runs, 628 other activities, and 6,400 health cache entries spanning three years. The fixture contains synthetic recordings, workouts and health data. The usual week or list view was measured along with rolling 30-day, 90-day, 12-month and three-year windows. Each server result uses 13 measured HTML requests after one warm-up, without network time. SQL counts are SQLite read statements such as SELECT and WITH, excluding PRAGMAs and transaction setup. Server P95 uses nearest rank, which is the slowest sample in this small batch.
 

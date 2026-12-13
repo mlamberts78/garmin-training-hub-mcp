@@ -486,7 +486,7 @@ def test_period_pages_share_choices_and_navigate_by_the_selected_range(tmp_path,
             assert ">Vorige</a>" in picker and ">Vandaag</a>" in picker
             assert ">Volgende</a>" in picker or "disabled>Volgende</button>" in picker
         # History pages show range shortcuts and a calendar row with navigation.
-        for path in ("/", "/summary", "/health", "/performance"):
+        for path in ("/summary", "/health", "/performance"):
             for key, label in zip(keys, choices, strict=True):
                 status, _, page = request(server, f"{path}?date=2026-11-30&period={key}")
                 assert status == 200, (path, key)
@@ -549,12 +549,11 @@ def test_weekly_distance_range_uses_only_preceding_running_weeks(tmp_path, monke
                 Activity(7, "walking", monday - timedelta(days=1), {"distance_m": 100000}),
                 now.timestamp(),
             )
-        for path in ("/", "/summary"):
-            status, _, page = request(server, path)
-            assert status == 200 and "37,5–52,5 km" in page
-            assert "uit 4 eerdere loopweken" in page
-            assert "Boven je gebruikelijke weekvolume" in page
-        previous = request(server, "/?period=previous-week")[2]
+        status, _, page = request(server, "/summary")
+        assert status == 200 and "37,5–52,5 km" in page
+        assert "uit 4 eerdere loopweken" in page
+        assert "Boven je gebruikelijke weekvolume" in page
+        previous = request(server, "/summary?period=week&date=2026-11-29")[2]
         assert "45,0–55,0 km" in previous
 
 

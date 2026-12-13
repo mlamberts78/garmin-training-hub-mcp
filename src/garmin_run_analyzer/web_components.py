@@ -781,7 +781,7 @@ def analysis_link(path: str) -> str:
     )
 
 
-PERIOD_PAGES = frozenset({"/", "/summary", "/performance", "/health"})
+PERIOD_PAGES = frozenset({"/summary", "/performance", "/health"})
 
 
 def shared_period() -> str:
@@ -1056,9 +1056,13 @@ def chart_series(
     reading: str = "",
     resolution: str = "day",
     counts: Sequence[int] = (),
+    weekly_axis: str = "",
+    incomplete: Sequence[int] = (),
 ) -> str:
     """A date chart; weekly, monthly or yearly points name their bucket and reading count."""
-    if not any(value is not None for value in values):
+    if weekly_axis:
+        reading = '<output class="week-reading" aria-live="polite"></output>'
+    elif not any(value is not None for value in values):
         return ""
     dates = [day.isoformat() for day in days]
     return health_chart(
@@ -1072,6 +1076,7 @@ def chart_series(
             "overlays": list(overlays),
             "overlayLabels": list(overlay_labels),
             **({"scatter": True} if scatter else {}),
+            **({"weeklyAxis": weekly_axis, "incomplete": list(incomplete)} if weekly_axis else {}),
             **bucket_data(resolution, counts),
         },
         reading=reading,

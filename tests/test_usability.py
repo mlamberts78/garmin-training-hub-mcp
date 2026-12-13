@@ -288,7 +288,7 @@ def test_saved_training_preferences_override_configured_defaults(tmp_path, monke
     service.save_preferences(PlanningPreferences(running_sessions=4))
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
-        page = request(server, "/")[2]
+        page = request(server, "/summary")[2]
         assert "Voorkeur 4 per week" in page and "Weekdoel" not in page
 
 
@@ -373,13 +373,14 @@ def test_progress_separates_required_optional_and_additional_training(tmp_path, 
         assert "Uitgevoerd · extra activiteit" in extra and "Geen gekoppelde workout" not in extra
         monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
         home = request(server, "/")[2]
-        dashboard = home.split('class="panel planner-progress"', 1)[1].split("</section>", 1)[0]
-        assert "<h2>Voortgang</h2>" in dashboard and "1 van 3 verplichte workouts" in dashboard
-        assert home.index("Gekozen periode") < home.index('class="panel planner-progress"')
+        assert "planner-progress" not in home and "Gekozen periode" not in home
+        assert "1 van 3 verplichte workouts uitgevoerd" in home
         assert (
-            home.index("Actueel") < home.index("<h2>Herstel</h2>") < home.index("Gekozen periode")
+            home.index("Actueel")
+            < home.index("<h2>Herstel</h2>")
+            < home.index("Trainingsontwikkeling")
         )
-        english = request(server, "/?lang=en")[2]
+        english = request(server, "/planner?period=week&date=2026-11-30&lang=en")[2]
         assert "<span>1 of 3 required workouts</span>" in english
         assert "<span>additional 4.00 km</span>" in english
 
@@ -455,7 +456,8 @@ def test_navigation_carries_supported_periods_between_pages(tmp_path, monkeypatc
     with configure(tmp_path, monkeypatch) as server:
         page = request(server, "/summary?period=month&date=2026-11-15")[2]
         carried = "?period=month&amp;date=2026-11-15"
-        for path in ("/", "/summary", "/performance", "/health"):
+        assert '<a href="/">' in page and f'href="/{carried}"' not in page
+        for path in ("/summary", "/performance", "/health"):
             assert f'<a href="{path}{carried}"' in page
         assert '<a href="/planner"><svg class="icon"' in page
         assert carried not in request(server, "/summary")[2]
@@ -463,7 +465,7 @@ def test_navigation_carries_supported_periods_between_pages(tmp_path, monkeypatc
         health = request(server, f"/health{carried.replace('&amp;', '&')}")[0]
         performance = request(server, f"/performance{carried.replace('&amp;', '&')}")[0]
         assert health == performance == 200
-        week = request(server, "/?period=week&date=2025-12-31")[2]
+        week = request(server, "/summary?period=week&date=2025-12-31")[2]
         assert "Week 1 · 29 december 2025 – 4 januari 2026" in week
         assert 'href="/health?period=week&amp;date=2025-12-31"' in week
     assert period_label("day", TODAY, TODAY + timedelta(days=1)) == "Woensdag 2 december 2026"
@@ -542,15 +544,16 @@ def test_dashboard_progress_and_current_updates_layout(tmp_path, monkeypatch):
         week_card = week_card.split("</section>", 1)[0]
         assert "41,00 km" in week_card and "/ 28,00 km" in week_card
         assert "<small>146%</small>" in week_card and "1 van 2 verplichte workouts" in week_card
-        progress = plain_units(home).split('class="panel planner-progress"', 1)[1]
+        assert "planner-progress" not in home
+        calendar = request(server, "/planner?period=week&date=2026-11-30")[2]
+        progress = plain_units(calendar).split('class="panel planner-progress"', 1)[1]
         progress = progress.split("</section>", 1)[0]
         # 41 km recorded (including the unlinked run) against 28 km planned: 146%.
         assert "<dd>41,00 km</dd>" in progress and "<small>146%</small>" in progress
         assert "<small>1/2</small>" in progress and "1 van 2 verplichte workouts" in progress
         assert "extra 30,00 km" in progress
-        # Current updates sit in the current section, before the historical period selector.
         assert home.index("<h2>Herstel</h2>") < home.index('class="updates-grid"')
-        assert home.index('class="updates-grid"') < home.index("Gekozen periode")
+        assert "Gekozen periode" not in home and "Current week." in home and "Stable week." in home
         assert "Recente updates" not in home
         english = request(server, "/?lang=en")[2]
         assert "<h2>Training week</h2>" in english

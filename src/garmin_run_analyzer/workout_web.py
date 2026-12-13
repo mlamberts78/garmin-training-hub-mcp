@@ -1056,7 +1056,7 @@ def volume_bar(done: float | None, committed: dict[str, Any] | None, key: str) -
     )
 
 
-def progress_summary(report: dict[str, Any], *, title: str = "Voortgang", link: str = "") -> str:
+def progress_summary(report: dict[str, Any]) -> str:
     """Planned-versus-completed totals per sport, kept apart from workout adherence."""
     planned, actual = report["planned"], report["actual"]
     items: list[tuple[str, str, list[str]]] = []
@@ -1108,7 +1108,7 @@ def progress_summary(report: dict[str, Any], *, title: str = "Voortgang", link: 
         if bar:
             bars[SPORT_LABELS[sport]] = f'<div class="progress-bars">{bar}</div>'
         items.append((SPORT_LABELS[sport], value, notes))
-    heading = f'<div class="heading"><h2>{title}</h2>{link}</div>'
+    heading = '<div class="heading"><h2>Voortgang</h2></div>'
     if not items:
         return (
             f'<section class="panel planner-progress">{heading}'
@@ -1127,51 +1127,46 @@ def progress_summary(report: dict[str, Any], *, title: str = "Voortgang", link: 
     return f'<section class="panel planner-progress">{heading}{kpi_strip(items, trends=bars)}</section>'
 
 
-def dashboard_progress(
-    service: WorkoutManager, period: str, anchor: date, first: date | None = None
-) -> tuple[str, str]:
-    """Return selected-period details and a compact summary of the current week."""
+def dashboard_training_week(service: WorkoutManager) -> str:
     if not service.cfg.workouts.enabled or service.cfg.workouts.error:
-        return "", ""
+        return ""
     today = service.today()
     week_start, week_stop = period_bounds("week", today)
-    weekly = review_period(service, week_start, week_stop - timedelta(days=1), detailed=False)
-    week_view = training_week_panel(weekly, today)
-    start, stop = period_bounds(period, anchor, first)
-    end = stop - timedelta(days=1)
-    if (end - start).days >= 90:
-        return "", week_view
-    report = (
-        weekly
-        if (start, stop) == (week_start, week_stop)
-        else review_period(service, start, end, detailed=False)
-    )
-    target = period if period in PERIOD_CHOICES else "week"
-    link = f'<a href="{href("/planner", date=anchor, period=target)}">Naar agenda</a>'
-    return progress_summary(report, title="Voortgang", link=link), week_view
-
-
-def training_week_panel(report: dict[str, Any], today: date) -> str:
+    report = review_period(service, week_start, week_stop - timedelta(days=1), detailed=False)
     committed = report["planned"]["committed"]["by_sport"].get("running")
     recorded = report["actual"]["by_sport"].get("running")
     if not committed and not recorded:
         return ""
     done = recorded["distance_m"]["recorded_sum"] if recorded else 0
+    required = report["adherence"]["by_sport"].get("running", {}).get("required", {})
+    return training_week_panel(today, done, committed, required)
+
+
+def training_week_panel(
+    today: date,
+    done: float | None,
+    committed: dict[str, Any] | None = None,
+    required: dict[str, Any] | None = None,
+) -> str:
     target = committed["distance_m"] if committed else None
     planned = (
         f"<small> / {planned_amount(target, distance)}</small>"
         if target and target["quality"] not in {"empty", "unavailable"}
         else ""
     )
-    required = report["adherence"]["by_sport"].get("running", {}).get("required", {})
     completion = ""
-    if required.get("planned"):
+    if required and required.get("planned"):
         count = f"{required['completed']} van {required['planned']} verplichte workouts uitgevoerd"
         completion = f'<p class="muted">{text(count)}</p>'
     calendar = href("/planner", date=today, period="week")
+    link = (
+        f'<a href="{calendar}">Naar agenda</a>'
+        if required is not None
+        else '<a href="/summary">Naar training</a>'
+    )
     return (
         '<section class="panel dashboard-training-week"><div class="heading">'
-        f'<h2>Trainingsweek</h2><a href="{calendar}">Naar agenda</a></div>'
+        f"<h2>Trainingsweek</h2>{link}</div>"
         '<p class="muted">Hardloopafstand</p>'
         f'<p class="training-week-distance">{reading_html(distance(done))}{planned}</p>'
         f"{volume_bar(done, committed, 'distance_m')}{completion}</section>"

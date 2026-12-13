@@ -141,7 +141,8 @@ class Worker:
             raise AppError("garmin_backoff")
         try:
             end = before if before is not None else started
-            activities = self.source.list_activities(end - timedelta(days=days), end)
+            start = end - timedelta(days=days)
+            activities = self.source.list_activities(start, end)
         except AppError as exc:
             with self.store.db:
                 self.store.defer_garmin(self.clock().timestamp(), exc)
@@ -150,6 +151,7 @@ class Worker:
             count = self.store_summaries(
                 activities, started.timestamp(), restore_pruned=before is not None
             )
+            self.store.record_activity_window(start, end, self.cfg.timezone)
             if not self.store.meta("initialized"):
                 self.store.set_meta("initialized", str(started.timestamp()))
                 self.store.set_meta("watermark", str(started.timestamp()))
@@ -189,7 +191,8 @@ class Worker:
                 )
             self.report("listing", "lookback_gap")
         try:
-            activities = self.source.list_activities(max(ideal, earliest), now)
+            start = max(ideal, earliest)
+            activities = self.source.list_activities(start, now)
         except AppError as exc:
             with self.store.db:
                 self.store.set_meta("listing_error", exc.code)
@@ -202,6 +205,7 @@ class Worker:
                     self.store.discover_activity(activity, now.timestamp(), fetch_details=True)
                 else:
                     self.store.discover(activity, now.timestamp())
+            self.store.record_activity_window(start, now, self.cfg.timezone)
             self.store.set_meta("watermark", str(now.timestamp()))
             self.store.db.execute(
                 "DELETE FROM meta WHERE key IN ('listing_error','poll_not_before')"
@@ -873,10 +877,9 @@ class Worker:
             if first < activities_until and "activities_error" not in progress:
                 start = max(first, activities_until - timedelta(days=ARCHIVE_ACTIVITY_DAYS))
                 try:
-                    activities = self.source.list_activities(
-                        datetime.combine(start, time.min, reports.zone),
-                        min(now, datetime.combine(activities_until, time.min, reports.zone)),
-                    )
+                    begin = datetime.combine(start, time.min, reports.zone)
+                    stop = min(now, datetime.combine(activities_until, time.min, reports.zone))
+                    activities = self.source.list_activities(begin, stop)
                 except AppError as exc:
                     if exc.status not in {400, 403} or exc.retry_after:
                         raise
@@ -886,6 +889,7 @@ class Worker:
                         progress["activities_added"] += self.store_summaries(
                             activities, self.clock().timestamp(), restore_pruned=True
                         )
+                        self.store.record_activity_window(begin, stop, self.cfg.timezone)
                         progress["activities_until"] = start.isoformat()
                         self.store.set_meta("archive_result", compact(progress))
                     self.store.export_pending()

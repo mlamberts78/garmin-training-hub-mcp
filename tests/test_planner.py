@@ -1340,9 +1340,9 @@ def test_dashboard_shows_todays_workouts_and_distinct_garmin_events(tmp_path, mo
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
         page = request(server, "/")[2]
-        top = page.split('<div class="dashboard-overview">', 1)[1].split('class="athlete-grid"', 1)[
-            0
-        ]
+        top = page.split('<div class="dashboard-overview">', 1)[1].split(
+            'class="panel development"', 1
+        )[0]
         assert "Vandaag</h2>" in top and "2 trainingen vandaag" in top
         assert "Threshold 3 × 6" in top and "Gepland in Garmin" in top
         assert "Hardlopen · Drempel" in top and "Doel 4:35–4:45 /km" in top
@@ -1361,7 +1361,7 @@ def test_dashboard_shows_todays_workouts_and_distinct_garmin_events(tmp_path, mo
         assert top.count("Synthetic 10 Miles") == 1 and top.count("Synthetic Marathon") == 1
         assert '<p class="label">Eerstvolgend</p>' in top and "Primair in Garmin" in top
         assert "Geen doeltijd ingesteld" in top
-        assert top.index("Vandaag") < top.index('id="period-picker-title"')
+        assert top.index("Vandaag") < top.index('class="panel development"')
 
 
 @pytest.mark.parametrize(
