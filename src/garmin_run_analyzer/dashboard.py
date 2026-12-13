@@ -2706,11 +2706,11 @@ def recovery_overview(
     *,
     expanded: bool = False,
     show_trends: bool = False,
-    mobile_summary: bool = False,
+    compact: bool = False,
 ) -> str:
     cards = []
     trends = {}
-    mobile_readings = []
+    compact_readings = []
     sleep_day = None
     sleep_score = ""
     signals = 0
@@ -2750,18 +2750,20 @@ def recovery_overview(
                 if adverse:
                     flags.append(label)
                     context += " · wijkt af"
-        cards.append((label, value, context))
+        if not compact:
+            cards.append((label, value, context))
         sparkline = ""
         if show_trends and key in {"hrv_nightly_average", "resting_heart_rate"}:
-            change = change_note(daily, key, today, unit, decimals=0, minimum=5)
             sparkline = mini_trend(
                 [
                     daily.get(day, {}).get(key)
                     for day in calendar_days(previous_date(today, 20), today)
                 ]
             )
-            trends[label] = sparkline + change_line(change)
-        if mobile_summary:
+            if not compact:
+                change = change_note(daily, key, today, unit, decimals=0, minimum=5)
+                trends[label] = sparkline + change_line(change)
+        if compact:
             if key == "sleep_score":
                 if reading and reading.day == sleep_day:
                     sleep_score = f"<small>{text(f'Slaapscore {reading.latest:.0f}')}</small>"
@@ -2778,7 +2780,7 @@ def recovery_overview(
                 if reading and reading.day < today
                 else ""
             )
-            mobile_readings.append((key, label, value, sparkline + stale))
+            compact_readings.append((key, label, value, sparkline + stale))
     if flags:
         verdict = f"Afwijkende signalen bij {', '.join(flags).lower()}."
     elif signals >= 2:
@@ -2787,9 +2789,8 @@ def recovery_overview(
         verdict = (
             "Er zijn te weinig recente metingen of eerdere meetdagen om herstel te beoordelen."
         )
-    details = f'<p class="insight">{text(verdict)}</p>{kpi_strip(cards, trends=trends)}'
-    if not mobile_summary:
-        return details
+    if not compact:
+        return f'<p class="insight">{text(verdict)}</p>{kpi_strip(cards, trends=trends)}'
     tone, status = (
         ("warning", "Afwijkende metingen")
         if flags
@@ -2800,10 +2801,10 @@ def recovery_overview(
     readings = "".join(
         f"<div><dt>{label}</dt><dd>{reading_html(value)}{chart}"
         f"{sleep_score if key == 'sleep_duration' else ''}</dd></div>"
-        for key, label, value, chart in mobile_readings
+        for key, label, value, chart in compact_readings
     )
     return (
-        f'<div class="recovery-details">{details}</div><div class="recovery-mobile">'
+        '<div class="recovery-overview">'
         f'<p class="recovery-status recovery-{tone}" title="{text(verdict)}">{status}</p>'
         f"<dl>{readings}</dl></div>"
     )
@@ -3400,7 +3401,7 @@ def athlete_dashboard(
 <p class="muted">{text(weekday_name(today).capitalize())} {display_date(today)}</p></div></div>{feedback}
 <h2 class="group-label dashboard-current-label">Actueel</h2>
 <div class="dashboard-overview">{today_view}
-<section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today, show_trends=True, mobile_summary=True)}</section>
+<section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today, show_trends=True, compact=True)}</section>
 {week_view}{latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}{events_view}</div>
 {fitness_row}{updates}
 {picker}{progress}

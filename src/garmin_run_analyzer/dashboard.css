@@ -579,14 +579,15 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .dashboard-overview > :is(.today-training, .today-event) { align-self: start; }
 .dashboard-overview:not(:has(> .today-training)) > .today-event { grid-column: 1 / -1; }
 .dashboard-overview:not(:has(> .today-event)) > .today-training { grid-column: 1 / -1; }
-.recovery-mobile, .dashboard-overview > .dashboard-training-week,
-.today-icon, .today-compact-facts, .planner-day-strip, .entry-icon, .period-caption-compact { display: none; }
+.today-compact-facts, .entry-icon, .period-caption-compact { display: none; }
 .dashboard-overview > .panel, .dashboard-fitness-grid > .panel { min-width: 0; margin-bottom: 0; }
 .dashboard-fitness-grid { grid-template-columns: minmax(0, 3fr) minmax(17rem, 1fr); }
 .dashboard-fitness-grid > :only-child { grid-column: 1 / -1; }
 .dashboard-overview .heading, .athlete-training .heading { margin-bottom: .5rem; }
 .dashboard-overview h2 { margin-bottom: .4rem; }
 .dashboard-overview .insight { margin-block: .2rem .5rem; }
+.dashboard-overview :is(.heading a, .today-name, .event-name a) { text-decoration: none; }
+.dashboard-overview :is(.heading a, .today-name, .event-name a):hover { text-decoration: underline; }
 .updates-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: stretch; margin-bottom: 1rem; }
 .updates-grid > .panel { min-width: 0; margin-bottom: 0; }
 .updates-grid:empty { display: none; }
@@ -610,6 +611,48 @@ dd .unit { color: var(--muted); font-size: .68em; font-weight: 560; letter-spaci
 .dashboard-overview .kpi-strip > div { flex: 1 0 27%; }
 .dashboard-overview .kpi-strip:has(> :nth-child(4):last-child) > div,
 .dashboard-overview .kpi-strip:has(> :nth-child(7):last-child) > :nth-child(n + 4) { flex-basis: 40%; }
+.dashboard-overview > .panel { border-color: transparent; border-radius: 18px; }
+.dashboard-overview .heading { margin-bottom: .3rem; }
+.dashboard-overview .heading h2 { margin: 0; font-size: 1.15rem; }
+.dashboard-overview .today-training h2 { display: flex; align-items: center; gap: .5rem; }
+.today-icon { display: inline-flex; color: var(--accent); }
+.dashboard-overview .today-list { gap: 0; margin-top: .15rem; }
+.dashboard-overview .today-list > .today-item { padding: .5rem 0 .1rem; border: 0; border-radius: 0; background: none; }
+.dashboard-overview .today-item + .today-item { margin-top: .5rem; border-top: 1px solid var(--border); }
+.dashboard-overview .today-name { display: inline-block; font-size: 1.25rem; color: var(--ink); }
+.dashboard-overview .today-item .entry-status { display: block; margin-top: .1rem; }
+.recovery-status { margin: 0 0 .75rem; color: var(--muted); font-size: .88rem; font-weight: 600; }
+.recovery-normal { color: var(--accent); }
+.recovery-warning { color: var(--warning); }
+.recovery-overview dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; margin: 0; }
+.recovery-overview dt { color: var(--muted); font-size: .9rem; }
+.recovery-overview dd { margin: .15rem 0 0; font-size: clamp(1.6rem, 7vw, 2rem); font-weight: 680; letter-spacing: -.025em; line-height: 1.2; }
+.recovery-overview dd small { display: block; margin-top: .2rem; color: var(--muted); font-size: .8rem; font-weight: 500; letter-spacing: 0; }
+.recovery-overview .mini-trend { width: 100%; max-width: 8rem; }
+.recovery-overview meter { display: block; max-width: 9rem; margin-top: .45rem; }
+.training-week-distance { font-size: 2rem; font-weight: 680; }
+.training-week-distance :is(.unit, small) { color: var(--muted); font-size: .48em; font-weight: 500; }
+.dashboard-training-week .progress-row { grid-template-columns: minmax(0, 1fr) auto; margin-block: .2rem .4rem; }
+.dashboard-training-week .progress-row > span { display: none; }
+.dashboard-training-week .progress-row small { color: var(--accent); font-weight: 650; }
+.dashboard-training-week > .muted { font-size: .88rem; }
+@media (min-width: 54.001rem) {
+  .dashboard-overview > .athlete-recovery { grid-column: 1; }
+  .dashboard-overview > .athlete-latest { grid-column: 2; }
+  .dashboard-overview:has(> .today-training) > :is(.athlete-recovery, .athlete-latest) { grid-row: 2; }
+  .dashboard-overview > .dashboard-training-week { grid-column: 1 / -1; }
+}
+@media (min-width: 76rem) {
+  .dashboard-overview:has(> .dashboard-training-week):has(> .today-event) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-areas: "today today week week events events" "recovery recovery recovery latest latest latest";
+  }
+  .dashboard-overview:has(> .dashboard-training-week):has(> .today-event) > .today-training { grid-area: today; }
+  .dashboard-overview:has(> .dashboard-training-week):has(> .today-event) > .today-event { grid-area: events; }
+  .dashboard-overview:has(> .dashboard-training-week):has(> .today-event) > .dashboard-training-week { grid-area: week; }
+  .dashboard-overview:has(> .dashboard-training-week):has(> .today-event) > .athlete-recovery { grid-area: recovery; }
+  .dashboard-overview:has(> .dashboard-training-week):has(> .today-event) > .athlete-latest { grid-area: latest; }
+}
 .dashboard-composition h2 { margin-bottom: .65rem; }
 .dashboard-composition .kpi-strip { display: flex; flex-wrap: wrap; margin: 0; }
 .dashboard-composition .kpi-strip > div { flex: 1 0 min(100%, 11.5rem); }
@@ -742,11 +785,11 @@ dd .unit { color: var(--muted); font-size: .68em; font-weight: 560; letter-spaci
 .progress-bars { display: grid; gap: .2rem; margin-block: .35rem .25rem; }
 .progress-row { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) 2.6rem; gap: .45rem; align-items: center; font-size: .75rem; color: var(--muted); }
 .progress-row small { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
-.progress-row meter, .recovery-mobile meter { width: 100%; height: .55rem; --bar-color: var(--blue); }
-.progress-workouts meter { --bar-color: var(--accent); }
-:is(.progress-row, .recovery-mobile) meter::-webkit-meter-bar { background: var(--track); border: 0; border-radius: .3rem; }
-:is(.progress-row, .recovery-mobile) meter::-webkit-meter-optimum-value { background: var(--bar-color); border-radius: .3rem; }
-:is(.progress-row, .recovery-mobile) meter::-moz-meter-bar { background: var(--bar-color); }
+.progress-row meter, .recovery-overview meter { width: 100%; height: .55rem; --bar-color: var(--blue); }
+.progress-workouts meter, .dashboard-training-week meter, .recovery-overview meter { --bar-color: var(--accent); }
+:is(.progress-row, .recovery-overview) meter::-webkit-meter-bar { background: var(--track); border: 0; border-radius: .3rem; }
+:is(.progress-row, .recovery-overview) meter::-webkit-meter-optimum-value { background: var(--bar-color); border-radius: .3rem; }
+:is(.progress-row, .recovery-overview) meter::-moz-meter-bar { background: var(--bar-color); }
 .planner-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .55rem; margin-top: 1rem; color: var(--muted); font-size: .8rem; font-weight: 600; }
 .planner-weekdays + .planner-calendar { margin-top: .3rem; }
 .entry-status { display: block; color: var(--muted); font-size: .8rem; }
@@ -792,7 +835,7 @@ dd .unit { color: var(--muted); font-size: .68em; font-weight: 560; letter-spaci
   .planner-day { min-height: 0; }
   /* Phones: a chronological agenda with the date beside the entries of each day. */
   .planner-calendar { gap: 0; margin-top: 0; }
-  .panel .planner-calendar > .planner-day { display: grid; grid-template-columns: 3.6rem minmax(0, 1fr); gap: .55rem; padding: .55rem 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; box-shadow: none; }
+  .panel .planner-calendar > .planner-day { display: grid; grid-template-columns: 3.6rem minmax(0, 1fr); gap: .55rem; padding: .7rem 0; border: 0; border-top: 1px solid var(--border-strong); border-radius: 0; background: none; box-shadow: none; }
   .planner-calendar > .planner-day:first-of-type { border-top: 0; }
   /* A month lists only the days with entries, plus today. */
   .planner-month .planner-day.planner-empty:not(.planner-today) { display: none; }
@@ -832,7 +875,6 @@ dd .unit { color: var(--muted); font-size: .68em; font-weight: 560; letter-spaci
 @media (max-width: 29rem) {
   .zone-row { grid-template-columns: minmax(6.6rem, 1fr) minmax(1.5rem, 1fr) 3.1rem 2.8rem; gap: .3rem; font-size: .84rem; }
   .kpi-strip, .athlete-recovery .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dashboard-overview .athlete-recovery .kpi-strip { display: grid; }
   .athlete-recovery .kpi-strip > :last-child:nth-child(n) { grid-column: auto; }
   .athlete-recovery .kpi-strip > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .period-current { order: -1; flex-basis: 100%; }
@@ -936,35 +978,8 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   h1 { overflow-wrap: break-word; hyphens: auto; }
   .group-label { margin: .9rem 0 .4rem; }
   .dashboard-overview, .dashboard-fitness-grid, .updates-grid { gap: .75rem; margin-bottom: .75rem; }
-  .dashboard-current-label, .dashboard-overview :is(.recovery-details, .today-facts) { display: none; }
-  .dashboard-overview > .panel { border-radius: 18px; }
-  .dashboard-overview .heading { margin-bottom: .3rem; }
-  .dashboard-overview .heading h2 { margin: 0; font-size: 1.15rem; }
-  .dashboard-overview .today-training h2 { display: flex; align-items: center; gap: .5rem; }
-  .today-icon { display: inline-flex; color: var(--accent); }
+  .dashboard-current-label, .dashboard-overview .today-facts { display: none; }
   .today-compact-facts { display: block; }
-  .dashboard-overview .today-list { gap: 0; margin-top: .15rem; }
-  .dashboard-overview .today-item { padding: .5rem 0 .1rem; border: 0; border-radius: 0; background: none; }
-  .dashboard-overview .today-item + .today-item { margin-top: .5rem; border-top: 1px solid var(--border); }
-  .dashboard-overview .today-name { display: inline-block; font-size: 1.25rem; color: var(--ink); }
-  .dashboard-overview .today-item .entry-status { display: block; margin-top: .1rem; }
-  .recovery-mobile, .dashboard-overview > .dashboard-training-week { display: block; }
-  .recovery-status { margin: 0 0 .75rem; color: var(--muted); font-size: .88rem; font-weight: 600; }
-  .recovery-normal { color: var(--accent); }
-  .recovery-warning { color: var(--warning); }
-  .recovery-mobile dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; margin: 0; }
-  .recovery-mobile dt { color: var(--muted); font-size: .9rem; }
-  .recovery-mobile dd { margin: .15rem 0 0; font-size: clamp(1.6rem, 7vw, 2rem); font-weight: 680; letter-spacing: -.025em; line-height: 1.2; }
-  .recovery-mobile dd small { display: block; margin-top: .2rem; color: var(--muted); font-size: .8rem; font-weight: 500; letter-spacing: 0; }
-  .recovery-mobile .mini-trend { width: 100%; max-width: 8rem; }
-  .recovery-mobile meter { display: block; max-width: 9rem; margin-top: .45rem; }
-  .recovery-mobile meter, .dashboard-training-week meter { --bar-color: var(--accent); }
-  .training-week-distance { font-size: 2rem; font-weight: 680; }
-  .training-week-distance :is(.unit, small) { color: var(--muted); font-size: .48em; font-weight: 500; }
-  .dashboard-training-week .progress-row { grid-template-columns: minmax(0, 1fr) auto; margin-block: .2rem .4rem; }
-  .dashboard-training-week .progress-row > span { display: none; }
-  .dashboard-training-week .progress-row small { color: var(--accent); font-weight: 650; }
-  .dashboard-training-week > .muted { font-size: .88rem; }
   .panel .heading { gap: .25rem .75rem; }
   .panel .heading > a, .period-picker-actions a { display: inline-flex; align-items: center; min-height: 2.75rem; font-size: .9rem; }
   .period-picker-actions { gap: 0 1rem; }
@@ -1146,31 +1161,51 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   @media (max-width: 22rem) {
     .content:has(> .planner-week) .planner-nav a { font-size: .7rem; }
   }
-  .content > .planner-week { display: flex; flex-direction: column; reading-flow: flex-visual; padding: 0; border: 0; background: transparent; box-shadow: none; }
-  .planner-week .planner-next-event { order: 1; margin: .65rem 0 0; font-size: .88rem; }
-  .planner-day-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; margin-top: .25rem; }
-  .planner-day-strip a { position: relative; display: grid; justify-items: center; align-content: center; gap: .15rem; min-height: 3.8rem; padding: .3rem 0 .55rem; border-radius: .7rem; background: var(--panel); color: var(--ink); text-decoration: none; }
-  .planner-day-strip a[aria-current] { background: var(--accent-light); }
-  .planner-day-strip a > span:first-child { color: var(--muted); font-size: .72rem; }
-  .planner-day-strip strong { font-size: 1.12rem; }
-  .planner-day-dot { position: absolute; inset-block-end: .38rem; inset-inline-start: calc(50% - .15rem); width: .3rem; height: .3rem; border-radius: 50%; background: var(--accent); }
-  .planner-week .planner-calendar { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: .45rem; }
-  .planner-week .planner-calendar > .planner-day { display: block; min-height: 0; padding: .65rem 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; box-shadow: none; }
-  .planner-week .planner-day:target h3 { color: var(--accent); }
-  .planner-week .planner-day h3 { display: flex; flex-direction: row; align-items: center; gap: .4rem; margin: 0 0 .2rem; font-size: .88rem; }
-  .planner-week .planner-day.planner-empty ul:empty::before { content: none; }
-  .planner-week .workout-entry { position: relative; min-height: 2.75rem; margin: 0; padding: .35rem 1.3rem .35rem 0; border: 0; background: none; }
-  .planner-week .workout-entry:has(> .entry-icon) { padding-inline-start: 3.2rem; }
-  .planner-week .workout-entry.entry-problem { box-shadow: none; }
-  .planner-week .workout-entry > :is(a, strong) { display: block; color: var(--ink); font-size: 1rem; font-weight: 650; }
-  .planner-week .entry-icon { position: absolute; inset: .35rem auto auto 0; display: grid; place-items: center; width: 2.55rem; height: 2.55rem; border-radius: .7rem; background: var(--panel); color: var(--accent); pointer-events: none; }
-  .planner-week .planner-rest .entry-icon { color: var(--muted); }
-  .planner-week .planner-event .entry-icon { color: var(--blue); }
-  .planner-week .workout-entry > a:first-child::after { content: ""; position: absolute; inset: 0; }
-  .planner-week .workout-entry:has(> a:first-child)::before { content: "›"; position: absolute; top: .65rem; right: .15rem; transform: none; color: var(--muted); font-size: 1.25rem; line-height: 1; }
-  .planner-week .entry-completed:has(> a:first-child)::before { content: none; }
-  .planner-week .entry-completed .entry-status > span:first-child { position: absolute; inset: .4rem .1rem auto auto; display: grid; place-items: center; width: 1.1rem; height: 1.1rem; border: 1px solid; border-radius: 50%; color: var(--accent); line-height: 1; }
-  .planner-week .entry-links { position: relative; z-index: 1; }
+
+}
+
+.content:has(> .planner-week) { display: flex; flex-direction: column; reading-flow: flex-visual; }
+.content:has(> .planner-week) > .planner-progress { order: 1; }
+.content > .planner-week ~ :not(.coaching-update, .planner-progress) { order: 2; }
+.content > .planner-week { display: flex; flex-direction: column; reading-flow: flex-visual; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.planner-week .planner-next-event { order: 1; margin: .65rem 0 0; font-size: .88rem; }
+.planner-day-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(.3rem, 1vw, .65rem); margin-top: .25rem; }
+.planner-day-strip a { position: relative; display: grid; justify-items: center; align-content: center; gap: .15rem; min-height: 3.8rem; padding: .3rem 0 .55rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--panel); color: var(--ink); text-decoration: none; }
+.planner-day-strip a:hover { border-color: var(--accent); }
+.planner-day-strip a > span:first-child { color: var(--muted); font-size: .78rem; }
+.planner-day-strip strong { font-size: 1.12rem; }
+.planner-day-dot { position: absolute; inset-block-end: .38rem; inset-inline-start: calc(50% - .15rem); width: .3rem; height: .3rem; border-radius: 50%; background: var(--accent); }
+.planner-day-strip a[aria-current] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.planner-day-strip a[aria-current] > span:first-child { color: inherit; }
+.planner-day-strip a[aria-current] .planner-day-dot { background: currentColor; }
+.planner-week .planner-calendar { grid-template-columns: minmax(0, 1fr); gap: .65rem; margin-top: .75rem; }
+.planner-week .planner-calendar > .planner-day { display: block; min-height: 0; padding: .7rem .8rem; border: 1px solid var(--border-strong); border-radius: .9rem; background: var(--panel); }
+.planner-calendar > .planner-day.planner-today { border: 1px solid var(--accent); border-inline-start-width: .25rem; border-radius: .9rem; background: var(--accent-light); box-shadow: none; }
+.planner-calendar > .planner-today h3 { color: var(--accent); }
+.planner-calendar > .planner-today .today-badge { padding: .12rem .45rem; border-radius: .5rem; }
+.planner-week .planner-day:target h3 { color: var(--accent); }
+.planner-week .planner-day h3 { display: flex; flex-direction: row; align-items: center; gap: .4rem; margin: 0; font-size: .95rem; }
+.planner-week .planner-day:not(.planner-empty) h3 { margin-bottom: .35rem; padding-bottom: .35rem; border-bottom: 1px solid var(--border); }
+.planner-week .planner-day ul { display: grid; gap: .35rem; }
+.planner-week .planner-day.planner-empty ul:empty::before { content: none; }
+.planner-week .workout-entry { position: relative; min-height: 2.75rem; margin: 0; padding: .35rem 1.3rem .35rem 0; border: 0; background: none; }
+.planner-week .workout-entry:has(> .entry-icon) { padding-inline-start: 3.2rem; }
+.planner-week .workout-entry.entry-problem { box-shadow: none; }
+.planner-week .workout-entry > :is(a, strong) { display: block; color: var(--ink); font-size: 1rem; font-weight: 650; text-decoration: none; }
+.planner-week .workout-entry > a:hover { text-decoration: underline; }
+.planner-week .entry-icon { position: absolute; inset: .35rem auto auto 0; display: grid; place-items: center; width: 2.55rem; height: 2.55rem; border-radius: .7rem; background: var(--inset); color: var(--accent); pointer-events: none; }
+.planner-week .planner-today .entry-icon { background: var(--panel); }
+.planner-week .planner-rest .entry-icon { color: var(--muted); }
+.planner-week .planner-event .entry-icon { color: var(--blue); }
+.planner-week .workout-entry > a:first-child::after { content: ""; position: absolute; inset: 0; }
+.planner-week .workout-entry:has(> a:first-child)::before { content: "›"; position: absolute; top: .65rem; right: .15rem; transform: none; color: var(--muted); font-size: 1.25rem; line-height: 1; }
+.planner-week .entry-completed:has(> a:first-child)::before { content: none; }
+.planner-week .entry-completed .entry-status > span:first-child { position: absolute; inset: .4rem .1rem auto auto; display: grid; place-items: center; width: 1.1rem; height: 1.1rem; border: 1px solid; border-radius: 50%; color: var(--accent); line-height: 1; }
+.planner-week .entry-links { position: relative; z-index: 1; }
+@media (min-width: 54rem) {
+  .planner-week .planner-calendar > .planner-day { display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(0, 5fr); align-items: start; gap: .8rem; padding: .85rem 1rem; }
+  .planner-week .planner-calendar .planner-day h3 { flex-wrap: wrap; margin: .5rem 0 0; padding: 0; border: 0; }
+  .planner-week .planner-day ul { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
 }
 
 .activity-hero { margin-block: .4rem 1rem; }

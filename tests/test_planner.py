@@ -1320,6 +1320,8 @@ def test_calendar_shows_stored_metrics_status_and_compact_month_entries(tmp_path
         )
         assert f'id="agenda-{DAY}" tabindex="-1"' in week
         grid = week.split('<div class="planner-calendar">', 1)[1]
+        assert '<time datetime="2026-12-02" aria-current="date">Woensdag 2</time>' in grid
+        assert '<span class="today-badge">Vandaag</span>' in grid
         linked = grid.split("entry-completed workout-threshold", 1)[1].split("</li>", 1)[0]
         assert "✓</span> Uitgevoerd" in linked and "Hardlopen · Drempel" in linked
         assert "10,00 km · 50:00 · 5:00 /km · 150 bpm" in linked

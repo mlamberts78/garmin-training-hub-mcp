@@ -901,6 +901,7 @@ def calendar_html(
         day = start + timedelta(days=index)
         key = day.isoformat()
         weekday = WEEKDAYS_SHORT[language.get()][day.weekday()]
+        heading_day = weekday_name(day).capitalize() if period == "week" else weekday
         day_label = (
             display_date(day, include_year=False) if period.startswith("rolling") else day.day
         )
@@ -958,10 +959,10 @@ def calendar_html(
         classes = "planner-day" + (" planner-today" if day == today else "")
         classes += "" if content else " planner-empty"
         heading = (
-            f'<time datetime="{key}" aria-current="date">{weekday} {day_label}</time> '
+            f'<time datetime="{key}" aria-current="date">{heading_day} {day_label}</time> '
             '<span class="today-badge">Vandaag</span>'
             if day == today
-            else f'<time datetime="{key}">{weekday} {day_label}</time>'
+            else f'<time datetime="{key}">{heading_day} {day_label}</time>'
         )
         day_anchor = ""
         if period == "week":

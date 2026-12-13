@@ -55,7 +55,7 @@ def test_english_readings_are_translated_before_their_units_are_split():
         language.reset(token)
 
 
-def test_mobile_recovery_combines_same_night_sleep_score_and_keeps_real_trends():
+def test_compact_recovery_combines_same_night_sleep_score_and_keeps_real_trends():
     daily = {
         TODAY - timedelta(days=age): {
             "hrv_nightly_average": 42 - age % 3,
@@ -65,16 +65,15 @@ def test_mobile_recovery_combines_same_night_sleep_score_and_keeps_real_trends()
         for age in range(10)
     }
     daily[TODAY].update(sleep_score=82, body_battery_latest=84)
-    block = recovery_overview(daily, TODAY, show_trends=True, mobile_summary=True)
-    compact = block.split('class="recovery-mobile"', 1)[1]
+    compact = recovery_overview(daily, TODAY, show_trends=True, compact=True)
     assert "Rond normaal" in compact
     assert compact.count('class="mini-trend"') == 2
     assert "<small>Slaapscore 82</small>" in compact
     assert 'value="84" aria-label="Body Battery"' in compact
     daily[TODAY].pop("sleep_score")
     daily[TODAY - timedelta(days=1)]["sleep_score"] = 91
-    block = recovery_overview(daily, TODAY, show_trends=True, mobile_summary=True)
-    assert "Slaapscore 91" not in block.split('class="recovery-mobile"', 1)[1]
+    compact = recovery_overview(daily, TODAY, show_trends=True, compact=True)
+    assert "Slaapscore 91" not in compact
 
 
 def test_phone_period_picker_shows_common_ranges_and_reveals_the_others():
