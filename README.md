@@ -84,6 +84,8 @@ All examples use synthetic data. Select an image to open it at full size.
 
 On phones, the bottom navigation provides quick access to the Dashboard, Calendar, Activities, and Health. Open **More** for the other pages and the language. Use a period shortcut, or open **More** in the period control for longer periods, the calendar, and custom dates. Slide a finger across a chart to read individual values; linked charts show the selected date once. The button at the top right switches between light and dark mode.
 
+The back button in the header returns to the previous Training Hub page with its filters, dates, and pagination. The browser also restores the scroll position where supported.
+
 [View a run and its GPS route on a phone](docs/screenshots/activity-route-mobile-en.png). Both route screenshots use synthetic tracks and show the fallback when map tiles are unavailable.
 
 | Dashboard | Calendar |
@@ -92,7 +94,7 @@ On phones, the bottom navigation provides quick access to the Dashboard, Calenda
 
 | Performance | Health in light mode |
 | --- | --- |
-| [![Segmented mobile period control, sport filters, and the current VO₂ max dial with threshold readings](docs/screenshots/performance-mobile-en.png)](docs/screenshots/performance-mobile-en.png) | [![Mobile body composition charts with one selected date shown once across weight, body fat, and muscle mass](docs/screenshots/health-mobile-en.png)](docs/screenshots/health-mobile-en.png) |
+| [![Segmented mobile period control, sport filters, and the current VO₂ max dial with threshold readings](docs/screenshots/performance-mobile-en.png)](docs/screenshots/performance-mobile-en.png) | [![Mobile body composition charts with a shared reading for weight, body fat, and muscle mass](docs/screenshots/health-mobile-en.png)](docs/screenshots/health-mobile-en.png) |
 
 ## Limitations and license
 

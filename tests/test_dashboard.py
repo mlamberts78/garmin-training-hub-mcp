@@ -197,7 +197,12 @@ def test_training_planner_requires_local_access_and_exact_website_approval(tmp_p
             == 403
         )
         assert request(server, "/planner/preview", body=valid | {"csrf": "invalid"})[0] == 403
-        assert request(server, "/planner/preview", body=valid | {"workout": "{}"})[0] == 400
+        code, _, error_page = request(server, "/planner/preview", body=valid | {"workout": "{}"})
+        assert code == 400 and "data-history-target" not in error_page
+        assert "data-history-back" in error_page
+        builder = request(server, "/planner/builder?lang=en")[2]
+        assert "<body data-history-target>" in builder
+        assert 'data-history-back aria-label="Back" title="Back" disabled' in builder
         code, headers, _ = request(server, "/planner/preview", body=valid)
         assert code == 303
         path = re.search(r"Location: (\S+)", headers)[1]
@@ -1338,10 +1343,15 @@ def test_body_composition_charts_share_dates_and_keep_missing_measurements(tmp_p
         )
         page = request(server, "/health?date=2026-11-20&period=month&metric=body_composition")[2]
         assert "<h1>Lichaamssamenstelling</h1>" in page and "data-linked-health-charts" in page
+        assert page.count('class="composition-reading"') == 1
+        assert "Alle gezondheidsmetingen</a>" in page and 'class="back"' not in page
         charts = [
             json.loads(unescape(data)) for data in re.findall(r'data-health-chart="([^"]+)', page)
         ]
         assert [chart["label"] for chart in charts] == ["Gewicht", "Vetpercentage", "Spiermassa"]
+        assert [chart["compositionMetric"] for chart in charts] == re.findall(
+            r'data-composition-value="([^"]+)"', page
+        )
         assert all(
             chart["start"] == "2026-11-01" and chart["end"] == "2026-11-30" for chart in charts
         )

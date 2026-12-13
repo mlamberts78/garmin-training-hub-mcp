@@ -4,6 +4,64 @@ const english = document.documentElement.lang === "en";
 const dashboardLocale = english ? "en-GB" : "nl-NL";
 const ui = (dutch, englishLabel) => english ? englishLabel : dutch;
 
+const historyBack = document.querySelector("[data-history-back]");
+let confirmHistoryBack = () => true;
+if (historyBack) {
+  const safePage = document.body.hasAttribute("data-history-target");
+  const browserNavigation = window.navigation;
+  const historyKey = "graHistoryPage";
+  let canGoBack;
+  if (browserNavigation?.currentEntry) {
+    canGoBack = () => {
+      const current = browserNavigation.currentEntry;
+      const previous = browserNavigation.entries()[current.index - 1];
+      return previous?.getState()?.[historyKey] === true || Boolean(safePage && previous?.sameDocument);
+    };
+    const markPage = () => {
+      const state = browserNavigation.currentEntry.getState();
+      if (state?.[historyKey] !== safePage) {
+        browserNavigation.updateCurrentEntry({ state: { ...state, [historyKey]: safePage } });
+      }
+      historyBack.disabled = !canGoBack();
+    };
+    browserNavigation.addEventListener("currententrychange", markPage);
+    window.addEventListener("pageshow", markPage);
+    markPage();
+  } else {
+    // Older browsers cannot inspect the preceding entry. Require a same-tab handoff
+    // from an app page as well as a matching referrer, without recording a URL stack.
+    const backKey = "graInternalBack";
+    const remember = (allowed) =>
+      history.replaceState({ ...history.state, [backKey]: allowed }, "");
+    let referrerMatches = false;
+    try {
+      const previous = sessionStorage.getItem(historyKey);
+      sessionStorage.removeItem(historyKey);
+      referrerMatches = Boolean(previous && document.referrer === previous);
+      window.addEventListener("pagehide", () => {
+        if (safePage) sessionStorage.setItem(historyKey, location.origin + location.pathname + location.search);
+      });
+    } catch {
+      // Storage can be disabled. Unverified entries leave the button disabled.
+    }
+    if (history.state?.[backKey] === undefined) {
+      const isNewEntry = performance.getEntriesByType("navigation")[0]?.type === "navigate";
+      remember(isNewEntry && referrerMatches && history.length > 1);
+    }
+    canGoBack = () => history.state?.[backKey] === true;
+    const updateBack = () => { historyBack.disabled = !canGoBack(); };
+    window.addEventListener("pageshow", updateBack);
+    window.addEventListener("hashchange", () => {
+      if (safePage && history.state?.[backKey] === undefined) remember(true);
+      updateBack();
+    });
+    updateBack();
+  }
+  historyBack.addEventListener("click", () => {
+    if (canGoBack() && confirmHistoryBack()) history.back();
+  });
+}
+
 const languageSwitch = document.querySelector(".language-switch");
 languageSwitch?.addEventListener("change", () => window.location.assign(languageSwitch.value));
 
@@ -273,7 +331,7 @@ for (const form of document.querySelectorAll("[data-workout-builder]")) {
     if (button.hasAttribute("data-up") && row.previousElementSibling) row.previousElementSibling.before(row);
     if (button.hasAttribute("data-down") && row.nextElementSibling) row.before(row.nextElementSibling);
   });
-  form.addEventListener("submit", () => {
+  function serializeWorkout() {
     const workout = Object.fromEntries([...fields].map(field => [field.dataset.field, field.value]));
     if (!workout.scheduled_date) delete workout.scheduled_date;
     if (!workout.activity_type) delete workout.activity_type;
@@ -287,7 +345,36 @@ for (const form of document.querySelectorAll("[data-workout-builder]")) {
         steps: [...children.children].map(serializeStep),
       };
     });
-    form.elements.workout.value = JSON.stringify(workout);
+    return JSON.stringify(workout);
+  }
+
+  const initialWorkout = serializeWorkout();
+  function warnOnUnload(event) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+  function trackWorkoutEdits() {
+    if (serializeWorkout() !== initialWorkout) window.addEventListener("beforeunload", warnOnUnload);
+    else window.removeEventListener("beforeunload", warnOnUnload);
+  }
+  form.addEventListener("input", trackWorkoutEdits);
+  form.addEventListener("change", trackWorkoutEdits);
+  form.addEventListener("click", (event) => {
+    if (event.target.closest('button[type="button"]')) trackWorkoutEdits();
+  });
+  window.addEventListener("pageshow", trackWorkoutEdits);
+  confirmHistoryBack = () => {
+    if (serializeWorkout() === initialWorkout) return true;
+    if (!window.confirm(ui("Je hebt niet-opgeslagen wijzigingen. Wil je deze pagina verlaten?",
+      "You have unsaved changes. Leave this page?"))) return false;
+    window.removeEventListener("beforeunload", warnOnUnload);
+    // Restore the guard if the browser leaves the editor open after a traversal.
+    window.setTimeout(trackWorkoutEdits, 1000);
+    return true;
+  };
+  form.addEventListener("submit", () => {
+    form.elements.workout.value = serializeWorkout();
+    window.removeEventListener("beforeunload", warnOnUnload);
   });
 }
 
@@ -444,8 +531,9 @@ let chartCount = 0;
 chartDialog.querySelector(".chart-close").addEventListener("click", () => chartDialog.close());
 chartDialog.addEventListener("close", () => {
   if (!expandedChart) return;
-  const { node, placeholder, button } = expandedChart;
+  const { node, placeholder, button, reading, readingPlaceholder } = expandedChart;
   expandedChart = null;
+  readingPlaceholder?.replaceWith(reading);
   placeholder.replaceWith(node);
   node.classList.remove("chart-expanded");
   button.focus();
@@ -465,11 +553,17 @@ function addExpandButton(node, heading) {
   button.addEventListener("click", () => {
     if (!chartDialog.isConnected) document.body.append(chartDialog);
     const placeholder = document.createComment("expanded chart");
+    const reading = node.closest("[data-linked-health-charts]")?.querySelector(".composition-reading:not([hidden])");
+    const readingPlaceholder = reading ? document.createComment("shared chart reading") : null;
+    if (readingPlaceholder) {
+      reading.before(readingPlaceholder);
+      chartDialog.append(reading);
+    }
     node.before(placeholder);
     chartDialog.append(node);
     node.classList.add("chart-expanded");
     chartDialog.setAttribute("aria-labelledby", heading.id);
-    expandedChart = { node, placeholder, button };
+    expandedChart = { node, placeholder, button, reading, readingPlaceholder };
     chartDialog.showModal();
   });
   node.append(button);
@@ -906,7 +1000,10 @@ for (const [chart, { points }] of healthCharts) {
   const container = chart.closest("[data-linked-health-charts]");
   if (!container) continue;
   if (!linkedHealthCharts.has(container)) {
-    linkedHealthCharts.set(container, { days: new Set(), listeners: [] });
+    const reading = container.querySelector(".composition-reading");
+    linkedHealthCharts.set(container, {
+      reading, days: new Set(), listeners: [], readers: new Map(), selected: null,
+    });
   }
   const group = linkedHealthCharts.get(container);
   points.forEach((value, index) => {
@@ -921,7 +1018,7 @@ for (const [chart, data] of healthCharts) {
   const {
     points, label, unit, start, end, timestamps, timezone,
     links = [], overlays = [], overlayLabels = [], markers = [], stacks = [], dates = [],
-    scatter = false, resolution = "day", counts = [],
+    scatter = false, resolution = "day", counts = [], compositionMetric,
   } = data;
   const canvas = chart.querySelector("canvas");
   if (!canvas) continue;
@@ -950,8 +1047,6 @@ for (const [chart, data] of healthCharts) {
   let moveFrame = 0;
   let nextIndex;
   const cursor = chartCursor(canvas);
-  // Linked charts show the same date; only the chart being inspected repeats it in its tooltip.
-  let inspecting = !group;
 
   function plotX(index, width) {
     return left + (width - left - rightMargin) * index / steps;
@@ -966,31 +1061,29 @@ for (const [chart, data] of healthCharts) {
     return unit ? `${number.format(value)} ${unit}` : number.format(value);
   }
 
-  function bucketLabel(index) {
+  function bucketLabel(index, includeCount = true) {
     const day = dates.length ? Date.parse(dates[index]) : startDay + index * DAY_MS;
     let label = date.format(day);
     if (resolution === "week") label = `${ui("Week", "Week")} ${isoWeek(day)} · ${ui("vanaf", "from")} ${label}`;
     if (resolution === "month") label = monthLabel(day, true);
     if (resolution === "year") label = String(new Date(day).getUTCFullYear());
-    if (counts.length) label += ` · ${counts[index]} ${counts[index] === 1 ? ui("meting", "reading") : ui("metingen", "readings")}`;
+    if (includeCount && counts.length) label += ` · ${counts[index]} ${counts[index] === 1 ? ui("meting", "reading") : ui("metingen", "readings")}`;
     return label;
   }
 
   function tooltipText(index) {
-    const when = !inspecting ? null : timestamp ? timestamp.format(Date.parse(timestamps[index])) : bucketLabel(index);
+    const when = timestamp ? timestamp.format(Date.parse(timestamps[index])) : bucketLabel(index);
     if (stacks.length) {
       return [when, ...stacks[index].map((value, phase) => `${phases[phase]}: ${readingLabel(value)}`)].filter((line) => line !== null).join("\n");
     }
     const values = [];
     if (points[index] !== null) {
       values.push(`${label}: ${readingLabel(points[index])}`);
-    } else if (group) {
-      values.push(`${label}: ${ui("Geen meting", "No reading")}`);
     }
     overlays.forEach((series, overlay) => {
       if (series[index] !== null) values.push(`${overlayLabels[overlay]}: ${readingLabel(series[index])}`);
     });
-    return (when === null ? values : [when, ...values]).join("\n");
+    return [when, ...values].join("\n");
   }
 
   function draw() {
@@ -1129,7 +1222,7 @@ for (const [chart, data] of healthCharts) {
   function drawSelection() {
     if (!visible || !plot || selected === null) {
       cursor.hidden = true;
-      showTooltip(canvas, null);
+      if (!group) showTooltip(canvas, null);
       return;
     }
     const x = plot.x(selected);
@@ -1139,21 +1232,24 @@ for (const [chart, data] of healthCharts) {
       ...(points[selected] === null ? [] : [[plot.y(points[selected]), plot.color]]),
     ];
     positionCursor(cursor, x, 9, plot.bottom, dots);
-    showTooltip(canvas, tooltipText(selected), x);
+    if (!group) showTooltip(canvas, tooltipText(selected), x);
   }
 
-  function updateSelection(index, source = chart) {
-    const active = !group || source === chart;
-    if (selected === index && inspecting === active) return;
+  function updateSelection(index) {
+    if (selected === index) return;
     selected = index;
-    inspecting = active;
     drawSelection();
   }
-  if (group) group.listeners.push(updateSelection);
+  if (group) {
+    group.listeners.push(updateSelection);
+    group.formatDate ??= (index) => bucketLabel(index, false);
+    group.readers.set(compositionMetric, (index) =>
+      points[index] == null ? ui("Geen meting", "No reading") : readingLabel(points[index]));
+  }
 
   function inspect(index) {
     if (group) {
-      group.listeners.forEach((update) => update(index, chart));
+      group.select(index ?? indices.at(-1));
     } else {
       updateSelection(index);
     }
@@ -1207,7 +1303,7 @@ for (const [chart, data] of healthCharts) {
   });
   canvas.addEventListener("pointerleave", (event) => {
     cancelMove();
-    if (event.pointerType !== "touch") inspect(null);
+    if (!group && event.pointerType !== "touch") inspect(null);
   });
   canvas.addEventListener("pointerup", (event) => {
     cancelMove();
@@ -1231,7 +1327,7 @@ for (const [chart, data] of healthCharts) {
   canvas.addEventListener("blur", () => {
     cancelMove();
     touchSelection = null;
-    inspect(null);
+    if (!group) inspect(null);
   });
   canvas.addEventListener("keydown", (event) => {
     cancelMove();
@@ -1265,4 +1361,21 @@ for (const [chart, data] of healthCharts) {
     dirty = true;
     draw();
   });
+}
+
+for (const group of linkedHealthCharts.values()) {
+  const date = group.reading.querySelector("[data-composition-date]");
+  const values = group.reading.querySelectorAll("[data-composition-value]");
+  group.select = (index) => {
+    if (index == null || group.selected === index) return;
+    group.selected = index;
+    date.textContent = group.formatDate(index);
+    for (const value of values) {
+      value.textContent = group.readers.get(value.dataset.compositionValue)?.(index)
+        ?? ui("Geen meting", "No reading");
+    }
+    group.reading.hidden = false;
+    group.listeners.forEach((update) => update(index));
+  };
+  group.select(group.indices.at(-1));
 }

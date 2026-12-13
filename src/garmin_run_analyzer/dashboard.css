@@ -191,7 +191,9 @@ strong { font-weight: 650; }
 .sidebar-close, .nav-scrim { display: none !important; }
 .workspace-body { display: flex; flex-direction: column; min-width: 0; padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 15px; min-height: 62px; padding: env(safe-area-inset-top) clamp(16px, 2.45vw, 37px) 0; background: var(--panel); border-bottom: 1px solid var(--border); }
-.breadcrumbs, .topbar-actions { display: flex; align-items: center; gap: 11px; }
+.topbar-leading, .breadcrumbs, .topbar-actions { display: flex; align-items: center; gap: 11px; }
+.topbar-leading { min-width: 0; gap: 6px; }
+.mobile-page-title { display: none; }
 .breadcrumbs { min-width: 0; color: var(--muted); font-size: 13px; }
 .breadcrumbs strong { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb-divider { color: var(--border-strong); }
@@ -201,6 +203,8 @@ select.language-switch { min-height: 2rem; margin: 0; padding: .15rem .4rem; col
 .content:focus { outline: none; }
 .icon-button { display: inline-grid; place-items: center; width: 36px; height: 36px; min-height: 0; padding: 0; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 8px; }
 .icon-button:hover { color: var(--accent); background: var(--accent-light); border-color: transparent; filter: none; }
+.history-back { flex: 0 0 auto; }
+.history-back:disabled { color: var(--muted); background: transparent; opacity: .35; cursor: default; }
 .mobile-nav { display: none; }
 /* The theme button shows the moon in light mode and the sun in dark mode. */
 .theme-button { border-color: var(--border); background: var(--inset); }
@@ -244,7 +248,11 @@ nav a:hover, nav a[aria-current] { color: var(--accent); }
   .mobile-nav [aria-current] { color: var(--accent); font-weight: 700; }
   .topbar { position: sticky; top: 0; z-index: 15; min-height: calc(44px + env(safe-area-inset-top)); padding-inline: 16px 6px; background: color-mix(in srgb, var(--panel) 92%, transparent); -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); }
   .topbar .language-switch { display: none; }
+  .topbar-leading .history-back { width: 44px; height: 44px; }
+  .breadcrumbs :is(.crumb-parent, .crumb-divider, .desktop-page-title) { display: none; }
+  .breadcrumbs .mobile-page-title { display: block; }
   .breadcrumbs { gap: 6px; }
+  .breadcrumbs strong { font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
   .content { padding-top: 14px; }
   .main-footer { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   /* Anchors and focused controls stay clear of the sticky top bar and the tab bar. */
@@ -252,10 +260,6 @@ nav a:hover, nav a[aria-current] { color: var(--accent); }
   /* The top bar names the page, so a repeated page heading only remains for assistive technology. */
   .title-in-topbar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .title-in-topbar h1 + .muted { margin-top: 0; }
-}
-@media (max-width: 675px) {
-  .crumb-parent, .crumb-divider { display: none; }
-  .breadcrumbs strong { font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
 }
 @media (max-width: 375px) {
   .content, .main-footer { padding-inline: 12px; }
@@ -541,6 +545,20 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 }
 .composition-charts .chart + .chart { border-top: 1px solid var(--border); }
 .composition-charts canvas { height: 8rem; }
+.composition-reading { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem 1rem; padding: .55rem .7rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--panel); font-variant-numeric: tabular-nums; }
+.composition-reading[hidden] { display: none; }
+.composition-charts > .composition-reading { position: sticky; top: 0; z-index: 3; }
+.composition-reading strong { font-size: .9rem; }
+.composition-reading dl { display: grid; flex: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem .7rem; margin: 0; }
+.composition-reading dt { color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+.composition-reading dd { margin: 0; font-size: .9rem; font-weight: 650; }
+.chart-dialog > .composition-reading { margin-top: 2.8rem; }
+@media (max-width: 890px) {
+  .composition-charts > .composition-reading { top: calc(44px + env(safe-area-inset-top)); }
+}
+@media (max-width: 36rem) {
+  .composition-reading dl { flex-basis: 100%; }
+}
 .summary-details { margin-top: 1rem; }
 .summary-actions { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
 .summary-note { display: block; font-size: .8rem; }
@@ -911,7 +929,6 @@ ul.message { padding-left: 2rem; }
 .empty { padding-block: 1.3rem; }
 .pagination { justify-content: flex-end; margin-top: 0.8rem; }
 .pagination span { color: var(--muted); }
-.back { display: inline-block; margin-bottom: 0.8rem; }
 .more-measurements { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--border); }
 .more-measurements > summary { font-size: 1rem; }
 .metrics-primary dd { font-size: 1.3rem; font-weight: 650; }
@@ -948,9 +965,7 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   .activity-filters label { display: grid; gap: .15rem; font-size: .78rem; }
   .activity-filters select { width: 100%; margin: 0; }
   .activity-filters > button[type="submit"] { display: none; }
-  /* Detail pages: an iOS-style back link and one compact row of secondary page actions. */
-  .back { display: inline-flex; align-items: center; gap: .2rem; min-height: 2.75rem; margin-bottom: .1rem; font-weight: 600; text-decoration: none; }
-  .back::before { content: "‹"; font-size: 1.5rem; line-height: 1; }
+  /* Detail pages keep secondary page actions in a compact row. */
   .heading > .form-actions { flex-wrap: nowrap; width: 100%; margin-top: .25rem; overflow-x: auto; scrollbar-width: none; }
   .heading > .form-actions::-webkit-scrollbar { display: none; }
   .heading > .form-actions > .button { flex: 0 0 auto; min-height: 2.75rem; padding-inline: .75rem; font-size: .9rem; white-space: nowrap; }
@@ -1078,7 +1093,7 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   .period-chip, .period-toggle, .sidebar-settings .segmented a { color: var(--ink); font-weight: 560; }
   .period-chip[aria-current], .period-toggle[data-selected], .sidebar-settings .segmented a[aria-current] { font-weight: 700; }
   /* Standalone navigation links use the tint without an underline; text links keep it. */
-  .heading a, .back, .period-picker-actions a, .entry-links a, .dashboard-composition h2 a,
+  .heading a, .period-picker-actions a, .entry-links a, .dashboard-composition h2 a,
   .health-sections h2 a, .event-name a, .sidebar nav a { text-decoration: none; }
   /* List rows name their item in the label color; the row itself is the link. */
   .activity-rows .run-link, .workout-entry > a:first-child, .today-name, .health-metric-grid dt a { color: var(--ink); text-decoration: none; }
@@ -1276,8 +1291,7 @@ body:has(.route-dialog[open]) { overflow: hidden; }
 .activity-timeline > .timeline-value { font-size: .85rem; min-height: 0; margin-block: .2rem; }
 .activity-timeline > .timeline-value:empty { margin: 0; }
 .activity-timeline > .timeline-coverage { margin-bottom: 1rem; }
-.activity-detail :is(summary, .back) { min-height: 2.75rem; align-content: center; }
-.activity-detail .back { display: inline-flex; align-items: center; margin-bottom: 0; }
+.activity-detail summary { min-height: 2.75rem; align-content: center; }
 .activity-splits, .activity-zone-bars, .activity-efforts { list-style: none; margin: .65rem 0 0; padding: 0; }
 .activity-splits li, .activity-zone-bars li, .activity-efforts li {
   display: grid;

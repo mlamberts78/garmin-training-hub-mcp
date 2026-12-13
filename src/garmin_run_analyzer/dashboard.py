@@ -43,6 +43,7 @@ from .fitness import (
     save_vo2_profile,
     vo2_profile,
 )
+from .garmin_threshold import threshold_value
 from .health import Cache, calendar_days, needs_health_check, previous_date, read_health_cache
 from .health_data import (
     DATASETS,
@@ -146,6 +147,7 @@ from .web_components import (
     health_chart,
     health_update_panel,
     heart_rate_ranges,
+    history_safe_page,
     icon,
     kpi_strip,
     layout,
@@ -803,6 +805,7 @@ def body_composition_detail(
             resolution,
             lambda day: health_url(day, link_period, BODY_COMPOSITION_VIEW),
         )
+        data["compositionMetric"] = metric
         if resolution == "day":
             # Daily charts keep the exact stored readings.
             data["points"] = [values.get(metric) for values in history.values()]
@@ -899,9 +902,15 @@ def body_composition_detail(
     )
     if fat_chart:
         fat_chart = f"<details><summary>Afgeleide vetmassa</summary>{fat_chart}</details>"
+    selected_values = "".join(
+        f'<div><dt>{label}</dt><dd data-composition-value="{key}">—</dd></div>'
+        for key, label in WEIGH_IN_LABELS.items()
+    )
     return f"""<section class="panel">
 {comparison}
-<div class="composition-charts" data-linked-health-charts>{"".join(charts)}</div>
+<div class="composition-charts" data-linked-health-charts>
+<div class="composition-reading" role="status" aria-atomic="true" hidden>
+<strong data-composition-date></strong><dl>{selected_values}</dl></div>{"".join(charts)}</div>
 <details><summary>{history_summary(resolution)}</summary>{readings}</details>{fat_chart}</section>"""
 
 
@@ -1710,7 +1719,7 @@ def health_overview(
             metric, end, period, zone, cache, history, sessions, definitions, resolution
         )
     back = (
-        f'<a class="back" href="{text(health_url(selected_date, period, start=here))}">Alle gezondheidsmetingen</a>'
+        f'<a href="{text(health_url(selected_date, period, start=here))}">Alle gezondheidsmetingen</a>'
         if metric
         else ""
     )
@@ -1722,7 +1731,7 @@ def health_overview(
         (start, stop),
         filters={"metric": metric, "view": view},
         actions=(
-            f'<a href="{text(comparison_url(period, selected_date))}">Periodes vergelijken</a>'
+            f'{back}<a href="{text(comparison_url(period, selected_date))}">Periodes vergelijken</a>'
             f'<a href="{text(health_url(selected_date, "archive", metric))}">Opgeslagen maanden</a>'
         ),
         choices=HISTORY_PERIODS,
@@ -1732,7 +1741,7 @@ def health_overview(
     main = f"{content}{status}"
     return layout(
         "Gezondheid",
-        f'''{back}<div class="heading"><div><h1>{heading}</h1><p class="muted period-title">{text(title)}</p></div><a class="button secondary" href="{text(health_url(selected_date, period, metric, here))}">Vernieuwen</a></div>
+        f'''<div class="heading"><div><h1>{heading}</h1><p class="muted period-title">{text(title)}</p></div><a class="button secondary" href="{text(health_url(selected_date, period, metric, here))}">Vernieuwen</a></div>
 {groups}{controls}
 {main}<details class="panel"><summary>Synchronisatie en beschikbare gegevens</summary>{sync}{sync_note}{other_sync}{day_detail}
 <p class="muted">De Garmin Personal API levert geen gegevens voor {text(unsupported)}.</p></details>''',
@@ -3653,9 +3662,14 @@ def current_fitness_panel(
     if zone_threshold and "threshold_hr" not in performance:
         performance["threshold_hr"] = zone_threshold
     relative = current.get("threshold_power_per_kg")
+    if relative and not threshold_value("threshold_power_per_kg", relative.get("value")):
+        relative = None
     power = performance.get("threshold_power")
     # An independent W/kg estimate only belongs to the absolute power of the same day.
     relative_matches = bool(relative and power and relative.get("date") == power.get("date"))
+    power_ratio = (power or {}).get("relative_power")
+    if not power_ratio or not threshold_value("threshold_power_per_kg", power_ratio.get("value")):
+        power_ratio = relative if relative_matches else None
     common_sources = {item.get("input_source", item["source"]) for item in performance.values()}
     common_source = next(iter(common_sources)) if len(common_sources) == 1 else None
     measurements = []
@@ -3680,9 +3694,7 @@ def current_fitness_panel(
         elif checked := item.get("checked_at"):
             details.append(f"<span>Gecontroleerd op</span> {text(clock_time(checked, zone))}")
         ratio_value = ""
-        ratio = item.get("relative_power") or (
-            relative if key == "threshold_power" and relative_matches else None
-        )
+        ratio = power_ratio if key == "threshold_power" else None
         if ratio:
             ratio_value = (
                 f'<span class="fitness-relative">{measure(ratio["value"], "W/kg", 2)}</span>'
@@ -3700,11 +3712,20 @@ def current_fitness_panel(
         if ratio and ratio_note:
             note += f'<span class="fitness-detail">{" · ".join(ratio_note)}</span>'
         measurements.append(f"<div><dt>{label}</dt><dd>{value}{ratio_value}{note}</dd></div>")
-    if relative and not relative_matches:
+    athlete_references: list[str] = []
+    same_ratio = (
+        relative_matches
+        and power_ratio
+        and all(
+            relative.get(key) == power_ratio.get(key) for key in ("value", "source", "weight_date")
+        )
+    )
+    if relative and not same_ratio:
         note = fitness_date(relative["date"])
         if weighed := relative.get("weight_date"):
             note += f" · <span>Weging</span> {fitness_date(weighed)}"
-        measurements.append(
+        destination = athlete_references if power_ratio else measurements
+        destination.append(
             f"<div><dt>Relatief drempelvermogen</dt><dd>{measure(relative['value'], 'W/kg', 2)}"
             f'<span class="fitness-detail"><span>{sources[relative["source"]]}</span> · {note}</span></dd></div>'
         )
@@ -3721,7 +3742,6 @@ def current_fitness_panel(
             f'<dl class="fitness-kpis fitness-cols-{count}">{"".join(measurements)}</dl></div>'
         )
 
-    athlete_references = []
     for key, label in (
         ("threshold_hr", "Lactaatdrempel volgens Garmin-zoneprofiel"),
         ("max_hr", "Maximale hartslag volgens Garmin-zoneprofiel"),
@@ -5609,7 +5629,7 @@ def activity_detail(
     )
     return layout(
         title,
-        f"""<article class="activity-detail"><a class="back" href="/activities">Alle activiteiten</a><div class="heading activity-hero"><div><h1>{text(title)}</h1>
+        f"""<article class="activity-detail"><div class="heading activity-hero"><div><h1>{text(title)}</h1>
 <p class="muted">{text(clock_time(start, zone))}</p>{shortcut}</div></div>
 {route}{measurements}{saved_analysis}
 <details class="activity-actions"><summary>Activiteitopties</summary><div class="form-actions">
@@ -6028,7 +6048,7 @@ def run_detail(
         comparison_view = f'<p class="muted">{text(comparison["sample_count"])} vergelijkbare hardlooptrainingen · Mediaan tempo {per_km(comparison["median_pace_s_per_km"])} · Mediaan hartslag {measure(comparison["median_hr_bpm"], "bpm")}</p>'
     return layout(
         title,
-        f"""<article class="activity-detail"><a class="back" href="/activities">Alle activiteiten</a><div class="heading activity-hero"><div><h1>{text(title)}</h1>
+        f"""<article class="activity-detail"><div class="heading activity-hero"><div><h1>{text(title)}</h1>
 <p class="muted">{text(clock_time(start, zone))}</p>{classification_html}{shortcut}</div></div>
 {route}{summary}{saved_analysis}
 <details class="activity-actions"><summary>Activiteitopties</summary>
@@ -6063,6 +6083,7 @@ class Handler(BaseHTTPRequestHandler):
     def handle_one_request(self) -> None:
         token = language.set("nl")
         path_token = request_path.set("/")
+        history_token = history_safe_page.set(True)
         theme_token = theme.set("")
         measurement_token = page_request.set(None)
         self.saved_language: str | None = None
@@ -6072,6 +6093,7 @@ class Handler(BaseHTTPRequestHandler):
             page_request.reset(measurement_token)
             theme.reset(theme_token)
             request_path.reset(path_token)
+            history_safe_page.reset(history_token)
             language.reset(token)
 
     def parse_request(self) -> bool:
@@ -6082,6 +6104,7 @@ class Handler(BaseHTTPRequestHandler):
         )
         language.set(selected)
         request_path.set(self.path)
+        history_safe_page.set(self.command == "GET")
         theme.set(select_theme(self.headers.get("Cookie", "")))
         return True
 
@@ -6621,7 +6644,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(
                     layout(
                         title,
-                        f"""<article class="activity-detail"><a class="back" href="/activities">Alle activiteiten</a><div class="heading activity-hero">
+                        f"""<article class="activity-detail"><div class="heading activity-hero">
 <div><h1>{text(title)}</h1><p class="muted">{text(clock_time(started, zone))} · Garmin-activiteit {activity_id}</p>{analysis_shortcut(chatgpt_analysis, zone)}</div>
 <a class="button secondary" href="/runs/{activity_id}">Vernieuwen</a></div>{route}{summary}{stored_analysis}{status}{training}{secondary}</article>""",
                         route_map=bool(route),

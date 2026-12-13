@@ -112,6 +112,8 @@ def test_phone_shell_keeps_one_title_and_moves_the_language_choice_to_the_sheet(
     page = layout("Prestaties", body)
     assert '<main id="main" class="content title-in-topbar"' in page
     assert "<strong>Prestaties</strong></div>" in page
+    assert 'data-history-back aria-label="Terug" title="Terug" disabled' in page
+    assert page.index("data-history-back") < page.index('class="breadcrumbs"')
     # Tab bar pages are marked so the "Meer" sheet only lists the other pages on phones.
     assert '<a href="/planner" class="nav-tab">' in page
     assert '<a href="/performance" aria-current=page>' in page
@@ -121,7 +123,9 @@ def test_phone_shell_keeps_one_title_and_moves_the_language_choice_to_the_sheet(
     # The top bar keeps its language select for wider screens.
     assert '<select class="language-switch" aria-label="Taal">' in page
     detail = layout("Hardlopen", "<h1>Hardlopen</h1>", section="/activities")
-    assert 'class="content"' in detail and "title-in-topbar" not in detail
+    assert 'class="content title-in-topbar"' in detail
+    assert '<strong class="desktop-page-title">Activiteiten</strong>' in detail
+    assert '<strong class="mobile-page-title">Hardlopen</strong>' in detail
 
 
 def test_previews_never_end_with_a_heading_and_keep_the_complete_markdown():

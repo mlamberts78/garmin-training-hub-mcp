@@ -93,14 +93,19 @@ def test_threshold_power_shows_only_a_matching_relative_value(relative_date, own
                 "unit": "W/kg",
                 "date": relative_date,
                 "source": "garmin_connect",
+                "weight_date": "2026-11-19",
             },
         },
         "references": {},
     }
     page = plain_units(current_fitness_panel(report, "running", ZONE, csrf="", profile=(None, "")))
-    assert expected in page
-    # The independent estimate stays visible with its own date when it is not the matching one.
-    assert ("<dt>Relatief drempelvermogen</dt>" in page) == (relative_date != "2026-11-20")
+    primary = page.split('<details class="fitness-secondary">', 1)[0]
+    assert expected in primary and "<dt>Relatief drempelvermogen</dt>" not in primary
+    if own_ratio:
+        secondary = page.split('<details class="fitness-secondary">', 1)[1]
+        assert "<dt>Relatief drempelvermogen</dt>" in secondary
+        assert all(f'datetime="{day}"' in secondary for day in (relative_date, "2026-11-19"))
+        assert "4,77 W/kg" in secondary and "Garmin Connect-schatting" in secondary
     assert page.count("4,77 W/kg") == 1
 
 

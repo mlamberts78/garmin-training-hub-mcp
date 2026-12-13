@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from calendar import monthrange
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from html import escape
 from importlib.resources import files
@@ -815,6 +816,7 @@ def shared_period() -> str:
 
 # Lucide icons (ISC licence), inlined so the strict CSP needs no extra image requests.
 ICONS = {
+    "chevron-left": '<path d="m15 18-6-6 6-6"/>',
     "house": '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     "calendar": '<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M8 13h.01"/><path d="M12 13h.01"/><path d="M16 13h.01"/><path d="M8 17h.01"/><path d="M12 17h.01"/><path d="M16 17h.01"/>',
     "chart": '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
@@ -840,6 +842,7 @@ NAVIGATION = (
 )
 # Phone tab bar; "Meer" opens the full navigation as a sheet.
 MOBILE_TABS = ("/", "/planner", "/activities", "/health")
+history_safe_page: ContextVar[bool] = ContextVar("dashboard_history_safe_page", default=True)
 
 
 # The app icon doubles as the sidebar brand mark; inline, so pages contain no image elements.
@@ -888,9 +891,16 @@ def layout(title: str, body: str, *, section: str = "", route_map: bool = False)
     )
     more = "" if section in MOBILE_TABS else " aria-current=page"
     current = next((name for href, name, _ in NAVIGATION if href == section), "")
-    # Phones show the page title once: in the top bar when the page heading repeats it.
+    # Keep the document heading for assistive technology and show its text in the phone header.
     heading = re.search(r"<h1[^>]*>(.*?)</h1>", body)
-    repeated = " title-in-topbar" if current and heading and heading[1].startswith(current) else ""
+    repeated = " title-in-topbar" if heading else ""
+    mobile_title = heading[1] if heading else text(title)
+    breadcrumb = (
+        f"<strong>{current}</strong>"
+        if mobile_title == current
+        else f'<strong class="desktop-page-title">{current}</strong><strong class="mobile-page-title">{mobile_title}</strong>'
+    )
+    history_target = " data-history-target" if history_safe_page.get() else ""
     # Dark is the default; the theme button stores light as an explicit choice.
     chosen = theme.get() or "dark"
     selected = language.get()
@@ -928,14 +938,16 @@ def layout(title: str, body: str, *, section: str = "", route_map: bool = False)
 <meta name="apple-mobile-web-app-title" content="Training Hub">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 {map_styles}<link rel="stylesheet" href="{asset_url("dashboard.css")}"></head>
-<body><a class="skip" href="#main">Naar de inhoud</a><div class="workspace">
+<body{history_target}><a class="skip" href="#main">Naar de inhoud</a><div class="workspace">
 <button class="nav-scrim" type="button" data-navigation-close hidden aria-label="Navigatie sluiten"></button>
 <aside id="main-navigation" class="sidebar"><div class="sidebar-head">
 <a class="brand" href="/">{BRAND_MARK}<strong>Training Hub</strong></a>
 <button class="icon-button sidebar-close" type="button" data-navigation-close aria-label="Navigatie sluiten">{icon("close", 20)}</button></div>
 <nav aria-label="Hoofdnavigatie">{links}</nav>
 <div class="sidebar-settings"><p class="nav-heading" id="language-heading">Taal</p><nav class="segmented" aria-labelledby="language-heading" translate="no">{language_links}</nav></div></aside>
-<div class="workspace-body"><header class="topbar"><div class="breadcrumbs"><span class="crumb-parent">Training Hub</span><span class="crumb-divider" aria-hidden="true">/</span><strong>{current}</strong></div>
+<div class="workspace-body"><header class="topbar"><div class="topbar-leading">
+<button class="icon-button history-back" type="button" data-history-back aria-label="Terug" title="{text(translate("Terug"))}" disabled>{icon("chevron-left", 22)}</button>
+<div class="breadcrumbs"><span class="crumb-parent">Training Hub</span><span class="crumb-divider" aria-hidden="true">/</span>{breadcrumb}</div></div>
 <div class="topbar-actions"><select class="language-switch" aria-label="Taal">{languages}</select>
 <button class="icon-button theme-button" type="button" data-theme-toggle aria-label="Licht of donker thema kiezen">{icon("moon")}{icon("sun", 19)}</button></div></header>
 <main id="main" class="content{repeated}" tabindex="-1">{body}</main>

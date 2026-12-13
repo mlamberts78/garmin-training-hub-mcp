@@ -1,4 +1,5 @@
 {
+  "Terug": "Back",
   "Paginaprestaties": "Page performance",
   "Laatste {0} geslaagde verzoeken per pagina sinds herstart. P95 vanaf {1} metingen.": "Last {0} successful requests per page since restart. P95 requires {1} samples.",
   "Nog geen paginametingen.": "No page measurements yet.",
