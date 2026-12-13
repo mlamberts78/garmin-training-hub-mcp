@@ -37,20 +37,20 @@ from .store import open_store
 from .util import compact
 from .web_components import (
     PERIOD_CHOICES,
+    ROLLING_DAYS,
     activity_metrics,
     activity_name,
     analysis_link,
     coaching_update_panel,
     display_date,
     display_month,
-    display_range,
     distance,
     duration,
     icon,
     kpi_strip,
     per_km,
     period_bounds,
-    period_picker,
+    period_label,
     reading_html,
     table,
     text,
@@ -624,6 +624,33 @@ def calendar_year(service: WorkoutManager, start: date, stop: date) -> str:
     )
 
 
+def calendar_navigation(period: str, selected: date, today: date, start: date, stop: date) -> str:
+    end = stop - timedelta(days=1)
+    if period == "week":
+        same_year = start.year == end.year
+        first = (
+            str(start.day)
+            if same_year and start.month == end.month
+            else display_date(start, include_year=not same_year)
+        )
+        caption = (
+            f"{first} – {display_date(end, include_year=not same_year or end.year != today.year)}"
+        )
+    else:
+        caption = period_label(period, start, stop)
+    previous = (
+        f'<a href="{href("/planner", date=start - timedelta(days=1), period=period)}" aria-label="Vorige" rel="prev">{icon("chevron-left", 22)}</a>'
+        if start > date.min
+        else "<span></span>"
+    )
+    following = selected + (stop - start) if period in ROLLING_DAYS else stop
+    next_link = f'<a href="{href("/planner", date=following, period=period)}" aria-label="Volgende" rel="next">{icon("chevron-right", 22)}</a>'
+    return (
+        f'<nav class="planner-period-navigation" aria-label="Periodenavigatie">'
+        f"{previous}<strong>{text(caption)}</strong>{next_link}</nav>"
+    )
+
+
 def calendar_html(
     service: WorkoutManager,
     selected: date,
@@ -638,41 +665,21 @@ def calendar_html(
     days = (stop - start).days
     compact = days > 7
     today = service.today()
-    period_name = (
-        f"Week {start.isocalendar().week}"
-        if period == "week"
-        else display_month(start)
-        if period == "month"
-        else display_date(start)
-        if period == "day"
-        else str(start.year)
-        if period == "year"
-        else PERIOD_CHOICES[period]
+    views = "".join(
+        f'<a href="{href("/planner", date=selected, period=key)}"'
+        f"{' aria-current="page"' if key == period else ''}>{label}</a>"
+        for key, label in PERIOD_CHOICES.items()
     )
-    span = (
-        ""
-        if period == "day"
-        else f"{display_date(start)} t/m {display_date(end)}"
-        if period in {"week", "month"}
-        else display_range(start, end)
-    )
-    page_heading = f"""<div class="heading"><div><h1>Agenda</h1><p class="planner-period"><strong>{period_name}</strong> <span class="muted">{span}</span></p></div>
-<a class="button" href="/planner/builder">Workout maken</a></div>"""
-    actions = (
+    refresh = (
         f'<a href="{href("/planner", date=selected, period=period, live=1)}">Garmin-agenda ophalen</a>'
         if period != "year"
         else ""
     )
-    controls = period_picker(
-        "/planner",
-        period,
-        selected,
-        today,
-        (start, stop),
-        actions=actions,
-        allow_future=True,
-        caption=display_range(start, end) if period == "week" else "",
-    )
+    page_heading = f"""<div class="heading planner-heading"><h1>Agenda</h1><div class="planner-actions">
+<a class="button" href="/planner/builder">Workout maken</a>
+<details class="planner-views"><summary class="icon-button" aria-label="Agendaweergave" title="{text(translate("Agendaweergave"))}">{icon("calendar", 22)}</summary>
+<nav aria-label="Agendaweergave"><a href="{href("/planner", period=period)}">Vandaag</a>{views}{refresh}</nav></details></div></div>"""
+    controls = calendar_navigation(period, selected, today, start, stop)
     if period == "year":
         return page(f"{page_heading}{controls}{calendar_year(service, start, stop)}")
     report = review_period(service, start, end, activity_limit=None)
@@ -1003,11 +1010,13 @@ def calendar_html(
     header = f'<div class="planner-weekdays" aria-hidden="true">{weekdays}</div>' if compact else ""
     if period == "week":
         calendar_class = " planner-week"
-        header = f'<nav class="planner-day-strip" aria-label="Weekdagen">{"".join(day_strip)}</nav>'
+        controls += (
+            f'<nav class="planner-day-strip" aria-label="Weekdagen">{"".join(day_strip)}</nav>'
+        )
     else:
         calendar_class = " planner-month" if compact else " planner-single-day" if days == 1 else ""
     return page(f"""{page_heading}{controls}{notice}{coaching_update_panel(update, service.zone, relation=relation, collapsible=True)}{progress_summary(report)}
-<section class="panel planner-calendar-panel{calendar_class}" aria-label="Agenda {text(period_name)}">{event_link}{header}<div class="planner-calendar">{"".join(active_days)}</div></section>{period_progress(report, alternative_links)}{comparisons(entries)}
+<section class="panel planner-calendar-panel{calendar_class}" aria-label="Agenda">{event_link}{header}<div class="planner-calendar">{"".join(active_days)}</div></section>{period_progress(report, alternative_links)}{comparisons(entries)}
 <details class="panel"><summary>Publicatie en verzoeken</summary>{waiting}</details>""")
 
 

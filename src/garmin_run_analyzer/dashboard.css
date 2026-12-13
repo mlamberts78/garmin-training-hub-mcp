@@ -469,7 +469,7 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
   .period-picker-line > form.controls input[type="date"] { flex: 1; min-width: 0; margin: 0; }
   .period-picker:not(.range-picker) .tabs { margin-top: .45rem; }
   /* The picker already names the selected period. */
-  .title-in-topbar .planner-period, .title-in-topbar:has(.range-picker) .period-title { display: none; }
+  .title-in-topbar:has(.range-picker) .period-title { display: none; }
 }
 /* Phones: a segmented control with the common ranges; "Meer" reveals the other periods,
    the calendar periods and the date fields. Calendar navigation and filters stay visible. */
@@ -597,7 +597,7 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .dashboard-overview > :is(.today-training, .today-event) { align-self: start; }
 .dashboard-overview:not(:has(> .today-training)) > .today-event { grid-column: 1 / -1; }
 .dashboard-overview:not(:has(> .today-event)) > .today-training { grid-column: 1 / -1; }
-.today-compact-facts, .entry-icon, .period-caption-compact { display: none; }
+.today-compact-facts, .entry-icon { display: none; }
 .dashboard-overview > .panel, .dashboard-fitness-grid > .panel { min-width: 0; margin-bottom: 0; }
 .dashboard-fitness-grid { grid-template-columns: minmax(0, 3fr) minmax(17rem, 1fr); }
 .dashboard-fitness-grid > :only-child { grid-column: 1 / -1; }
@@ -794,8 +794,19 @@ dd .unit { color: var(--muted); font-size: .68em; font-weight: 560; letter-spaci
 .today-state { margin-block: .55rem .15rem; font-size: 1.25rem; font-weight: 650; }
 .event-summary + .event-summary { margin-top: .7rem; padding-top: .7rem; border-top: 1px solid var(--border); }
 .event-name { font-size: 1.15rem; font-weight: 650; overflow-wrap: anywhere; }
-.planner-period { margin-top: .35rem; font-size: 1.1rem; }
-.planner-period .muted { margin-inline-start: .35rem; font-size: 1rem; }
+.heading.planner-heading { margin-bottom: .35rem; }
+.planner-actions { display: flex; align-items: center; gap: .45rem; margin-inline-start: auto; }
+.planner-views { position: relative; }
+.planner-views > summary { width: 2.75rem; height: 2.75rem; color: var(--accent); list-style: none; }
+.planner-views > summary::-webkit-details-marker { display: none; }
+.planner-views[open] > summary { background: var(--accent-light); }
+.planner-views > nav { position: absolute; z-index: 4; inset-inline-end: 0; top: 100%; display: grid; gap: .1rem; min-width: max-content; padding: .3rem; border: 1px solid var(--border-strong); border-radius: .75rem; background: var(--panel); box-shadow: var(--shadow); }
+.planner-views a { display: flex; align-items: center; min-height: 2.75rem; padding: .25rem .65rem; border-radius: .45rem; }
+.planner-views a:hover, .planner-views a[aria-current] { background: var(--accent-light); }
+.planner-period-navigation { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; gap: .25rem; align-items: center; text-align: center; margin-bottom: .55rem; }
+.planner-period-navigation strong { font-size: clamp(1.05rem, 3.8vw, 1.4rem); line-height: 1.25; }
+.planner-period-navigation a { display: grid; place-items: center; height: 2.75rem; border-radius: .65rem; color: var(--ink); }
+.planner-period-navigation a:hover { color: var(--accent); background: var(--accent-light); }
 .planner-next-event { margin-bottom: .2rem; }
 .planner-progress .heading { margin-bottom: 0; }
 .planner-progress h2 { margin-bottom: 0; }
@@ -1151,26 +1162,16 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   .planner-progress .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .planner-progress .kpi-strip dd { font-size: 1.15rem; }
   .coaching-update[data-collapsible]:not([open]) { padding-block: .7rem; }
-  /* Calendar page: the agenda follows the picker directly; update and progress come after it. */
+  /* Calendar page: show the agenda before the coaching update and progress. */
   .content:has(> .planner-calendar-panel) { display: flex; flex-direction: column; }
   .content:has(> .planner-calendar-panel) > :is(.coaching-update, .planner-progress) { order: 1; }
   .content > .planner-calendar-panel ~ :not(.coaching-update, .planner-progress) { order: 2; }
-  /* A shorter page header and picker leave more of the first screen for the agenda. */
+  /* A shorter page header leaves more of the first screen for the agenda. */
   .planner-nav a { min-height: 2.5rem; }
   .planner-nav + .heading { margin-bottom: .5rem; }
   .planner-nav + .heading .button { min-height: 2.5rem; padding-block: .25rem; }
   .period-picker:not(.range-picker) .tabs a { min-height: 2.25rem; }
   .period-picker:not(.range-picker) .period-current { font-size: .88rem; }
-  /* The agenda on phones: previous and next with only the week and month views. The other
-     periods and the date field remain available on wider screens. */
-  .content:has(> .planner-calendar-panel) .period-picker-line > form.controls { display: none; }
-  .content:has(> .planner-calendar-panel) .period-picker .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: .35rem; }
-  .content:has(> .planner-calendar-panel) .period-picker .tabs a { grid-column: auto; }
-  .content:has(> .planner-calendar-panel) .period-picker .tabs a:not([data-period="week"], [data-period="month"]) { display: none; }
-  .content:has(> .planner-calendar-panel) .period-picker .period-picker-actions { margin-top: .1rem; font-size: .84rem; }
-  .content:has(> .planner-calendar-panel) .period-picker .period-picker-actions a { min-height: 2.25rem; }
-  .content:has(> .planner-week) .planner-period, .period-caption-full { display: none; }
-  .period-caption-compact { display: inline; }
   .content:has(> .planner-week) .planner-nav { grid-template-columns: repeat(4, auto); gap: .3rem; }
   .content:has(> .planner-week) .planner-nav a { min-height: 2.75rem; padding-inline: .2rem; font-size: .75rem; white-space: nowrap; hyphens: none; }
   @media (max-width: 22rem) {
@@ -1184,15 +1185,13 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
 .content > .planner-week ~ :not(.coaching-update, .planner-progress) { order: 2; }
 .content > .planner-week { display: flex; flex-direction: column; reading-flow: flex-visual; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .planner-week .planner-next-event { order: 1; margin: .65rem 0 0; font-size: .88rem; }
-.planner-day-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(.3rem, 1vw, .65rem); margin-top: .25rem; }
-.planner-day-strip a { position: relative; display: grid; justify-items: center; align-content: center; gap: .15rem; min-height: 3.8rem; padding: .3rem 0 .55rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--panel); color: var(--ink); text-decoration: none; }
-.planner-day-strip a:hover { border-color: var(--accent); }
+.planner-day-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(.23rem, 1vw, .55rem); margin-bottom: .6rem; }
+.planner-day-strip a { position: relative; display: grid; justify-items: center; align-content: center; gap: .4rem; min-height: 4.1rem; padding: .35rem 0 .7rem; border-radius: .8rem; background: var(--panel); color: var(--ink); text-decoration: none; line-height: 1.1; }
+.planner-day-strip a:hover { background: var(--hover); }
 .planner-day-strip a > span:first-child { color: var(--muted); font-size: .78rem; }
-.planner-day-strip strong { font-size: 1.12rem; }
-.planner-day-dot { position: absolute; inset-block-end: .38rem; inset-inline-start: calc(50% - .15rem); width: .3rem; height: .3rem; border-radius: 50%; background: var(--accent); }
-.planner-day-strip a[aria-current] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 700; }
-.planner-day-strip a[aria-current] > span:first-child { color: inherit; }
-.planner-day-strip a[aria-current] .planner-day-dot { background: currentColor; }
+.planner-day-strip strong { font-size: 1.2rem; font-weight: 550; }
+.planner-day-dot { position: absolute; inset-block-end: .26rem; inset-inline-start: calc(50% - .15rem); width: .3rem; height: .3rem; border-radius: 50%; background: var(--accent); }
+.planner-day-strip a[aria-current] { color: var(--ink); background: var(--accent-light); }
 .planner-week .planner-calendar { grid-template-columns: minmax(0, 1fr); gap: .65rem; margin-top: .75rem; }
 .planner-week .planner-calendar > .planner-day { display: block; min-height: 0; padding: .7rem .8rem; border: 1px solid var(--border-strong); border-radius: .9rem; background: var(--panel); }
 .planner-calendar > .planner-day.planner-today { border: 1px solid var(--accent); border-inline-start-width: .25rem; border-radius: .9rem; background: var(--accent-light); box-shadow: none; }

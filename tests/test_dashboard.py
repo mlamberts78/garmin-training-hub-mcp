@@ -465,17 +465,26 @@ def test_period_pages_share_choices_and_navigate_by_the_selected_range(tmp_path,
     shortcuts = dict(zip(keys[4:], ranges, strict=False))
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts.clock = lambda: now
-        # The calendar and the comparison keep the short period tabs.
-        for path in ("/planner", "/compare"):
-            for key, label in zip(keys, choices, strict=True):
-                status, _, page = request(server, f"{path}?date=2026-11-30&period={key}")
-                assert status == 200, (path, key)
-                picker = page.split('class="panel period-picker"', 1)[1].split("</section>", 1)[0]
-                tabs = picker.split('aria-label="Periode">', 1)[1].split("</nav>", 1)[0]
-                assert tuple(re.findall(r">([^<>]+)</a>", tabs)) == choices
-                assert f'aria-current="page">{label}</a>' in tabs
-                assert ">Vorige</a>" in picker and ">Vandaag</a>" in picker
-                assert ">Volgende</a>" in picker or "disabled>Volgende</button>" in picker
+        for key, label in zip(keys, choices, strict=True):
+            status, _, page = request(server, f"/planner?date=2026-11-30&period={key}")
+            assert status == 200
+            menu = page.split('<nav aria-label="Agendaweergave">', 1)[1].split("</nav>", 1)[0]
+            assert tuple(re.findall(r">([^<>]+)</a>", menu))[:8] == ("Vandaag", *choices)
+            assert f'aria-current="page">{label}</a>' in menu
+            assert (
+                'aria-label="Vorige" rel="prev"' in page
+                and 'aria-label="Volgende" rel="next"' in page
+            )
+            assert 'type="date"' not in page
+
+            status, _, page = request(server, f"/compare?date=2026-11-30&period={key}")
+            assert status == 200
+            picker = page.split('class="panel period-picker"', 1)[1].split("</section>", 1)[0]
+            tabs = picker.split('aria-label="Periode">', 1)[1].split("</nav>", 1)[0]
+            assert tuple(re.findall(r">([^<>]+)</a>", tabs)) == choices
+            assert f'aria-current="page">{label}</a>' in tabs
+            assert ">Vorige</a>" in picker and ">Vandaag</a>" in picker
+            assert ">Volgende</a>" in picker or "disabled>Volgende</button>" in picker
         # History pages show range shortcuts and a calendar row with navigation.
         for path in ("/", "/summary", "/health", "/performance"):
             for key, label in zip(keys, choices, strict=True):
@@ -506,7 +515,7 @@ def test_period_pages_share_choices_and_navigate_by_the_selected_range(tmp_path,
         assert 'aria-label="Last 30 days"' in latest
         assert "disabled>Next</button>" in latest
         future = request(server, "/planner?period=day&date=2026-12-04")[2]
-        assert 'date=2026-12-05&amp;period=day">Volgende' in future
+        assert 'date=2026-12-05&amp;period=day" aria-label="Volgende" rel="next"' in future
         historical = request(server, "/performance?period=month&date=2026-02-13&surface=indoor")[2]
         assert 'date=2026-03-01&amp;period=month&amp;surface=indoor">Volgende' in historical
         assert '<option value="indoor" selected>Indoor en virtueel</option>' in historical

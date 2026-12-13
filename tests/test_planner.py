@@ -1425,7 +1425,13 @@ def test_calendar_shows_stored_metrics_status_and_compact_month_entries(tmp_path
         assert (
             "0,00 km" not in walk and "0:00" not in walk and "Uitgevoerd · extra activiteit" in walk
         )
-        assert "<strong>Week 49</strong>" in week and "30 november 2026 t/m 6 december 2026" in week
+        assert "<strong>30 november – 6 december</strong>" in week
+        assert 'date=2026-11-29&amp;period=week" aria-label="Vorige" rel="prev"' in week
+        assert 'date=2026-12-07&amp;period=week" aria-label="Volgende" rel="next"' in week
+        assert 'class="period-picker' not in week and 'type="date"' not in week
+        assert week.index('class="planner-period-navigation"') < week.index(
+            'class="planner-day-strip"'
+        )
         progress = plain_units(week).split('class="panel planner-progress"', 1)[1]
         progress = progress.split("</section>", 1)[0]
         assert "<dd>10,00 km</dd>" in progress and "Verplicht gepland ca." in progress
@@ -1436,6 +1442,7 @@ def test_calendar_shows_stored_metrics_status_and_compact_month_entries(tmp_path
         assert "<summary>Trainingsoverzicht per sport en intensiteit</summary>" in week
         month = request(server, f"/planner?date={DAY}&period=month")[2]
         assert 'class="planner-day-strip"' not in month
+        assert 'type="date"' not in month and 'class="planner-views"' in month
         grid = month.split('<div class="planner-calendar">', 1)[1]
         assert (
             'class="panel planner-calendar-panel planner-month"' in month
@@ -1449,10 +1456,19 @@ def test_calendar_shows_stored_metrics_status_and_compact_month_entries(tmp_path
         assert 'action="/planner/remove-occurrence"' not in month
 
         year = request(server, f"/planner?date={DAY}&period=year")[2]
+        assert 'type="date"' not in year
         assert "Workouts in de planner" in year
         assert (
             'date=2026-12-01&amp;period=month">December 2026</a></td><td>1</td><td>3</td>' in year
         )
+        following = request(server, "/planner?date=2026-12-07&period=week&lang=en")[2]
+        assert "<strong>7 – 13 December</strong>" in following
+        assert (
+            'aria-label="Calendar View"' in following
+            and 'aria-label="Next" rel="next"' in following
+        )
+        new_year = request(server, "/planner?date=2026-12-28&period=week&lang=nl")[2]
+        assert "<strong>28 december 2026 – 3 januari 2027</strong>" in new_year
 
 
 def test_calendar_marks_missed_optional_and_problem_entries(tmp_path, monkeypatch):

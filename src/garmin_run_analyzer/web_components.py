@@ -380,7 +380,6 @@ def period_picker(
     allow_future: bool = False,
     choices: Mapping[str, str] = PERIOD_CHOICES,
     coverage: date | None = None,
-    caption: str = "",
 ) -> str:
     """Period shortcuts, previous and next navigation and a date form.
 
@@ -430,15 +429,9 @@ def period_picker(
                 first = date.fromordinal(max(1, end.toordinal() - length.days + 1))
             return f'<a class="button secondary" href="{url(period, day, first)}">{label}</a>'
 
-        period_caption = period_label(period, start, stop)
-        if caption:
-            period_caption = (
-                f'<span class="period-caption-full">{period_caption}</span>'
-                f'<span class="period-caption-compact">{caption}</span>'
-            )
         navigation = (
             link("Vorige", previous, available=previous is not None and period != "all")
-            + f'<strong class="period-current">{period_caption}</strong>'
+            + f'<strong class="period-current">{period_label(period, start, stop)}</strong>'
             + link(
                 "Volgende", next_day, available=(allow_future or stop <= today) and period != "all"
             )
@@ -817,6 +810,7 @@ def shared_period() -> str:
 # Lucide icons (ISC licence), inlined so the strict CSP needs no extra image requests.
 ICONS = {
     "chevron-left": '<path d="m15 18-6-6 6-6"/>',
+    "chevron-right": '<path d="m9 18 6-6-6-6"/>',
     "house": '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     "calendar": '<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M8 13h.01"/><path d="M12 13h.01"/><path d="M16 13h.01"/><path d="M8 17h.01"/><path d="M12 17h.01"/><path d="M16 17h.01"/>',
     "chart": '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
