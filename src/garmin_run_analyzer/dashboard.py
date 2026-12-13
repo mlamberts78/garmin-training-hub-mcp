@@ -5362,7 +5362,7 @@ def activity_route_card(route: Route) -> str:
         return ""
     coordinates = text(compact([[(lat, lon) for lat, lon, _ in segment] for segment in route]))
     return f"""<section class="activity-route" data-activity-route="{coordinates}" aria-label="GPS-route" hidden>
-<div class="route-preview" aria-hidden="true"></div>
+<div class="route-preview"></div>
 <button type="button" class="secondary route-open" data-route-open aria-haspopup="dialog"
 aria-controls="activity-route-dialog" aria-label="Routekaart openen">⤢</button>
 <dialog class="route-dialog" id="activity-route-dialog" aria-labelledby="activity-route-title">

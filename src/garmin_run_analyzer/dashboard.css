@@ -1124,7 +1124,7 @@ body:has(.route-dialog[open]) { overflow: hidden; }
 .route-legend span { display: inline-flex; gap: .25rem; align-items: center; font-size: .82rem; }
 .route-legend span::before { content: ""; width: .8rem; height: .8rem; box-shadow: 0 0 0 1px var(--border-strong); }
 .route-legend span:first-child::before { background: #168a58; border-radius: 50%; }
-[data-theme="dark"] .route-interactive .leaflet-tile-pane { filter: brightness(.76) saturate(.75); }
+[data-theme="dark"] .activity-route .leaflet-tile-pane { filter: brightness(.76) saturate(.75); }
 .activity-actions { margin-bottom: .8rem; }
 .activity-actions .form-actions { justify-content: flex-start; gap: .45rem; }
 .activity-kpis {

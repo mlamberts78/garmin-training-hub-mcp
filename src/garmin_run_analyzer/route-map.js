@@ -32,14 +32,30 @@ if (routeSection && window.L) {
     map.fitBounds(bounds, { padding: [24, 24], maxZoom: 16, animate: false });
   }
 
+  function addBasemap(map) {
+    map.attributionControl.setPrefix(false);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 19,
+      updateWhenIdle: true,
+      referrerPolicy: "strict-origin-when-cross-origin",
+    }).addTo(map);
+  }
+
   routeSection.hidden = false;
   const previewMap = L.map(preview, {
-    attributionControl: false, zoomControl: false, dragging: false, touchZoom: false,
+    zoomControl: false, dragging: false, touchZoom: false,
     scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, tapHold: false,
     zoomSnap: 0.25,
   });
   draw(previewMap);
   fit(previewMap);
+  const visibility = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return;
+    visibility.disconnect();
+    addBasemap(previewMap);
+  });
+  visibility.observe(preview);
   const observer = new ResizeObserver(() => {
     previewMap.invalidateSize({ pan: false });
     fit(previewMap);
@@ -51,19 +67,13 @@ if (routeSection && window.L) {
   openButton.addEventListener("click", () => {
     dialog.showModal();
     interactive = L.map(fullMap, { zoomControl: false, maxZoom: 19, scrollWheelZoom: true });
-    interactive.attributionControl.setPrefix(false);
     L.control.zoom({
       zoomInTitle: fullMap.dataset.zoomIn,
       zoomOutTitle: fullMap.dataset.zoomOut,
     }).addTo(interactive);
     draw(interactive);
     fit(interactive);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      maxZoom: 19,
-      updateWhenIdle: true,
-      referrerPolicy: "strict-origin-when-cross-origin",
-    }).addTo(interactive);
+    addBasemap(interactive);
   });
   dialog.querySelector("[data-route-reset]").addEventListener("click", () => {
     if (interactive) fit(interactive);

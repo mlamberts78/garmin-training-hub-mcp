@@ -60,7 +60,7 @@ The template publishes no MCP ports. MCP has a single access token with access t
 
 The Garmin key is in your private Compose file by default. The official bearer-token cache is under `data/`, as are the optional Garmin Connect session tokens, database, and exports. Keep Docker administrator access, backup access, and any calendar feed URL private. Anyone with a published Garmin feed URL can read its entries. A remote assistant receives returned training or health data, so its provider's data handling policies apply.
 
-The database and its backups can contain private GPS routes. Use the same private LAN or authenticated proxy for activity pages. The local preview makes no tile requests. The full-screen map asks OpenStreetMap for visible tiles using the browser's normal cache and origin-only referrer. OpenStreetMap can see the client's IP address and approximate map area. The route itself is excluded from MCP, activity JSON downloads and logs. [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/)
+The database and its backups can contain private GPS routes. Use the same private LAN or authenticated proxy for activity pages. The visible route preview and full-screen map ask OpenStreetMap for tiles using the browser's normal cache and origin-only referrer. OpenStreetMap can see the client's IP address and approximate map area. The route itself is excluded from MCP, activity JSON downloads and logs. [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/)
 
 ## Upcoming Garmin workouts
 
