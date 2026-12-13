@@ -69,6 +69,7 @@ from .intelligence import (
 from .normalize import pace
 from .planner_preferences import training_profile
 from .records import EFFORTS_VERSION, garmin_records, personal_records, record_sport
+from .routes import Route
 from .sports import INDOOR_TYPES, stored_sport
 from .store import Store, open_store
 from .training import FRIEL_ZONE_LABELS, pace_zone_distribution
@@ -141,6 +142,7 @@ from .web_components import (
     health_chart,
     health_update_panel,
     heart_rate_ranges,
+    icon,
     kpi_strip,
     layout,
     measure,
@@ -5355,6 +5357,24 @@ def activity_split_section(
     return f'<section class="activity-detail-section"><h2>{heading}</h2>{listing}</section>'
 
 
+def activity_route_card(route: Route) -> str:
+    if not route:
+        return ""
+    coordinates = text(compact([[(lat, lon) for lat, lon, _ in segment] for segment in route]))
+    return f"""<section class="activity-route" data-activity-route="{coordinates}" aria-label="GPS-route" hidden>
+<div class="route-preview" aria-hidden="true"></div>
+<button type="button" class="secondary route-open" data-route-open aria-haspopup="dialog"
+aria-controls="activity-route-dialog" aria-label="Routekaart openen">⤢</button>
+<dialog class="route-dialog" id="activity-route-dialog" aria-labelledby="activity-route-title">
+<header class="route-controls"><h2 id="activity-route-title">GPS-route</h2>
+<button type="button" class="secondary" data-route-reset>Hele route</button>
+<form method="dialog"><button class="secondary" aria-label="Sluiten" autofocus>{icon("close", 20)}</button></form></header>
+<div class="route-interactive" role="region" aria-label="Interactieve routekaart"
+data-zoom-in="{text(translate("Inzoomen"))}" data-zoom-out="{text(translate("Uitzoomen"))}"></div>
+<div class="route-legend"><span>Start</span><span>Finish</span></div>
+</dialog></section>"""
+
+
 def activity_detail(
     activity: sqlite3.Row,
     zone: ZoneInfo,
@@ -5364,6 +5384,7 @@ def activity_detail(
     shortcut: str = "",
     analysis: dict[str, Any] | None = None,
     saved_analysis: str = "",
+    route: str = "",
 ) -> str:
     activity_id = activity["id"]
     title = activity_name(activity["kind"])
@@ -5490,11 +5511,12 @@ def activity_detail(
         title,
         f"""<article class="activity-detail"><a class="back" href="/activities">Alle activiteiten</a><div class="heading activity-hero"><div><h1>{text(title)}</h1>
 <p class="muted">{text(clock_time(start, zone))}</p>{shortcut}</div></div>
-{measurements}{saved_analysis}
+{route}{measurements}{saved_analysis}
 <details class="activity-actions"><summary>Activiteitopties</summary><div class="form-actions">
 <a class="button secondary" href="/activities/{activity_id}">Vernieuwen</a>
 <a class="button secondary" href="/health?date={parse_time(start).astimezone(zone).date().isoformat()}">Gezondheid op deze dag</a>{timeline_link(charts)}</div></details>
 {top_status}{warning}{training}{splits}{charts}{secondary}{recordings}{bottom_status}</article>""",
+        route_map=bool(route),
     )
 
 
@@ -5823,6 +5845,7 @@ def run_detail(
     saved_analysis: str = "",
     pace_reference: tuple[float, date, str] | None = None,
     splits: str = "",
+    route: str = "",
 ) -> str:
     run_id = payload["activity_id"]
     classification = classification or Classification()
@@ -5907,13 +5930,14 @@ def run_detail(
         title,
         f"""<article class="activity-detail"><a class="back" href="/activities">Alle activiteiten</a><div class="heading activity-hero"><div><h1>{text(title)}</h1>
 <p class="muted">{text(clock_time(start, zone))}</p>{classification_html}{shortcut}</div></div>
-{summary}{saved_analysis}
+{route}{summary}{saved_analysis}
 <details class="activity-actions"><summary>Activiteitopties</summary>
 <div class="form-actions"><a class="button secondary" href="/runs/{run_id}">Vernieuwen</a>
 <a class="button secondary" href="/health?date={parse_time(start).astimezone(zone).date().isoformat()}">Gezondheid op deze dag</a>
 <a class="button secondary" href="/runs/{run_id}.json">JSON downloaden</a>{timeline_link(charts)}</div></details>
 {warnings}{training}{splits}{charts}{secondary}{trend_view}{comparisons}{recording_table(payload)}
 <details class="panel"><summary>Importstatus en eerder trainingsvolume</summary>{import_status}{trend_note}{table(("Dagen", "Hardlooptrainingen", "Afstand", "Tijd"), history)}{comparison_view}<p class="muted">Garmin-activiteit {text(run_id)}</p></details></article>""",
+        route_map=bool(route),
     )
 
 
@@ -5921,6 +5945,13 @@ def run_detail(
 STATIC_ASSETS = {
     "dashboard.css": "text/css; charset=utf-8",
     "dashboard.js": "text/javascript; charset=utf-8",
+    "route-map.js": "text/javascript; charset=utf-8",
+    "vendor/leaflet/leaflet.css": "text/css; charset=utf-8",
+    "vendor/leaflet/leaflet.js": "text/javascript; charset=utf-8",
+    **{
+        f"vendor/leaflet/images/{name}.png": "image/png"
+        for name in ("layers", "layers-2x", "marker-icon", "marker-icon-2x", "marker-shadow")
+    },
     "manifest.webmanifest": "application/manifest+json",
     "icon.svg": "image/svg+xml",
     "apple-touch-icon.png": "image/png",
@@ -5988,6 +6019,7 @@ class Handler(BaseHTTPRequestHandler):
         status: HTTPStatus = HTTPStatus.OK,
         content_type: str = "text/html; charset=utf-8",
         headers: dict[str, str] | None = None,
+        route_tiles: bool = False,
     ) -> None:
         html = content_type.startswith("text/html")
         if isinstance(body, str):
@@ -6008,9 +6040,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         # Browsers send a null Origin for form POSTs under no-referrer.
         self.send_header("Referrer-Policy", "same-origin")
+        images = "'self' https://tile.openstreetmap.org" if route_tiles else "'self'"
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
+            f"default-src 'none'; style-src 'self'; script-src 'self'; img-src {images}; "
             "manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
         )
         for key, value in (headers or {}).items():
@@ -6346,6 +6379,11 @@ class Handler(BaseHTTPRequestHandler):
             chatgpt_analysis = (
                 store.activity_analysis(activity_id) if run is not None and not download else None
             )
+            route = (
+                activity_route_card(store.activity_route(activity_id))
+                if run is not None and not download
+                else ""
+            )
             previous = (
                 store.activities_between(run["started"] - 42 * 86400, run["started"])
                 if run is not None and not download
@@ -6457,7 +6495,9 @@ class Handler(BaseHTTPRequestHandler):
                         stored_analysis,
                         pace_reference,
                         split_view,
-                    )
+                        route,
+                    ),
+                    route_tiles=bool(route),
                 )
             else:
                 title = RUN_NAMES.get(run["kind"], "Hardlopen")
@@ -6475,8 +6515,10 @@ class Handler(BaseHTTPRequestHandler):
                         title,
                         f"""<article class="activity-detail"><a class="back" href="/activities">Alle activiteiten</a><div class="heading activity-hero">
 <div><h1>{text(title)}</h1><p class="muted">{text(clock_time(started, zone))} · Garmin-activiteit {activity_id}</p>{analysis_shortcut(chatgpt_analysis, zone)}</div>
-<a class="button secondary" href="/runs/{activity_id}">Vernieuwen</a></div>{summary}{stored_analysis}{status}{training}{secondary}</article>""",
-                    )
+<a class="button secondary" href="/runs/{activity_id}">Vernieuwen</a></div>{route}{summary}{stored_analysis}{status}{training}{secondary}</article>""",
+                        route_map=bool(route),
+                    ),
+                    route_tiles=bool(route),
                 )
 
     def show_week(self, value: str, sport: str = "") -> None:
@@ -6678,6 +6720,11 @@ class Handler(BaseHTTPRequestHandler):
             listing_error = store.meta("listing_error")
             garmin_retry_at = store.garmin_retry_at()
             analyses = store.training_analysis(activity_id) if activity is not None else None
+            route = (
+                activity_route_card(store.activity_route(activity_id))
+                if activity is not None
+                else ""
+            )
             chatgpt_analysis = (
                 store.activity_analysis(activity_id) if activity is not None else None
             )
@@ -6727,7 +6774,9 @@ class Handler(BaseHTTPRequestHandler):
                 analysis_shortcut(chatgpt_analysis, zone),
                 analyses,
                 saved_analysis,
-            )
+                route,
+            ),
+            route_tiles=bool(route),
         )
 
     def do_POST(self) -> None:

@@ -19,6 +19,7 @@ from typing import Any
 
 from .config import AppError, Config
 from .normalize import CYCLING_METRICS, ROWING_METRICS, Metrics, fit_metrics, number
+from .routes import Route, fit_position, recorded_route
 
 MAX_MESSAGES = 100_000
 MAX_LAPS = 2000
@@ -36,6 +37,7 @@ class FitRun:
     lap_step_indexes: list[int | None] = field(default_factory=list)
     elevations: list[tuple[float, float]] = field(default_factory=list)
     distances: list[tuple[float, float]] = field(default_factory=list)
+    route: Route = field(default_factory=list, repr=False)
 
 
 def unpack(data: bytes, limit: int) -> bytes:
@@ -178,6 +180,7 @@ def decode(data: bytes, *, running: bool = True, sport: str = "other") -> FitRun
     records: list[tuple[float, Metrics]] = []
     elevations: list[tuple[float, float]] = []
     distances: list[tuple[float, float]] = []
+    positions: list[tuple[float | None, tuple[float, float] | None]] = []
     events: list[tuple[float, bool]] = []
     workout = False
     count = 0
@@ -199,7 +202,14 @@ def decode(data: bytes, *, running: bool = True, sport: str = "other") -> FitRun
             laps.append((start, fit_metrics(message, summary=True, running=running, sport=sport)))
             index = message.get("wkt_step_index")
             lap_step_indexes.append(index if type(index) is int and 0 <= index < 4096 else None)
-        elif kind == 20 and (when := timestamp(message.get("timestamp"))) is not None:
+        elif kind == 20:
+            when = timestamp(message.get("timestamp"))
+            positions.append(
+                (when, fit_position(message.get("position_lat"), message.get("position_long")))
+            )
+            if when is None:
+                message.clear()
+                return
             records.append(
                 (when, fit_metrics(message, summary=False, running=running, sport=sport))
             )
@@ -242,7 +252,16 @@ def decode(data: bytes, *, running: bool = True, sport: str = "other") -> FitRun
     if not all(key in summary for key in ("elapsed_s", "timer_s")):
         raise AppError("fit_invalid")
     return FitRun(
-        start, summary, laps, records, events, workout, lap_step_indexes, elevations, distances
+        start,
+        summary,
+        laps,
+        records,
+        events,
+        workout,
+        lap_step_indexes,
+        elevations,
+        distances,
+        recorded_route(positions, start, summary["elapsed_s"], events, sport=recorded_sport),
     )
 
 

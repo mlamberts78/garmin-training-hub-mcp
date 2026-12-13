@@ -78,9 +78,13 @@ All examples use synthetic data. Select an image to open it at full size.
 
 [View a structured workout with step targets and estimated distance](docs/screenshots/workout-en.png).
 
+[View an outdoor cycling activity with a GPS route preview](docs/screenshots/activity-route-desktop-en.png).
+
 ### Small screens
 
 On phones, the bottom navigation provides quick access to the Dashboard, Calendar, Activities, and Health. Open **More** for the other pages and the language. Use a period shortcut, or open **More** in the period control for longer periods, the calendar, and custom dates. Slide a finger across a chart to read individual values; linked charts show the selected date once. The button at the top right switches between light and dark mode.
+
+[View a run and its GPS route on a phone](docs/screenshots/activity-route-mobile-en.png). Both route screenshots use synthetic tracks.
 
 | Dashboard | Calendar |
 | --- | --- |

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -26,6 +26,7 @@ def synthetic_fit(
     workout_laps: bool = False,
     summary_fields: dict | None = None,
     record_fields: dict | None = None,
+    position: Callable[[int], dict[str, int | None]] | None = None,
 ) -> bytes:
     encoder = Encoder()
     encoder.on_mesg(
@@ -64,6 +65,8 @@ def synthetic_fit(
         if not pauses or n != 50:
             readings["heart_rate"] = 140 if n < seconds / 2 else 150
         readings.update(record_fields or {})
+        if position is not None:
+            readings.update(position(n))
         encoder.on_mesg(20, readings)
     finish = start + timedelta(seconds=seconds)
     encoder.on_mesg(21, {"timestamp": finish, "event": "timer", "event_type": "stop_all"})

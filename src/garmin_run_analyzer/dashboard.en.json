@@ -1,4 +1,11 @@
 {
+  "GPS-route": "GPS route",
+  "Routekaart openen": "Open route map",
+  "Hele route": "Fit route",
+  "Interactieve routekaart": "Interactive route map",
+  "Inzoomen": "Zoom in",
+  "Uitzoomen": "Zoom out",
+  "Sluiten": "Close",
   "{0} dagen": "{0} days",
   "Laatste 6 maanden · {0}": "Last 6 months · {0}",
   "Laatste 12 maanden · {0}": "Last 12 months · {0}",

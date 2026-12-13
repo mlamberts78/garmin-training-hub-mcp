@@ -220,6 +220,14 @@ class Worker:
             else "running",
         )
 
+    def save_route_failure(self, activity_id: int, code: str, now: float) -> None:
+        retry = (
+            now + ANALYSIS_RETRY_SECONDS
+            if temporary_error(code) or code in {"fit_timeout", "fit_worker_failed"}
+            else None
+        )
+        self.store.save_route(activity_id, [], error=code, retry_at=retry)
+
     def imports(self, now: float, priority_ids: tuple[int, ...] = ()) -> bool:
         if self.store.garmin_retry_at() > now:
             return False
@@ -297,6 +305,10 @@ class Worker:
                 warnings.append("fit_unavailable")
                 checked["recording"] = exc.code
             with self.store.db:
+                if fit is not None:
+                    self.store.save_route(activity.id, fit.route)
+                elif failure[0] == "fit" and failure[1]:
+                    self.save_route_failure(activity.id, failure[1], self.clock().timestamp())
                 if isinstance(activity, Run):
                     self.store.finish(
                         activity.id,
@@ -478,6 +490,11 @@ class Worker:
         missing_distance = running and not zones_only and "distance_recording" not in report
         if fit is None and (saved_histogram is None or unmatched or missing_distance):
             fit = fetch("recording", lambda: self.fetch_fit(activity))
+            with self.store.db:
+                if fit is not None:
+                    self.store.save_route(activity.id, fit.route)
+                elif error := errors.get("recording"):
+                    self.save_route_failure(activity.id, error, now.timestamp())
         timer: float | None
         if fit is not None:
             histogram = heart_rate_time(fit)
@@ -987,7 +1004,7 @@ class Worker:
         """Complete one bounded step of the historical training analysis backfill."""
         self.analysis_retry_at = 0.0
         now = self.clock().timestamp()
-        if self.store.meta("listing_error") in GARMIN_IMPORT_BLOCKERS:
+        if self.store.meta("listing_error") in GARMIN_IMPORT_BLOCKERS | ARCHIVE_STOP_ERRORS:
             return  # The next successful poll clears the Garmin block.
         if (retry := self.store.garmin_retry_at()) > now:
             self.analysis_retry_at = retry
@@ -1011,13 +1028,43 @@ class Worker:
             if not self.analyze(activity, json.loads(summary["metrics"] or "{}")):
                 self.analysis_retry_at = self.store.garmin_retry_at()
                 return
+        elif row := self.store.next_route(now):
+            self.backfill_route(row["id"], running=bool(row["is_run"]))
         else:
             return
-        if self.store.meta("listing_error") in GARMIN_IMPORT_BLOCKERS:
+        if self.store.meta("listing_error") in GARMIN_IMPORT_BLOCKERS | ARCHIVE_STOP_ERRORS:
             return  # An import hit an authentication or rate limit block.
         self.analysis_retry_at = max(
             self.store.garmin_retry_at(), self.clock().timestamp() + ARCHIVE_STEP_SECONDS
         )
+
+    def backfill_route(self, activity_id: int, *, running: bool) -> None:
+        row = (
+            self.store.run_state(activity_id)
+            if running
+            else self.store.activity_summary(activity_id)
+        )
+        if row is None:
+            return
+        try:
+            self.wait(0)
+            fit = self.fetch_fit(activity_from_row(row, running=running))
+        except AppError as exc:
+            now = self.clock().timestamp()
+            with self.store.db:
+                if (
+                    exc.status in {401, 403, 429}
+                    or exc.retry_after
+                    or exc.code in ANALYSIS_BLOCKERS
+                ):
+                    self.store.defer_garmin(now, exc)
+                    if self.store.garmin_retry_at() <= now:
+                        self.store.set_meta("listing_error", exc.code)
+                    return
+                self.save_route_failure(activity_id, exc.code, now)
+        else:
+            with self.store.db:
+                self.store.save_route(activity_id, fit.route)
 
     def update_efforts(self, limit: int = EFFORT_BATCH) -> int:
         """Cache best efforts for new or corrected recordings; no Garmin request is needed."""

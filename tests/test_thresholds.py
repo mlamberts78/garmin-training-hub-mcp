@@ -191,7 +191,8 @@ def test_upgrade_discards_only_local_threshold_cache_and_keeps_garmin_and_endura
     with open_store(tmp_path, write=True) as store, store.db:
         store.set_meta("local_running_thresholds", compact({"history": {"lt1": {}, "lt2": {}}}))
         store.set_meta(f"workouts_{THRESHOLD_META}", compact(saved))
-        store.db.execute(f"PRAGMA user_version={len(MIGRATIONS) - 1}")
+        version = MIGRATIONS.index("DELETE FROM meta WHERE key = 'local_running_thresholds';")
+        store.db.execute(f"PRAGMA user_version={version}")
         activity = store.run_payload(91)
         analysis = store.training_analysis(91)
     with open_store(tmp_path, write=True) as store:

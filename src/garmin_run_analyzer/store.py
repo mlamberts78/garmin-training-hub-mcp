@@ -12,6 +12,7 @@ from .config import AppError
 from .garmin import Activity, Run
 from .normalize import TRAINING_METRICS, Metrics
 from .payload import ACTIVITY_METRICS_VERSION, refresh_activity_type
+from .routes import Route
 from .sports import ENRICHED_SPORTS, SPORT_TYPES
 from .util import atomic_write, compact, iso_timestamp
 
@@ -209,6 +210,14 @@ MIGRATIONS = (
     );
     """,
     "DELETE FROM meta WHERE key = 'local_running_thresholds';",
+    """
+    CREATE TABLE IF NOT EXISTS activity_routes (
+        activity_id INTEGER PRIMARY KEY,
+        route TEXT,
+        error TEXT,
+        retry_at REAL
+    );
+    """,
 )
 
 SUMMARY_ONLY = (
@@ -845,6 +854,38 @@ class Store:
         ).fetchone()
         return row
 
+    def save_route(
+        self,
+        activity_id: int,
+        route: Route,
+        *,
+        error: str | None = None,
+        retry_at: float | None = None,
+    ) -> None:
+        self.db.execute(
+            """INSERT INTO activity_routes (activity_id, route, error, retry_at) VALUES (?, ?, ?, ?)
+               ON CONFLICT(activity_id) DO UPDATE SET
+                   route=excluded.route, error=excluded.error, retry_at=excluded.retry_at
+               WHERE activity_routes.route IS NULL
+                   OR (excluded.route IS NOT NULL AND activity_routes.route!=excluded.route)""",
+            (activity_id, compact(route) if route else None, error, retry_at),
+        )
+
+    def activity_route(self, activity_id: int) -> Route:
+        row = self.db.execute(
+            "SELECT route FROM activity_routes WHERE activity_id=?", (activity_id,)
+        ).fetchone()
+        return json.loads(row["route"]) if row and row["route"] else []
+
+    def next_route(self, now: float) -> sqlite3.Row | None:
+        return self.db.execute(
+            f"""SELECT sessions.id, sessions.is_run FROM ({ANALYZABLE}) AS sessions
+                LEFT JOIN activity_routes AS routes ON routes.activity_id=sessions.id
+                WHERE sessions.imported AND (routes.activity_id IS NULL OR routes.retry_at <= ?)
+                ORDER BY sessions.started DESC, sessions.id DESC LIMIT 1""",
+            (now,),
+        ).fetchone()
+
     def analysis_progress(self) -> dict[str, Any]:
         total, complete, failed, retry_at = self.db.execute(
             f"""SELECT count(*),
@@ -1090,6 +1131,11 @@ class Store:
             self.db.execute(
                 """DELETE FROM activity_efforts WHERE activity_id NOT IN (
                        SELECT id FROM activities WHERE kind!='pruned' AND payload IS NOT NULL
+                       UNION ALL SELECT id FROM other_activities)"""
+            )
+            self.db.execute(
+                """DELETE FROM activity_routes WHERE activity_id NOT IN (
+                       SELECT id FROM activities WHERE kind!='pruned'
                        UNION ALL SELECT id FROM other_activities)"""
             )
 

@@ -1098,6 +1098,33 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
 }
 
 .activity-hero { margin-block: .4rem 1rem; }
+.activity-route { position: relative; isolation: isolate; margin: 0 0 .75rem; }
+.activity-route .leaflet-container {
+  background-color: var(--inset);
+  background-image: linear-gradient(var(--border-strong) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border-strong) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+.route-preview { height: clamp(11rem, 26vw, 18rem); border: 1px solid var(--border); border-radius: var(--radius); pointer-events: none; }
+.route-open { position: absolute; z-index: 500; inset: .65rem .65rem auto auto; width: 44px; height: 44px; padding: 0; font-size: 1.4rem; }
+.route-dialog {
+  position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; height: 100dvh; max-height: none;
+  margin: 0; border: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--panel); color: var(--ink);
+}
+.route-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+body:has(.route-dialog[open]) { overflow: hidden; }
+.route-controls, .route-legend { display: flex; align-items: center; gap: .6rem; padding: .5rem .85rem; }
+.route-controls h2 { margin: 0 auto 0 0; }
+.route-controls button { min-height: 44px; }
+.route-controls form button { display: grid; place-items: center; width: 44px; padding: 0; }
+.route-interactive { min-width: 0; }
+.route-finish, .route-legend span::before { box-sizing: border-box; background: #15241d; border: 2px solid #fff; }
+.route-legend span { display: inline-flex; gap: .25rem; align-items: center; font-size: .82rem; }
+.route-legend span::before { content: ""; width: .8rem; height: .8rem; box-shadow: 0 0 0 1px var(--border-strong); }
+.route-legend span:first-child::before { background: #168a58; border-radius: 50%; }
+[data-theme="dark"] .route-interactive .leaflet-tile-pane { filter: brightness(.76) saturate(.75); }
 .activity-actions { margin-bottom: .8rem; }
 .activity-actions .form-actions { justify-content: flex-start; gap: .45rem; }
 .activity-kpis {

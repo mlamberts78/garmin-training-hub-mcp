@@ -852,7 +852,7 @@ def icon(name: str, size: int = 18) -> str:
     )
 
 
-def layout(title: str, body: str, *, section: str = "") -> str:
+def layout(title: str, body: str, *, section: str = "", route_map: bool = False) -> str:
     section = section or {
         "Dashboard": "/",
         "Trainingsoverzicht": "/summary",
@@ -898,6 +898,12 @@ def layout(title: str, body: str, *, section: str = "") -> str:
         f"{' aria-current=true' if code == selected else ''}>{name}</a>"
         for code, name, _ in choices
     )
+    map_styles = '<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">' if route_map else ""
+    map_scripts = (
+        '<script src="/vendor/leaflet/leaflet.js" defer></script><script src="/route-map.js" defer></script>'
+        if route_map
+        else ""
+    )
     return f"""<!doctype html>
 <html lang="{selected}" data-theme="{chosen}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -909,7 +915,7 @@ def layout(title: str, body: str, *, section: str = "") -> str:
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Training Hub">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/dashboard.css"></head>
+{map_styles}<link rel="stylesheet" href="/dashboard.css"></head>
 <body><a class="skip" href="#main">Naar de inhoud</a><div class="workspace">
 <button class="nav-scrim" type="button" data-navigation-close hidden aria-label="Navigatie sluiten"></button>
 <aside id="main-navigation" class="sidebar"><div class="sidebar-head">
@@ -923,7 +929,7 @@ def layout(title: str, body: str, *, section: str = "") -> str:
 <main id="main" class="content{repeated}" tabindex="-1">{body}</main>
 <footer class="main-footer">Gegevens van Garmin.</footer></div>
 <nav class="mobile-nav" aria-label="Snelle navigatie">{tabs}<button type="button" data-navigation-open aria-controls="main-navigation" aria-expanded="false"{more}>{icon("more", 22)}<span>Meer</span></button></nav>
-</div><script src="/dashboard.js" defer></script></body></html>"""
+</div><script src="/dashboard.js" defer></script>{map_scripts}</body></html>"""
 
 
 def table(headers: tuple[str, ...], rows: Sequence[tuple[str, ...]]) -> str:
