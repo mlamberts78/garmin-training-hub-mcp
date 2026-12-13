@@ -108,3 +108,16 @@ Seven paired samples held the existing worker lock during a mock FIT download wi
 | Complete mock route step | 364.43 | 359.22 |
 
 The read-only page and stored MCP report remained available during the route download. The live MCP request returned the cached activity with the worker-lock warning. A second worker still had to wait for the lock. The route backfill schedule, Garmin retry handling and lazy map loading remain as before. The mock wait does not estimate Garmin network latency in production.
+
+## Dashboard activity and layout comparison
+
+The baseline was commit `07b7a8f`. Both versions used the same Windows Python environment and local HTTP handler with a fixed clock on 13 December 2026. Each run seeded 1,092 synthetic activities over 156 weeks, 42 days of health summaries, four linked runs this week, a future workout, two saved updates and a mocked Garmin event snapshot. The calendar feed was disabled. Each language had eight warm-up requests followed by 60 measured requests. The existing System monitor recorded server time, SQL reads and HTML size. P95 is the 57th ordered sample.
+
+| Language | Version | Median (ms) | P95 (ms) | Median reads | Median HTML (bytes) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Dutch | Before | 31.06 | 36.18 | 63 | 23,532 |
+| Dutch | After | 26.95 | 30.70 | 49 | 24,029 |
+| English | Before | 36.03 | 39.36 | 63 | 23,467 |
+| English | After | 31.24 | 36.33 | 49 | 24,004 |
+
+Today reuses weekly workout matches and the activities loaded for the charts. Saved analysis links use one lookup for all displayed activity IDs. The new response includes an upcoming workout and slightly more HTML. These timings describe the offline fixture and exclude network latency and browser rendering.

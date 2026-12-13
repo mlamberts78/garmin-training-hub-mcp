@@ -69,6 +69,7 @@ from .intelligence import (
 )
 from .normalize import pace
 from .planner_preferences import training_profile
+from .planner_review import review_period
 from .records import EFFORTS_VERSION, garmin_records, personal_records, record_sport
 from .routes import Route
 from .sports import INDOOR_TYPES, stored_sport
@@ -3214,56 +3215,115 @@ def volume_comparison(
     return f'<p class="insight">{change} dan in de voorafgaande vergelijkbare periode.</p>'
 
 
-def latest_activity_panel(
-    latest: sqlite3.Row | None,
-    zone: ZoneInfo,
-    training: dict[str, Any] | None,
-    analysed: bool,
-    run_state: sqlite3.Row | None = None,
-) -> str:
-    """Show the most recent stored activity of any sport with its key measurements."""
-    if latest is None:
-        content = '<p class="muted">Er is nog geen activiteit opgeslagen.</p>'
-    else:
-        sport = stored_sport(latest)
-        metrics = json.loads(latest["metrics"] or "{}")
-        when = datetime.fromtimestamp(latest["started"], zone)
-        href = f"/{'runs' if latest['is_run'] else 'activities'}/{latest['id']}"
-        name = text(activity_name(latest["kind"]))
-        title = f'<a href="{href}">{name}</a>'
-        quality = ""
-        if latest["is_run"]:
-            kind = classify(latest["kind"], metrics, training)
-            title = f'<a href="{href}">{CLASSIFICATIONS[kind.kind]}</a> · {name}'
-            quality = run_quality(run_state) if run_state is not None else ""
-        items = [(label, value, "") for label, value in activity_measurements(sport, metrics)]
-        if sport == "cycling" and (cadence := metrics.get("cycling_cadence_rpm")) is not None:
-            items.append(("Cadans", measure(cadence, "rpm"), ""))
-        if (load := metrics.get("activity_training_load")) is not None:
-            items.append(("Belasting", measure(load, "", 1), "Garmin-punten"))
-        content = (
-            f'<p class="insight">{title} · {short_date(when.date(), utcnow().astimezone(zone).date())}'
-            + (analysis_link(href) if analysed else "")
-            + "</p>"
-            + (
-                f'<p class="muted chart-note">{quality}</p>'
-                if quality and quality != "Volledig rapport"
-                else ""
-            )
-            + (kpi_strip(items) if items else '<p class="muted">Geen metingen beschikbaar.</p>')
+def dashboard_readings(sport: str, metrics: dict[str, Any]) -> str:
+    values = activity_measurements(sport, metrics)
+    if sport in {"running", "rowing"} and (power := metrics.get("power_w")) is not None:
+        values.append(("Vermogen", measure(power, "W")))
+    if sport in {"cycling", "running"}:
+        cadence_key, unit = (
+            ("cycling_cadence_rpm", "rpm") if sport == "cycling" else ("cadence_spm", "spm")
         )
-    return f'<section class="panel athlete-latest"><h2>Laatste activiteit</h2>{content}</section>'
+        if (cadence := metrics.get(cadence_key)) is not None:
+            values.append(("Cadans", measure(cadence, unit)))
+    if (load := metrics.get("activity_training_load")) is not None:
+        values.append(("Belasting", measure(load, "", 1)))
+    return " ".join(
+        f"<span><small>{label}</small> {reading_html(value)}</span>" for label, value in values
+    )
+
+
+def dashboard_activities(
+    store: Store,
+    recent: list[sqlite3.Row],
+    plans: list[workout_web.DashboardWorkout],
+    zone: ZoneInfo,
+    today: date,
+    report: dict[str, Any] | None,
+) -> tuple[dict[int, str], str]:
+    """Render each recorded activity once, including sessions linked across midnight."""
+    linked = {
+        plan.activity_id
+        for plan in plans
+        if plan.day == today.isoformat() and plan.activity_id is not None
+    }
+    midnight = datetime.combine(today, time.min, zone).timestamp()
+    latest = (
+        recent[0] if recent else next(iter(store.recent_activities(1, 0, include_other=True)), None)
+    )
+    selected = {
+        row["id"]: row for row in recent if row["started"] >= midnight or row["id"] in linked
+    }
+    if latest is not None:
+        selected.setdefault(latest["id"], latest)
+    for identifier in linked - selected.keys():
+        row = store.run_state(identifier) or store.activity_summary(identifier)
+        if row is not None:
+            selected[identifier] = row
+    analysed = store.activity_analysis_ids(set(selected))
+    additional = {key for key, row in selected.items() if row["started"] >= midnight} - linked
+    if report and additional:
+        additional.difference_update(item["activity_id"] for item in report["workouts"])
+        marks = ",".join("?" for _ in additional)
+        if marks:
+            reserved = store.db.execute(
+                f"""SELECT activity_id FROM training_associations WHERE activity_id IN ({marks})
+                    UNION SELECT activity_id FROM training_local_associations WHERE activity_id IN ({marks})""",
+                (*additional, *additional),
+            )
+            additional.difference_update(row[0] for row in reserved)
+
+    results = {}
+    previous = ""
+    for identifier, row in selected.items():
+        columns = row.keys()
+        running = bool(row["is_run"]) if "is_run" in columns else "exported" in columns
+        sport = stored_sport(row, is_run=running)
+        metrics = json.loads(row["metrics"] or "{}")
+        when = datetime.fromtimestamp(row["started"], zone).date()
+        earlier = when != today and identifier not in linked
+        path = f"/{'runs' if running else 'activities'}/{identifier}"
+        title = text(activity_name(row["kind"]))
+        summary = f'<a href="{path}">{title}</a>'
+        if identifier in analysed:
+            summary += analysis_link(path)
+        if when != today:
+            summary += f" · {short_date(when, today)}"
+        if identifier not in linked and not earlier:
+            label = (
+                "Uitgevoerd · extra activiteit"
+                if report and identifier in additional
+                else "Uitgevoerd"
+            )
+            summary += " " + workout_web.status_label("completed", label)
+        if running:
+            if identifier not in linked:
+                training = (
+                    row_run_analysis(row)
+                    if "workouts" in columns
+                    else store.training_analysis(identifier)
+                )
+                category = classify(row["kind"], metrics, training)
+                summary += f" · <span>{CLASSIFICATIONS[category.kind]}</span>"
+            state = row if "exported" in columns else store.run_state(identifier)
+            if state is not None and (quality := run_quality(state)) != "Volledig rapport":
+                summary += f' · <span class="muted">{quality}</span>'
+        readings = dashboard_readings(sport, metrics)
+        if earlier:
+            previous = f'<div class="previous-activity"><h3>Laatste activiteit</h3><p>{summary}</p><p>{readings or "Geen metingen beschikbaar."}</p></div>'
+        else:
+            results[identifier] = (
+                f'<p class="recorded">{summary}</p><p class="recorded-values">{readings or "Geen metingen beschikbaar."}</p>'
+            )
+    return results, previous
 
 
 def athlete_dashboard(
     config: Config,
-    upcoming: str,
+    calendar: CalendarFeed,
     queued: bool,
-    today_view: str = "",
+    workouts: WorkoutManager,
     *,
     csrf: str,
-    events_view: str = "",
-    week_view: str = "",
 ) -> str:
     zone = ZoneInfo(config.timezone)
     now = utcnow().astimezone(zone)
@@ -3273,10 +3333,33 @@ def athlete_dashboard(
     coverage: list[tuple[float, float]] = []
     recent: list[sqlite3.Row] = []
     daily: dict[date, dict[str, Any]] = {}
-    latest = None
-    latest_analysis = None
-    run_state = None
-    analysed = False
+    enabled = config.workouts.enabled and not config.workouts.error
+    plan_day = workouts.today() if enabled else today
+    report = None
+    plans: list[workout_web.DashboardWorkout] = []
+    results: dict[int, str] = {}
+    previous = week_view = events_view = notices = state = ""
+    unavailable = '<p class="muted">De training van vandaag kan nu niet worden geladen.</p>'
+    if enabled:
+        try:
+            notices, events_view = workout_web.dashboard_events(workouts)
+        except (AppError, OSError, sqlite3.Error, ValueError) as exc:
+            LOG.warning("dashboard events unavailable (%s)", operational_error_code(exc))
+            events_view = '<p class="muted"><a href="/planner/events">Alle evenementen</a></p>'
+        try:
+            start, stop = period_bounds("week", plan_day)
+            report = review_period(workouts, start, stop - timedelta(days=1))
+            week_view = workout_web.dashboard_training_week(plan_day, report)
+        except (AppError, OSError, sqlite3.Error, ValueError) as exc:
+            LOG.warning("dashboard training unavailable (%s)", operational_error_code(exc))
+            state = unavailable
+        try:
+            plans = workout_web.dashboard_workouts(workouts, plan_day, report)
+        except (AppError, OSError, sqlite3.Error, ValueError) as exc:
+            LOG.warning(
+                "dashboard workout definitions unavailable (%s)", operational_error_code(exc)
+            )
+            state = unavailable
     update, relation = None, ""
     health_update = None
     fitness = ""
@@ -3289,14 +3372,9 @@ def athlete_dashboard(
                     store, config.timezone, previous_date(today, 41), today, series=False
                 )
             )
-            # Rows are ordered newest first across all sports.
-            latest = recent[0] if recent else None
-            latest = latest or next(iter(store.recent_activities(1, 0, include_other=True)), None)
-            if latest is not None:
-                if latest["is_run"]:
-                    latest_analysis = store.training_analysis(latest["id"])
-                    run_state = store.run_state(latest["id"])
-                analysed = bool(store.activity_analysis_ids({latest["id"]}))
+            results, previous = dashboard_activities(
+                store, recent, plans, workouts.zone if enabled else zone, plan_day, report
+            )
             update, relation = store.applicable_coaching_update(today)
             health_update = store.latest_health_update(today)
             primary = primary_fitness_sport(store)
@@ -3316,10 +3394,32 @@ def athlete_dashboard(
         runs, metres, _ = running_totals([row for row in recent if row["started"] >= monday])
         if metres is not None and all("distance_m" in run for run in runs):
             week_view = workout_web.training_week_panel(today, metres)
-    updates = coaching_update_panel(
-        update, zone, calendar_link=True, relation=relation, compact=True
+    if enabled and not state:
+        try:
+            state = workout_web.today_state(
+                workouts,
+                plan_day,
+                bool(results) or any(plan.day == plan_day.isoformat() for plan in plans),
+            )
+        except (AppError, OSError, sqlite3.Error, ValueError) as exc:
+            LOG.warning("dashboard preferences unavailable (%s)", operational_error_code(exc))
+            state = unavailable
+    today_view = workout_web.today_panel(
+        plan_day, plans, results, previous, state, notices, enabled
     )
-    updates += health_update_panel(health_update, zone, compact=True)
+    upcoming = workout_web.upcoming_panel(plans, plan_day)
+    if config.calendar_url and (plans or notices):
+        # The legacy calendar has titles and dates only. Keep it accessible separately
+        # rather than guessing which records match a managed workout or event.
+        upcoming += '<p class="feed-link"><a href="/summary#garmin-calendar">Geplande Garmin-trainingen</a></p>'
+    elif config.calendar_url:
+        feed = calendar.upcoming()
+        if feed["entries"] or feed["status"] in {"stale", "unavailable"}:
+            upcoming = planned_workouts(feed)
+    updates = coaching_update_panel(
+        update, zone, calendar_link=True, relation=relation, collapsible=True
+    )
+    updates += health_update_panel(health_update, zone, collapsible=True)
     if updates:
         updates = f'<div class="updates-grid">{updates}</div>'
     queued = queued or any((config.data / name).is_file() for name in (SYNC_REQUEST, SYNC_CLAIM))
@@ -3335,13 +3435,12 @@ def athlete_dashboard(
         "Dashboard",
         f"""<div class="heading page-intro"><div><h1>Dashboard</h1>
 <p class="muted">{text(weekday_name(today).capitalize())} {display_date(today)}</p></div></div>{feedback}
-<h2 class="group-label dashboard-current-label">Actueel</h2>
 <div class="dashboard-overview">{today_view}
 <section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today, show_trends=True, compact=True)}</section>
-{week_view}{latest_activity_panel(latest, zone, latest_analysis, analysed, run_state)}{events_view}</div>
+{week_view}</div>
 <section class="panel development"><div class="heading"><h2>Trainingsontwikkeling <span class="muted">· afgelopen 12 weken</span></h2>
 <a href="/performance">Naar prestaties</a></div>{weekly_charts(recent, now, coverage=coverage)}</section>
-{fitness_row}{updates}{upcoming}""",
+{fitness_row}{upcoming}{updates}{events_view}""",
     )
 
 
@@ -4444,7 +4543,7 @@ def planned_workouts(report: dict[str, Any]) -> str:
     )
     dates = f"{first} t/m {last}"
     entries = table(("Datum", "Training of evenement"), rows) if rows else ""
-    return f'<section class="panel"><div class="heading"><h2>Geplande Garmin-trainingen</h2><a href="/planner">Naar agenda</a></div><p class="muted">{text(dates)}</p>{entries}{note}</section>'
+    return f'<section class="panel" id="garmin-calendar"><div class="heading"><h2>Geplande Garmin-trainingen</h2><a href="/planner">Naar agenda</a></div><p class="muted">{text(dates)}</p>{entries}{note}</section>'
 
 
 def period_detail(
@@ -6295,39 +6394,13 @@ class Handler(BaseHTTPRequestHandler):
                 query = parse_qs(route.query)
                 if route.path == "/" and not {"page", "size", "quality"}.intersection(query):
                     config = self.server.config
-                    upcoming = (
-                        planned_workouts(self.server.calendar.upcoming())
-                        if config.calendar_url
-                        else ""
-                    )
-                    workouts = self.server.workouts
-                    try:
-                        today_view = workout_web.today_panel(workouts)
-                    except (AppError, OSError, sqlite3.Error, ValueError) as exc:
-                        LOG.warning(
-                            "dashboard today panel unavailable (%s)", operational_error_code(exc)
-                        )
-                        today_view = (
-                            '<section class="panel today-training"><h2>Vandaag</h2>'
-                            '<p class="muted">De training van vandaag kan nu niet worden geladen. '
-                            '<a href="/planner">Open de agenda</a>.</p></section>'
-                        )
-                    try:
-                        week_view = workout_web.dashboard_training_week(workouts)
-                    except (AppError, OSError, sqlite3.Error, ValueError) as exc:
-                        LOG.warning(
-                            "dashboard progress unavailable (%s)", operational_error_code(exc)
-                        )
-                        week_view = ""
                     self.reply(
                         athlete_dashboard(
                             config,
-                            upcoming,
+                            self.server.calendar,
                             query.get("sync") == ["queued"],
-                            today_view,
+                            self.server.workouts,
                             csrf=self.server.csrf,
-                            events_view=workout_web.next_event_panel(workouts),
-                            week_view=week_view,
                         )
                     )
                     return

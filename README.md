@@ -2,7 +2,7 @@
 
 Garmin Training Hub is a self-hosted Garmin MCP server and training dashboard for one athlete. It brings activities, health and recovery, performance trends, race goals, and workouts into one place. Use it alongside Garmin Connect to compare training over time, understand a session in the context of your recovery, and review what you planned against what you did.
 
-![Garmin Training Hub dashboard with today's training, recovery, current week and twelve weeks of training trends](docs/screenshots/dashboard-en.png)
+![Dashboard with recorded and planned training, recovery, weekly trends, fitness, upcoming workouts and saved updates](docs/screenshots/dashboard-en.png)
 
 *Dashboard with synthetic activity and health data. The interface is available in English and Dutch.*
 
@@ -90,7 +90,7 @@ The back button in the header returns to the previous Training Hub page with its
 
 | Dashboard | Calendar |
 | --- | --- |
-| [![Mobile dashboard with today's workout, recovery trends, and running progress this week](docs/screenshots/dashboard-mobile-en.png)](docs/screenshots/dashboard-mobile-en.png) | [![Mobile calendar with a tappable strip of weekdays, activity summaries, and completion marks](docs/screenshots/calendar-mobile-en.png)](docs/screenshots/calendar-mobile-en.png) |
+| [![Mobile dashboard with actual results and planned targets in Today, recovery and weekly training progress](docs/screenshots/dashboard-mobile-en.png)](docs/screenshots/dashboard-mobile-en.png) | [![Mobile calendar with a tappable strip of weekdays, activity summaries, and completion marks](docs/screenshots/calendar-mobile-en.png)](docs/screenshots/calendar-mobile-en.png) |
 
 | Performance | Health in light mode |
 | --- | --- |

@@ -17,7 +17,6 @@ from garmin_run_analyzer.web_components import (
     HISTORY_PERIODS,
     display_range,
     layout,
-    markdown_preview,
     period_bounds,
     period_picker,
     reading_html,
@@ -126,23 +125,6 @@ def test_phone_shell_keeps_one_title_and_moves_the_language_choice_to_the_sheet(
     assert 'class="content title-in-topbar"' in detail
     assert '<strong class="desktop-page-title">Activiteiten</strong>' in detail
     assert '<strong class="mobile-page-title">Hardlopen</strong>' in detail
-
-
-def test_previews_never_end_with_a_heading_and_keep_the_complete_markdown():
-    markdown = (
-        "## Week focus\n\n"
-        + "A short paragraph about the week. " * 6
-        + "\n\n## Status so far\n\n"
-        + "- Done: intervals\n- Done: tempo\n\n"
-        + "## Looking ahead\n\nRest on Friday.\n"
-    )
-    head, rest = markdown_preview(markdown, 240)
-    assert head + rest == markdown and rest
-    assert not head.rstrip().splitlines()[-1].startswith("#")
-    assert rest.startswith("## Status so far")
-    # A preview that would only hold a heading still starts with its first paragraph.
-    head, rest = markdown_preview("# Title\n\n" + "Long paragraph. " * 40 + "\n\nMore.\n", 10)
-    assert head.startswith("# Title") and "Long paragraph" in head and rest.strip() == "More."
 
 
 def test_phone_shows_dashboard_trends_and_lists_activities_as_rows(tmp_path, monkeypatch):

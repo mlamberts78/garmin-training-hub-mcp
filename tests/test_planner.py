@@ -1349,6 +1349,8 @@ def test_dashboard_shows_todays_workouts_and_distinct_garmin_events(tmp_path, mo
         assert escape(f"/planner/workout?id={remote['workout_id']}") in top
         assert "Indoor rowing" in top and "Alleen lokaal" in top and "Doel 2:00 /500 m" in top
         assert escape(f"/planner/local-workout?id={local}") in top
+        assert "Synthetic 10 Miles" not in top
+        top = page.split('class="panel dashboard-events"', 1)[1]
         assert "Eerstvolgend · Primair in Garmin" in top
         assert top.count("Synthetic 10 Miles") == 1 and "Synthetic Marathon" not in top
         assert "2 januari 2027 · Hardlopen · 16,09 km · over 31 dagen · 4 wk" in re.sub(
@@ -1567,9 +1569,14 @@ def test_dashboard_keeps_rendering_when_todays_training_cannot_be_loaded(tmp_pat
     def unavailable(*_):
         raise AppError("workout_status_unavailable")
 
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.discover(Run(32, "running", NOW - timedelta(hours=1), {}), NOW.timestamp())
+    service.submit_workout("create_schedule", indoor("rowing", service.today().isoformat()))
     monkeypatch.setattr(service, "completed", unavailable)
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
         status, _, page = request(server, "/")
     assert status == 200 and "kan nu niet worden geladen" in page
+    assert page.count('href="/runs/32"') == 1 and "Geen metingen beschikbaar." in page
+    assert "Indoor rowing" in page and "Alleen lokaal" in page
     assert "<h2>Herstel</h2>" in page and "<h2>Evenementen</h2>" in page

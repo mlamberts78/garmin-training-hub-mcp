@@ -12,13 +12,19 @@ Charts show daily values for periods up to about a year, weekly values up to abo
 
 ## Review today's training
 
-Start on **Dashboard** for today's scheduled and completed training, the latest activity across sports, upcoming events, recovery, current fitness, body composition and the latest coaching and health updates. **Training week** shows your running distance since Monday and progress against required workouts when available. Dashboard always opens on today, even from a bookmark with an old date. The coaching card can link to the applicable week or month when an assistant has saved an update.
+**Dashboard** always opens on today, even from a bookmark with an old date. **Today** shows your planned sessions alongside recorded activities. Open a workout name for the plan or the sport link for the activity. A linked recording shows actual measurements first, followed by the plan. A saved analysis opens from the same entry. Other sessions, including optional workouts, stay visible. A previous activity appears in a smaller row when it is still the latest recording and has no entry in Today.
+
+**Recovery** and **Training week** follow. The distance bar compares all recorded running kilometres since Monday with the required running plan. The counts distinguish required, optional and additional sessions by sport. An extra run adds distance without completing a scheduled session.
 
 **Training trends** shows the last twelve calendar weeks, including this week. A hollow point shows the current total so far. Hover, touch or use the arrow keys to see the ISO week, Monday–Sunday dates and recorded value. Open **Performance** to explore other periods.
 
 - Running distance and running days show zero for a fully imported week without runs. A gap means there is no reliable reading. **Partial** indicates incomplete or unverified coverage.
 - Garmin load includes all scored sports. The second line shows just the running contribution.
 - Easy running time is the share of measured running time in the first two zones. A week without valid zone time has no percentage.
+
+Below the charts, review **Current Fitness**, **Body composition** and the next six days of workouts. Open **Calendar** for the full schedule. If you also use a Garmin calendar feed, its entries have no workout IDs. When managed workouts or imminent events are shown, follow **Scheduled Garmin Training** to view the feed separately in Training.
+
+Choose **Read** on a coaching or health update to open the full saved report. The next and primary Garmin events appear at the bottom. Events taking place today or in the next six local calendar days appear in **Today** instead. **All Events** opens the complete list.
 
 Where enough comparable measurements exist, recovery and body composition cards show the change of the median of the last 14 days against 14 days four weeks earlier. Body fat changes use percentage points. VO₂ max shows the difference with an estimate at least four weeks older and its date. These changes are not rated as good or bad.
 

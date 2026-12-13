@@ -8,7 +8,8 @@ from datetime import date, datetime, timedelta
 import pytest
 from conftest import plain_units
 from test_dashboard import configure, request
-from test_planner import fake_events, indoor
+from test_fitness import seed_fitness
+from test_planner import fake_events, garmin_event, indoor
 from test_workouts import NOW, setup, threshold
 
 from garmin_run_analyzer.config import AthleteProfile, Config
@@ -21,7 +22,6 @@ from garmin_run_analyzer.planner_review import review_period
 from garmin_run_analyzer.store import open_store
 from garmin_run_analyzer.web_components import (
     coaching_update_panel,
-    markdown_preview,
     period_label,
 )
 from garmin_run_analyzer.workout_model import MultisportPlan, StructuredWorkout
@@ -99,17 +99,14 @@ def test_coaching_update_panel_labels_period_and_folds_long_updates(tmp_path):
     from zoneinfo import ZoneInfo
 
     panel = coaching_update_panel(
-        week, ZoneInfo(zone), calendar_link=True, relation="upcoming", compact=True
+        week, ZoneInfo(zone), calendar_link=True, relation="upcoming", collapsible=True
     )
     assert "<strong>Week 49</strong>" in panel and "30 november – 6 december 2026" in panel
     assert '<span class="pill">Komende week</span>' in panel
     assert "Bijgewerkt" in panel and "2 december 2026, 18:00 CET" in panel
-    assert "Volledige update tonen" in panel and "Short summary." in panel
+    assert "Lezen" in panel and "Short summary." in panel
     assert "&lt;script&gt;unsafe()&lt;/script&gt;" in panel and "<script>" not in panel
     assert 'href="/planner?period=week&amp;date=2026-11-30"' in panel
-    head, rest = markdown_preview(long)
-    assert head.startswith("## Week 49") and head + rest == long and rest
-    assert markdown_preview("Short.") == ("Short.", "")
     monthly = coaching_update_panel(month, ZoneInfo(zone), relation="month")
     assert "<strong>December 2026</strong>" in monthly and "Maandupdate" in monthly
     assert "Volledige update tonen" not in monthly
@@ -187,9 +184,9 @@ def test_dashboard_shows_the_latest_activity_of_any_sport(
         )
         page = request(server, "/")[2]
         latest = (
-            plain_units(page).split('class="panel athlete-latest"', 1)[1].split("</section>", 1)[0]
+            plain_units(page).split('class="panel today-training"', 1)[1].split("</section>", 1)[0]
         )
-        assert "<h2>Laatste activiteit</h2>" in latest and f'href="{path}"' in latest
+        assert "Laatste activiteit" not in latest and f'href="{path}"' in latest
         assert f'href="{path}#chatgpt-analysis"' in latest
         assert all(value in latest for value in expected)
         assert "/runs/70" not in latest
@@ -209,14 +206,19 @@ def test_today_shows_completed_unplanned_and_remaining_workouts(tmp_path, monkey
     service.associate(linked["occurrence_id"], 81)
     with configure(tmp_path, monkeypatch, workouts=True) as server:
         server.workouts = service
-        top = request(server, "/")[2].split('<div class="dashboard-overview">', 1)[1]
+        top = plain_units(request(server, "/")[2]).split('<div class="dashboard-overview">', 1)[1]
         today = top.split("</section>", 1)[0]
         assert "3 trainingen vandaag" in today and "Geen workout gepland" not in today
         done = today.split("Easy 8 km", 1)[1].split("</li>", 1)[0]
-        assert "Uitgevoerd" in done and "8,10 km · 45:00" in done and 'href="/runs/81"' in done
+        assert (
+            "Uitgevoerd" in done
+            and "8,10 km" in done
+            and "45:00" in done
+            and 'href="/runs/81"' in done
+        )
         assert "Threshold 3 × 6" in today and "Gepland in Garmin" in today
         walk = today.split('href="/activities/82">Wandelen</a>', 1)[1].split("</li>", 1)[0]
-        assert "Uitgevoerd · extra activiteit" in walk and "3,00 km · 40:00" in walk
+        assert "Uitgevoerd · extra activiteit" in walk and "3,00 km" in walk and "40:00" in walk
         assert today.count('href="/runs/81"') == 1
 
 
@@ -262,6 +264,179 @@ def test_today_keeps_rest_days_and_optional_workouts_visible(tmp_path, monkeypat
         today = today.split("</section>", 1)[0]
         assert "Threshold 3 × 6" in today and "Indoor cycling" in today
         assert "Optioneel" in today
+
+
+@pytest.mark.parametrize("distance, status", [(7900, "Uitgevoerd"), (4200, "Deels uitgevoerd")])
+def test_actual_run_keeps_optional_local_rowing_and_analysis(
+    tmp_path, monkeypatch, distance, status
+):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    service, _ = setup(tmp_path)
+    service.save_preferences(PlanningPreferences(max_sessions_per_day=3))
+    day = TODAY.isoformat()
+    publish(
+        service,
+        MultisportPlan.model_validate(
+            {
+                "name": "Double",
+                "start_date": day,
+                "end_date": day,
+                "sessions": [
+                    {"workout": run("Morning", TODAY, 8000).model_dump(), "role": "required"},
+                    {
+                        "workout": indoor("rowing", day).model_dump(),
+                        "role": "optional",
+                        "selected": True,
+                    },
+                ],
+            }
+        ),
+    )
+    occurrence = service.completed(day, day)["workouts"][0]["occurrence_id"]
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.discover(
+            Run(
+                82,
+                "running",
+                local(TODAY),
+                {"distance_m": distance, "timer_s": 2400, "heart_rate_bpm": 143},
+            ),
+            0,
+        )
+    service.associate(occurrence, 82)
+    RunReports(service.cfg, clock=lambda: NOW).save_activity_analysis(82, "Saved.")
+    with configure(tmp_path, monkeypatch, workouts=True) as server:
+        server.workouts = service
+        page = plain_units(request(server, "/")[2])
+    today = page.split('class="panel today-training"', 1)[1].split("</section>", 1)[0]
+    assert status in today and "143 bpm" in today and "40:00" in today
+    assert today.index("7,90 km" if distance == 7900 else "4,20 km") < today.index("8,00 km")
+    assert page.count('href="/runs/82"') == page.count('href="/runs/82#chatgpt-analysis"') == 1
+    assert "Laatste activiteit" not in today and "Morning" in today and "/planner/workout?" in today
+    assert "Indoor rowing" in today and "Optioneel · Alleen lokaal" in today
+    assert "/planner/local-workout?" in today and "2 trainingen vandaag" in today
+
+
+def test_today_keeps_cross_day_results_distinct_by_id(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    service, _ = setup(tmp_path)
+    current = service.submit_workout("create_schedule", run("Morning", TODAY, 7000))
+    other = service.submit_workout(
+        "create_schedule", run("Morning", TODAY + timedelta(days=1), 7000)
+    )
+    with open_store(tmp_path, write=True) as store, store.db:
+        for ident, day in [(83, TODAY - timedelta(days=1)), (84, TODAY), (85, TODAY)]:
+            store.discover(Run(ident, "running", local(day), {"distance_m": 7000}), 0)
+    service.associate(current["occurrence_id"], 83)
+    with configure(tmp_path, monkeypatch, workouts=True) as server:
+        server.workouts = service
+        service.associate(other["occurrence_id"], 84)
+        page = request(server, "/")[2]
+    today = page.split('class="panel today-training"', 1)[1].split("</section>", 1)[0]
+    assert "1 december" in today and today.count("extra activiteit") == 1
+    assert today.count("Morning") == 1 and "3 trainingen vandaag" in today
+    for ident in (83, 84, 85):
+        assert page.count(f'href="/runs/{ident}"') == 1
+    assert "extra activiteit" not in today.split('href="/runs/84"', 1)[1].split("</li>", 1)[0]
+    assert "Laatste activiteit" not in page
+
+
+def test_previous_activity_before_and_after_cross_day_association(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    service, _ = setup(tmp_path)
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.discover(
+            Run(86, "running", local(TODAY - timedelta(days=1)), {"distance_m": 5200}), 0
+        )
+    with configure(tmp_path, monkeypatch, workouts=True) as server:
+        server.workouts = service
+        page = plain_units(request(server, "/")[2])
+        assert "Geen workout gepland" in page and "Laatste activiteit" in page and "5,20 km" in page
+        service.save_preferences(PlanningPreferences(mandatory_rest_days=["wednesday"]))
+        page = request(server, "/")[2]
+        assert "Rustdag" in page and "Laatste activiteit" in page
+        service.save_preferences(PlanningPreferences(mandatory_rest_days=[]))
+        plan = service.submit_workout("create_schedule", run("Morning", TODAY, 5000))
+        page = request(server, "/")[2]
+        assert (
+            page.index("Morning") < page.index("Laatste activiteit") < page.index('href="/runs/86"')
+        )
+        service.associate(plan["occurrence_id"], 86)
+        page = request(server, "/")[2]
+        assert "Laatste activiteit" not in page and page.count('href="/runs/86"') == 1
+        assert "1 december" in page
+
+
+def test_dashboard_order_events_and_closed_reports(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    service, fake = setup(tmp_path)
+    seed_fitness(service.cfg)
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.save_coaching_update(
+            "week",
+            date(2026, 11, 30),
+            "**First**\n\n" + "Details. " * 60 + "Last.",
+            NOW.timestamp(),
+        )
+        store.save_health_update(date(2026, 11, 23), "Recovery report.", NOW.timestamp())
+    service.submit_workout("create_schedule", run("Later run", TODAY + timedelta(days=5), 5000))
+    service.submit_workout("create_schedule", indoor("rowing", "2026-12-03"))
+    events, primary = fake_events(fake)
+    events[1] = garmin_event(1, "2026-12-02", name="Race today")
+    events[3] = garmin_event(3, "2026-12-08", name="Race in six days")
+    events[2] = garmin_event(2, "2026-12-09", name="Race in seven days")
+    primary[0] = 2
+    refresh_events(service)
+    with configure(tmp_path, monkeypatch, workouts=True) as server:
+        server.workouts = service
+        page = request(server, "/?period=month&date=2025-01-01")[2]
+    markers = [
+        'class="panel today-training"',
+        "Race today",
+        "Race in six days",
+        'class="panel athlete-recovery"',
+        'class="panel dashboard-training-week"',
+        'class="panel development"',
+        'id="current-fitness"',
+        'class="panel dashboard-composition"',
+        'class="panel upcoming-workouts"',
+        "Indoor rowing",
+        "Later run",
+        "<h2>Coachupdate</h2>",
+        "<h2>Gezondheidsupdate</h2>",
+        'class="panel dashboard-events"',
+        "Race in seven days",
+    ]
+    positions = [page.index(marker) for marker in markers]
+    assert positions == sorted(positions)
+    assert all(
+        page.count(name) == 1 for name in ("Race today", "Race in six days", "Race in seven days")
+    )
+    assert "Eerstvolgend" in page and "Primair in Garmin" in page
+    assert 'class="period-picker"' not in page and "afgelopen 12 weken" in page
+    panels = page.split('<details class="panel coaching-update" data-collapsible')[1:]
+    assert len(panels) == 2
+    for panel, week, content in zip(panels, (49, 48), ("Last.", "Recovery report."), strict=True):
+        assert "open" not in panel.split(">", 1)[0]
+        summary, body = panel.split("</details>", 1)[0].split("</summary>", 1)
+        assert f"Week {week}" in summary and "Lezen" in summary and content not in summary
+        assert content in body and "href=" in body
+
+
+def test_dashboard_links_to_unidentified_calendar_feed_without_duplicating_plans(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    service, _ = setup(tmp_path)
+    service.submit_workout("create_schedule", run("Morning", TODAY, 7000))
+    url = "https://connect.garmin.com/modern/calendar/export/synthetic-calendar-token"
+    with configure(tmp_path, monkeypatch, workouts=True, calendar_url=url) as server:
+        server.workouts = service
+        monkeypatch.setattr(
+            server.calendar, "upcoming", lambda: pytest.fail("Unexpected feed request")
+        )
+        page = request(server, "/")[2]
+        assert page.count("Morning") == 1 and 'href="/summary#garmin-calendar"' in page
 
 
 # Athlete preferences
@@ -375,8 +550,13 @@ def test_progress_separates_required_optional_and_additional_training(tmp_path, 
         home = request(server, "/")[2]
         assert "planner-progress" not in home and "Gekozen periode" not in home
         assert "1 van 3 verplichte workouts uitgevoerd" in home
+        week_card = home.split('class="panel dashboard-training-week"', 1)[1].split(
+            "</section>", 1
+        )[0]
+        assert "<span>Roeien</span> · <span>optioneel 0 van 1</span>" in week_card
+        assert "<span>1 extra</span>" in week_card and "13,20 km" in plain_units(week_card)
         assert (
-            home.index("Actueel")
+            home.index('class="panel today-training"')
             < home.index("<h2>Herstel</h2>")
             < home.index("Trainingsontwikkeling")
         )

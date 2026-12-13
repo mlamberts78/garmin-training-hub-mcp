@@ -371,7 +371,10 @@ def test_health_update_is_safe_and_follows_health_week_navigation(tmp_path, monk
         assert ">8 December 2026, 12:30 CET</time>" in overview
         assert 'href="/health?period=week&amp;date=2026-11-30#health-update"' in overview
         assert "<strong>Sleep</strong> was steady." in overview
-        assert '<details class="coaching-more">' in overview
+        assert (
+            '<details class="panel coaching-update" data-collapsible id="health-update">'
+            in overview
+        )
         assert "&lt;script&gt;unsafe()&lt;/script&gt;" in overview
         assert "<script>unsafe()" not in overview and "<img" not in overview
         assert "Previous week's sleep improved." not in overview
@@ -2022,7 +2025,10 @@ def test_dashboard_sync_retry_and_week_boundaries(tmp_path, monkeypatch):
                 )
             store.export_pending()
         home = request(server, "/")[2]
-        assert "Laatste activiteit" in home and "/runs/22" in home and "Import in wachtrij" in home
+        today = home.split('class="panel today-training"', 1)[1].split("</section>", 1)[0]
+        assert "Laatste activiteit" not in home and "Import in wachtrij" in today
+        assert today.count('href="/runs/22"') == today.count('href="/runs/21"') == 1
+        assert 'href="/runs/20"' not in today
         status = request(server, "/status")[2]
         assert "Laatste succesvolle MCP-rapport" in status and "26 oktober 2026" in status
         training = request(server, "/summary")[2]

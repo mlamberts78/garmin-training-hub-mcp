@@ -622,39 +622,12 @@ def coaching_period(update: Row) -> str:
     )
 
 
-def markdown_preview(markdown: str, budget: int = 360) -> tuple[str, str]:
-    """Split Markdown between top-level blocks so the first part stays within the budget."""
-    lines = markdown.splitlines(keepends=True)
-    blocks = [
-        (token.map[0], token.type == "heading_open")
-        for token in ANALYSIS_MARKDOWN.parse(markdown)
-        if token.level == 0 and token.map and token.nesting >= 0
-    ]
-    starts = [start for start, _ in blocks]
-    if len(markdown) <= budget or len(starts) < 2:
-        return markdown, ""
-    # A preview never ends with a heading whose content is only in the expandable rest.
-    headings = {next_start for (_, heading), (next_start, _) in pairwise(blocks) if heading}
-    boundaries = [
-        index
-        for index in starts[1:]
-        if len("".join(lines[:index])) <= budget and index not in headings
-    ]
-    cut = (
-        boundaries[-1]
-        if boundaries
-        else next((index for index in starts[1:] if index not in headings), starts[1])
-    )
-    return "".join(lines[:cut]), "".join(lines[cut:])
-
-
 def coaching_update_panel(
     update: Row | None,
     zone: ZoneInfo,
     *,
     calendar_link: bool = False,
     relation: str = "",
-    compact: bool = False,
     collapsible: bool = False,
 ) -> str:
     if update is None:
@@ -671,20 +644,24 @@ def coaching_update_panel(
         "Coachupdate",
         link=link,
         label=label,
-        compact=compact,
         collapsible=collapsible,
     )
 
 
-def health_update_panel(update: Row | None, zone: ZoneInfo, *, compact: bool = False) -> str:
+def health_update_panel(update: Row | None, zone: ZoneInfo, *, collapsible: bool = False) -> str:
     if update is None:
         return ""
     link = ""
-    if compact:
+    if collapsible:
         url = text(f"/health?period=week&date={update['period_start']}#health-update")
         link = f'<a href="{url}">Naar gezondheid</a>'
     return update_panel(
-        update, zone, "Gezondheidsupdate", link=link, compact=compact, section_id="health-update"
+        update,
+        zone,
+        "Gezondheidsupdate",
+        link=link,
+        collapsible=collapsible,
+        section_id="health-update",
     )
 
 
@@ -695,33 +672,24 @@ def update_panel(
     *,
     link: str = "",
     label: str = "",
-    compact: bool = False,
     section_id: str = "",
     collapsible: bool = False,
 ) -> str:
     """Render an update; a collapsible one starts closed behind a "Lezen" row."""
     updated = iso_timestamp(update["updated_at"])
-    # Previews stay short so current information remains on the first screen of a phone.
-    head, rest = markdown_preview(update["markdown"], 240) if compact else (update["markdown"], "")
-    more = (
-        f'<details class="coaching-more"><summary>Volledige update tonen</summary>'
-        f'<div class="chatgpt-analysis-content" translate="no">{ANALYSIS_MARKDOWN.render(rest)}</div></details>'
-        if rest
-        else ""
-    )
     anchor = f' id="{text(section_id)}"' if section_id else ""
-    content = f'<div class="chatgpt-analysis-content" translate="no">{ANALYSIS_MARKDOWN.render(head)}</div>{more}'
+    content = f'<div class="chatgpt-analysis-content" translate="no">{ANALYSIS_MARKDOWN.render(update["markdown"])}</div>'
     if collapsible:
         return f"""<details class="panel coaching-update" data-collapsible{anchor}>
 <summary><span class="update-title"><h2>{heading}</h2><span class="coaching-period">{label}{coaching_period(update)}</span></span>
 <span class="update-toggle" aria-hidden="true"><span class="when-closed">Lezen</span><span class="when-open">Verbergen</span></span></summary>
-<p class="muted chart-note">Bijgewerkt <time datetime="{updated}">{clock_time(updated, zone)}</time></p>{content}
+<p class="muted chart-note">Bijgewerkt <time datetime="{updated}">{clock_time(updated, zone)}</time></p>{content}{link}
 </details>"""
     return f"""<section class="panel coaching-update"{anchor}>
 <div class="heading"><div><h2>{heading}</h2>
 <p class="coaching-period">{label}{coaching_period(update)}</p>
 <p class="muted chart-note">Bijgewerkt <time datetime="{updated}">{clock_time(updated, zone)}</time></p></div>{link}</div>
-<div class="chatgpt-analysis-content" translate="no">{ANALYSIS_MARKDOWN.render(head)}</div>{more}
+{content}
 </section>"""
 
 

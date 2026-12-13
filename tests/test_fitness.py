@@ -331,8 +331,8 @@ def test_dashboard_performance_and_coaching_share_the_cached_fitness(tmp_path, m
         assert "Excellent" in home and "27 November 2026" in home
         assert '<a href="/performance?sport=running">Go to performance</a>' in home
         current, fitness_row = home.split('<div class="dashboard-fitness-grid">', 1)
-        assert current.index('class="panel athlete-recovery"') < current.index(
-            'class="panel athlete-latest"'
+        assert current.index('class="panel today-training"') < current.index(
+            'class="panel athlete-recovery"'
         )
         assert fitness_row.index('id="current-fitness"') < fitness_row.index(
             'class="panel dashboard-composition"'
