@@ -68,6 +68,7 @@ from .workout_model import (
     local_day,
     parse_model,
     sport_capabilities,
+    target_speeds,
     workout_summary,
 )
 from .workout_service import WorkoutManager, positive_id
@@ -497,25 +498,72 @@ def target_label(step: Step, *, sport: str = "running") -> str:
     return f"{low} {unit}" if low == high else f"{low}–{high} {unit}"
 
 
+PROFILE_LEVELS = {"rest": 0.15, "recovery": 0.35, "warmup": 0.5, "cooldown": 0.5, "run": 0.85}
+
+
+def step_seconds(step: Step) -> float | None:
+    if step.duration.type == "time":
+        return float(step.duration.value or 0)
+    speeds = target_speeds(step.target)
+    if step.duration.type == "distance" and speeds:
+        return (step.duration.value or 0) / (sum(speeds) / 2)
+    return None
+
+
+def step_effort(step: Step) -> tuple[str, float] | None:
+    if step.target is None:
+        return None
+    if speeds := target_speeds(step.target):
+        return "speed", sum(speeds) / 2
+    if step.target.type in {"heart_rate", "power"}:
+        return step.target.type, (int(step.target.low) + int(step.target.high)) / 2
+    return None
+
+
+def workout_profile(steps: list[tuple[Step, str]]) -> str:
+    """Render executed steps as blocks: width follows duration, height follows effort."""
+    if not steps:
+        return ""
+    known = [seconds for step, _ in steps if (seconds := step_seconds(step))]
+    fallback = sum(known) / len(known) if known else 60.0
+    widths = [step_seconds(step) or fallback for step, _ in steps]
+    efforts = [step_effort(step) for step, _ in steps]
+    families = {effort[0] for effort in efforts if effort}
+    values = [effort[1] for effort in efforts if effort]
+    scaled = None not in efforts and len(families) == 1 and max(values) > min(values)
+    gap = min(4.0, 200 / len(steps))
+    scale = (1000 - gap * (len(steps) - 1)) / sum(widths)
+    blocks = []
+    x = 0.0
+    for (step, label), width, effort in zip(steps, widths, efforts, strict=True):
+        if scaled and effort:
+            level = 0.3 + 0.7 * (effort[1] - min(values)) / (max(values) - min(values))
+        else:
+            level = PROFILE_LEVELS[step.kind]
+        height = 100 * level
+        open_class = " step-open" if step_seconds(step) is None else ""
+        blocks.append(
+            f'<rect class="step-{step.kind}{open_class}" x="{x:.1f}" y="{100 - height:.1f}" '
+            f'width="{width * scale:.1f}" height="{height:.1f}"><title>{text(label)}</title></rect>'
+        )
+        x += width * scale + gap
+    return (
+        f'<svg class="workout-profile" viewBox="0 0 1000 100" preserveAspectRatio="none" '
+        f'role="img" aria-label="{translate("Workoutprofiel")}">{"".join(blocks)}</svg>'
+    )
+
+
 def workout_view(workout: StructuredWorkout) -> str:
     rows = []
-    diagram = []
+    profile: list[tuple[Step, str]] = []
     summary = workout_summary(workout)
-    exact = summary["exact_duration_s"]
     for index, item in enumerate(workout.steps, 1):
         steps = item.steps if isinstance(item, Repeat) else [item]
+        repetitions = item.repetitions if isinstance(item, Repeat) else 1
         if isinstance(item, Repeat):
             skip = " · laatste herstel vervalt" if item.skips() else ""
             rows.append((str(index), f"{item.repetitions}× herhalen{skip}", "—", "—"))
-        seconds = sum(step.duration.value or 0 for step in steps)
-        if isinstance(item, Repeat):
-            seconds *= item.repetitions
-            if item.skips():
-                seconds -= steps[-1].duration.value or 0
-        if exact:
-            diagram.append(
-                f'<meter class="step-{steps[0].kind}" min="0" max="{exact}" value="{seconds}" aria-label="Stap {index} · {duration(seconds)}"></meter>'
-            )
+        described = []
         for item_index, step in enumerate(steps, 1):
             step_number = f"{index}.{item_index}" if isinstance(item, Repeat) else str(index)
             unit = step.duration.type
@@ -527,17 +575,27 @@ def workout_view(workout: StructuredWorkout) -> str:
                 else "Lap-knop"
             )
             kind = SPORT_LABELS[workout.sport_type] if step.kind == "run" else KINDS[step.kind]
-            rows.append((step_number, kind, value, target_label(step, sport=workout.sport_type)))
+            goal = target_label(step, sport=workout.sport_type)
+            swatch = f'<span class="step-swatch step-{step.kind}" aria-hidden="true"></span>'
+            rows.append((step_number, swatch + kind, value, goal))
+            label = " · ".join(
+                (
+                    f"{translate('Stap')} {step_number}",
+                    translate(kind),
+                    translate(value),
+                    translate(goal),
+                )
+            )
+            described.append((step, label))
+        for repetition in range(repetitions):
+            skipped = repetition == repetitions - 1 and isinstance(item, Repeat) and item.skips()
+            profile.extend(described[:-1] if skipped else described)
     notes = "".join(
         f'<p class="workout-text">{verbatim(value)}</p>'
         for value in (workout.description, workout.purpose, workout.notes)
         if value
     )
-    bars = (
-        f'<div class="workout-diagram" aria-label="Duur per geplande stap">{"".join(diagram)}</div>'
-        if diagram
-        else ""
-    )
+    bars = workout_profile(profile)
     sport_label = workout_sport_label(workout.sport_type, workout.activity_type)
     classification = translate(CLASSIFICATIONS[workout.classification])
     return f'<section class="panel"><div class="heading"><h2>{verbatim(workout.name)}</h2><span class="pill">{sport_label} · {classification}</span></div>{notes}<p class="insight">{planned_volume(summary)}</p>{bars}{table(("Stap", "Inspanning", "Duur of afstand", "Doel"), rows)}</section>'

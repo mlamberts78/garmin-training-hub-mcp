@@ -784,10 +784,11 @@ dd .unit { color: var(--muted); font-size: .68em; font-weight: 560; letter-spaci
 .workout-threshold { --workout-color: var(--orange); }
 .workout-interval, .step-run { --workout-color: var(--pink); }
 .workout-race { --workout-color: var(--purple); }
-.workout-diagram { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: .5rem; }
-.workout-diagram meter { width: 100%; }
-.workout-diagram meter::-webkit-meter-optimum-value { background: var(--workout-color); }
-.workout-diagram meter::-moz-meter-bar { background: var(--workout-color); }
+.workout-profile { display: block; width: 100%; height: 5.5rem; margin-block: .4rem .9rem; border-bottom: 1px solid var(--border-strong); }
+.workout-profile rect { fill: var(--workout-color); }
+.workout-profile rect:hover { opacity: .75; }
+.workout-profile .step-open { fill-opacity: .45; }
+.step-swatch { display: inline-block; width: .6rem; height: .6rem; margin-inline-end: .45rem; border-radius: 50%; background: var(--workout-color); vertical-align: baseline; }
 .workout-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .workout-builder input:not([type="checkbox"]), .workout-builder textarea,
 #approval input:not([type="hidden"]) { background: var(--field); color: inherit; border: 1px solid var(--border-strong); padding: .45rem; border-radius: .4rem; width: 100%; font: inherit; }

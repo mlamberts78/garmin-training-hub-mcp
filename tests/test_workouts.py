@@ -741,3 +741,52 @@ def test_replacement_retry_reuses_the_new_occurrence_if_removal_was_unconfirmed(
     assert retry["status"] == "succeeded" and retry["occurrence_id"] == first["occurrence_id"]
     assert list(fake.calendar) == [retry["occurrence_id"]]
     assert fake.calls.count("schedule") == 2
+
+
+def test_workout_profile_sizes_blocks_by_duration_and_target_effort():
+    import re
+
+    from garmin_run_analyzer.workout_web import workout_view
+
+    page = workout_view(threshold())
+    blocks = re.findall(
+        r'<rect class="step-(\w+)" x="[\d.]+" y="[\d.]+" width="([\d.]+)" height="([\d.]+)">'
+        r"<title>([^<]+)</title>",
+        page,
+    )
+    # The last recovery of the repeat is skipped, matching the executed workout.
+    assert [kind for kind, *_ in blocks] == [
+        "warmup",
+        "run",
+        "recovery",
+        "run",
+        "recovery",
+        "run",
+        "cooldown",
+    ]
+    widths = {kind: float(width) for kind, width, *_ in blocks}
+    heights = {kind: float(height) for kind, _, height, _ in blocks}
+    assert widths["warmup"] == pytest.approx(widths["run"] * 2.5, rel=0.01)
+    assert heights["run"] == 100 and heights["warmup"] == heights["recovery"] == 30
+    assert blocks[1][3] == "Stap 2.1 · Hardlopen · 6:00 · 4:35–4:45 /km"
+    assert 'aria-label="Workoutprofiel"' in page and "<meter" not in page
+    assert '<span class="step-swatch step-run" aria-hidden="true"></span>Hardlopen' in page
+
+
+def test_workout_profile_marks_open_steps_and_uses_kind_levels_without_targets():
+    from garmin_run_analyzer.workout_web import workout_view
+
+    workout = RunningWorkout.model_validate(
+        {
+            "name": "Open fartlek",
+            "classification": "easy",
+            "steps": [
+                step("warmup", value=600),
+                {"kind": "run", "duration": {"type": "lap_button"}},
+                step("rest", value=60),
+            ],
+        }
+    )
+    page = workout_view(workout)
+    assert 'class="step-run step-open"' in page
+    assert 'class="step-rest" x="' in page and 'height="15.0"' in page
