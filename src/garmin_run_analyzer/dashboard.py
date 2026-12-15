@@ -3113,7 +3113,8 @@ def weekly_charts(
         distances.append(metres / 1000 if metres is not None else None)
         all_load.append(0 if covered and not group else total.points)
         running_load.append(0 if covered and not runs else running.points)
-        zone_share.append(zones.easy_pct)
+        # A fully imported week without runs has no easy running time.
+        zone_share.append(0 if covered and not zones.activities else zones.easy_pct)
         # Keep weeks with too little zone time visible as partial instead of representative.
         share = round(zones.coverage, 1) if zones.coverage is not None else None
         zone_coverage.append([zones.included, zones.activities, share])

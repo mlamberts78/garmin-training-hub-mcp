@@ -361,8 +361,8 @@ def test_dashboard_weekly_coverage_and_time_weighted_zones(tmp_path, monkeypatch
         assert distance["incomplete"] == list(range(6))
         assert days["points"][6:] == [1, 0, 1, 0, 0, 1]
         assert load["points"][6:] == [None, 18, None, 0, 0, None]
-        assert zones["points"] == [None] * 11 + [75]
-        # Missing zone data and weeks without runs stay empty and keep their own counts.
+        # Imported weeks without runs drop to zero; missing zone data stays empty.
+        assert zones["points"] == [None] * 7 + [0, None, 0, 0, 75]
         assert zones["zoneCoverage"][6:] == [
             [0, 1, None],
             [0, 0, None],
@@ -400,7 +400,7 @@ def test_dashboard_marks_zone_share_with_partial_run_coverage(tmp_path, monkeypa
         ]
         zones = next(chart for chart in charts if chart["weeklyAxis"] == "percent")
         # The share is kept, but marked partial and annotated instead of looking representative.
-        assert zones["points"][-2:] == [100, None]
+        assert zones["points"][-2:] == [100, 0]
         assert zones["zoneCoverage"][-2:] == [[1, 4, 42.5], [0, 0, None]]
         assert len(zones["points"]) - 2 in zones["incomplete"]
         assert len(zones["points"]) - 1 not in zones["incomplete"]

@@ -1254,6 +1254,7 @@ for (const [chart, data] of healthCharts) {
               context.fillStyle = chartColor("surface");
               context.fill();
               context.stroke();
+              context.fillStyle = color;  // Later points in the series stay filled.
             } else {
               context.fill();
             }
