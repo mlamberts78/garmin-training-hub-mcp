@@ -362,11 +362,48 @@ def test_dashboard_weekly_coverage_and_time_weighted_zones(tmp_path, monkeypatch
         assert days["points"][6:] == [1, 0, 1, 0, 0, 1]
         assert load["points"][6:] == [None, 18, None, 0, 0, None]
         assert zones["points"] == [None] * 11 + [75]
+        # Missing zone data and weeks without runs stay empty and keep their own counts.
+        assert zones["zoneCoverage"][6:] == [
+            [0, 1, None],
+            [0, 0, None],
+            [0, 1, None],
+            [0, 0, None],
+            [0, 0, None],
+            [2, 2, None],
+        ]
+        assert zones["incomplete"] == list(range(6))
         with open_store(tmp_path, write=True) as store, store.db:
             store.discover(Run(6, "running", first + timedelta(days=21), {}), now.timestamp())
         home = request(server, "/")[2]
         distance = json.loads(unescape(re.search(r'data-health-chart="([^"]+)"', home)[1]))
         assert distance["points"][9] is None
+
+
+def test_dashboard_marks_zone_share_with_partial_run_coverage(tmp_path, monkeypatch):
+    now = datetime(2026, 1, 7, 10, tzinfo=UTC)
+    monday = datetime(2025, 12, 29, 7, tzinfo=UTC)
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: now)
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.record_activity_window(now - timedelta(days=90), now, ZONE)
+        # Only the first of four runs has Friel zone time: 1700 of 4000 seconds.
+        for ident, timer in [(1, 1700), (2, 800), (3, 750), (4, 750)]:
+            run = Run(ident, "running", monday + timedelta(hours=ident), {"timer_s": timer})
+            store.discover(run, now.timestamp())
+        bins = [0, 1700, 0, 0, 0, 0, 0]
+        store.save_training_analysis(1, now.timestamp(), {"friel": {"seconds": bins}})
+        for ident in (2, 3, 4):
+            store.save_training_analysis(ident, now.timestamp(), {"friel": None})
+    with configure(tmp_path, monkeypatch) as server:
+        page = request(server, "/")[2]
+        charts = [
+            json.loads(unescape(item)) for item in re.findall(r'data-health-chart="([^"]+)"', page)
+        ]
+        zones = next(chart for chart in charts if chart["weeklyAxis"] == "percent")
+        # The share is kept, but marked partial and annotated instead of looking representative.
+        assert zones["points"][-2:] == [100, None]
+        assert zones["zoneCoverage"][-2:] == [[1, 4, 42.5], [0, 0, None]]
+        assert len(zones["points"]) - 2 in zones["incomplete"]
+        assert len(zones["points"]) - 1 not in zones["incomplete"]
 
 
 def test_legacy_archive_only_confirms_fully_listed_weeks(tmp_path, monkeypatch):

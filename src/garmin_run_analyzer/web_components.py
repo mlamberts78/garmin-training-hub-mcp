@@ -1026,8 +1026,12 @@ def chart_series(
     counts: Sequence[int] = (),
     weekly_axis: str = "",
     incomplete: Sequence[int] = (),
+    zone_coverage: Sequence[Sequence[float | None]] = (),
 ) -> str:
-    """A date chart; weekly, monthly or yearly points name their bucket and reading count."""
+    """A date chart; weekly, monthly or yearly points name their bucket and reading count.
+
+    ``zone_coverage`` holds included runs, runs and time coverage per point for zone shares.
+    """
     if weekly_axis:
         reading = '<output class="week-reading" aria-live="polite"></output>'
     elif not any(value is not None for value in values):
@@ -1044,7 +1048,9 @@ def chart_series(
             "overlays": list(overlays),
             "overlayLabels": list(overlay_labels),
             **({"scatter": True} if scatter else {}),
-            **({"weeklyAxis": weekly_axis, "incomplete": list(incomplete)} if weekly_axis else {}),
+            **({"weeklyAxis": weekly_axis} if weekly_axis else {}),
+            **({"incomplete": list(incomplete)} if weekly_axis or incomplete else {}),
+            **({"zoneCoverage": [list(item) for item in zone_coverage]} if zone_coverage else {}),
             **bucket_data(resolution, counts),
         },
         reading=reading,

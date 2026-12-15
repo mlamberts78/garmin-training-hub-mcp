@@ -2150,6 +2150,9 @@ def test_activity_pages_show_automatic_analysis_status_and_status_progress(tmp_p
         assert "Trainingsanalyse ophalen" not in pending
         status = request(server, "/status")[2].split('id="garmin-imports"', 1)[1]
         assert "<td>3</td><td>1</td><td>2</td><td>1</td>" in status
+        # Runs without Friel zone time are counted apart from the training analyses.
+        assert "Met Friel-zonetijd" in status
+        assert "<td>2</td><td>0</td><td>1</td><td>0</td>" in status
         assert "Tijdelijk mislukte analyses worden opnieuw geprobeerd na" in status
 
 

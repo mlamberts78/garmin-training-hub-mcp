@@ -135,8 +135,12 @@ def test_historical_routes_share_backoff_and_preserve_reports(tmp_path):
             store.save_activity_analysis(run.id, "Saved coaching", START.timestamp())
             # Existing activities have no route check after upgrading from the old schema.
             store.db.execute("DELETE FROM activity_routes")
-        original = (store.run_payload(run.id), store.training_analysis(run.id))
         source.downloads.clear()
+        # Runs without a threshold are checked once for Friel zone time before routes follow.
+        worker.backfill_analyses()
+        worker.backfill_analyses()
+        assert source.downloads == []
+        original = (store.run_payload(run.id), store.training_analysis(run.id))
         source.error = AppError("garmin_http_429", status=429, retry_after=60)
         worker.backfill_analyses()
         worker.backfill_analyses()

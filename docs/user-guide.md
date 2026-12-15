@@ -20,7 +20,7 @@ Charts show daily values for periods up to about a year, weekly values up to abo
 
 - Running distance and running days show zero for a fully imported week without runs. A gap means there is no reliable reading. **Partial** indicates incomplete or unverified coverage.
 - Garmin load includes all scored sports. The second line shows just the running contribution.
-- Easy running time is the share of measured running time in the first two zones. A week without valid zone time has no percentage.
+- Easy running time is the share of measured running time in the first two zones. A week without valid zone time has no percentage. The reading names how many runs have zone time and which share of the running time they cover. **Partial** and a hollow point mark a percentage based on only some runs or less than 95% coverage.
 
 Below the charts, review **Current Fitness**, **Body composition** and the next six days of workouts. Open **Calendar** for the full schedule. If you also use a Garmin calendar feed, its entries have no workout IDs. When managed workouts or imminent events are shown, follow **Scheduled Garmin Training** to view the feed separately in Training.
 

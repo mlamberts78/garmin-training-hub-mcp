@@ -1342,6 +1342,11 @@ def test_new_imports_complete_analysis_with_garmin_workouts_without_local_plan(t
             "remaining": 0,
             "failed": 0,
             "retry_at": None,
+            "runs": 1,
+            "zones_complete": 1,
+            "zones_missing": 0,
+            "zones_unavailable": 0,
+            "zones_retry_at": None,
         }
 
 
@@ -1443,6 +1448,11 @@ def test_backfill_retries_temporary_failures_and_respects_garmin_limits(tmp_path
             "remaining": 1,
             "failed": 1,
             "retry_at": failed["retry_at"],
+            "runs": 2,
+            "zones_complete": 1,
+            "zones_missing": 0,
+            "zones_unavailable": 1,  # The refused recording is not downloaded again.
+            "zones_retry_at": None,
         }
         requests = len(source.calls)
         drain_backfill(worker)
@@ -1471,6 +1481,90 @@ def test_backfill_retries_temporary_failures_and_respects_garmin_limits(tmp_path
         worker = Worker(config, store, source, lambda _: None, clock)
         worker.process_training_request()
         assert marker.exists() and store.training_analysis(2) == complete
+
+
+def test_backfill_adds_missing_friel_time_to_complete_history_once(tmp_path):
+    source, clock = AnalysisSource(), Clock(START)
+    # All runs are older than twelve weeks; the first one supplies a Garmin activity threshold.
+    runs = [Run(i, "running", START - timedelta(days=200 - 5 * i), {}) for i in (1, 2, 3, 4)]
+    source.runs = list(runs)
+    config = Config(data=tmp_path)
+    with open_store(tmp_path, write=True) as store:
+        worker = Worker(config, store, source, lambda _: None, clock)
+        with store.db:
+            for run in runs:
+                store.discover(run, START.timestamp())
+        worker.imports(START.timestamp())
+        with store.db:
+            # Complete analyses saved before a threshold or recording was available.
+            for activity_id in (2, 3, 4):
+                legacy = store.training_analysis(activity_id)
+                assert legacy["status"] == "complete"
+                legacy.pop("friel")
+                if activity_id != 4:
+                    legacy.pop("activity_lthr")
+                if activity_id == 3:
+                    legacy["heart_rate_time"] = {}  # Recorded without heart rate.
+                if activity_id == 4:
+                    legacy.pop("heart_rate_time")
+                store.save_training_analysis(activity_id, START.timestamp(), legacy)
+        reference = store.training_analysis(1)
+        source.calls.clear()
+        source.downloads.clear()
+        progress = store.analysis_progress()
+        assert progress["remaining"] == 0 and progress["runs"] == 4
+        assert progress["zones_missing"] == 3 and progress["zones_unavailable"] == 0
+        assert progress["zones_complete"] == 1
+
+        # A Garmin limit stops the step without saving; the next step resumes the same run.
+        source.failures[("fit", 4)] = AppError("garmin_http_429", status=429, retry_after=60)
+        worker.backfill_analyses()
+        assert worker.analysis_retry_at == START.timestamp() + 60
+        assert "friel_attempts" not in store.training_analysis(4)
+        clock.now += timedelta(seconds=61)
+        source.failures = {("fit", 4): AppError("garmin_http_503", status=503)}
+        started = clock.now.timestamp()  # The newest run is checked in the first step.
+        drain_backfill(worker)
+
+        recovered = store.training_analysis(2)
+        assert recovered["friel"]["source"] == "garmin_history"
+        assert recovered["friel"]["confidence"] == "estimated"
+        assert recovered["friel"]["lthr_bpm"] == reference["friel"]["lthr_bpm"]
+        assert sum(recovered["friel"]["seconds"]) > 0
+        assert recovered["heart_rate_time"] == reference["heart_rate_time"]
+        unavailable = store.training_analysis(3)
+        assert unavailable["friel_backfill"] == 1 and not any(unavailable["friel"]["seconds"] or ())
+        retrying = store.training_analysis(4)
+        assert retrying["friel_attempts"] == 1
+        assert retrying["friel_retry_at"] == started + 3600
+        assert retrying["status"] == "complete" and "friel_backfill" not in retrying
+        # Saved histograms are reused and saved run details are not requested again.
+        assert source.downloads == [] and ("run_details", 2) not in source.calls
+        assert store.analysis_progress()["zones_missing"] == 1
+        requests = len(source.calls)
+        drain_backfill(worker)
+        assert len(source.calls) == requests  # Waits for the retry time.
+
+    clock.now += timedelta(hours=1)
+    source.failures = {}
+    with open_store(tmp_path, write=True) as store:
+        restarted = Worker(config, store, source, lambda _: None, clock)
+        drain_backfill(restarted)
+        completed = store.training_analysis(4)
+        assert completed["friel"]["source"] == "garmin_activity"
+        assert sum(completed["friel"]["seconds"]) > 0
+        assert "friel_attempts" not in completed and "friel_retry_at" not in completed
+        assert source.downloads == [4]
+        progress = store.analysis_progress()
+        assert progress["zones_missing"] == 0 and progress["zones_unavailable"] == 1
+        assert progress["zones_complete"] == 3
+        saved = {activity_id: store.training_analysis(activity_id) for activity_id in (2, 3, 4)}
+        requests = len(source.calls)
+        clock.now += timedelta(days=30)
+        drain_backfill(restarted)
+        # Finished and permanently unavailable runs are not processed again.
+        assert len(source.calls) == requests
+        assert {i: store.training_analysis(i) for i in (2, 3, 4)} == saved
 
 
 def test_backfill_waits_for_new_imports_and_garmin_authentication(tmp_path):

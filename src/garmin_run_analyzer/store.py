@@ -241,6 +241,17 @@ ANALYZABLE = f"""SELECT id, started, 1 AS is_run,
     FROM activities WHERE kind!='pruned'
     UNION ALL SELECT id, started, 0, payload IS NOT NULL AND next_attempt IS NULL
     FROM other_activities"""
+# Bump to check runs again whose Friel zone time stayed unavailable after the zone backfill.
+FRIEL_BACKFILL_VERSION = 1
+# A complete run analysis that still lacks Friel zone time, for example because a historical
+# threshold became available only after the run was analyzed.
+# Extract the small array first so json_each does not parse the whole analysis payload again.
+HAS_FRIEL = """EXISTS (SELECT 1 FROM json_each(json_extract(analysis.payload, '$.friel.seconds'))
+    WHERE value > 0)"""
+MISSING_FRIEL = f"""sessions.is_run AND json_extract(analysis.payload, '$.status')='complete'
+    AND NOT {HAS_FRIEL}"""
+FRIEL_UNAVAILABLE = f"""COALESCE(json_extract(analysis.payload, '$.friel_backfill'), 0)
+    >= {FRIEL_BACKFILL_VERSION}"""
 RUN_STATE = f"""id, kind, started, metrics, payload, exported, completed, attempts,
                 next_attempt AS details_retry_at, import_stage, import_error, {RETRYABLE} AS retryable,
                 {SUMMARY_ONLY} AS summary_only, json_extract(payload, '$.partial') AS partial"""
@@ -915,15 +926,24 @@ class Store:
             ).rowcount
 
     def next_analysis(self, now: float) -> sqlite3.Row | None:
-        """Return the newest imported activity whose training analysis is due."""
+        """Return the newest activity whose training analysis or Friel zone time is due.
+
+        Missing and retrying analyses come first, so historical thresholds of older runs are
+        saved before complete runs without Friel zone time are checked again (``zones_only``).
+        """
         row: sqlite3.Row | None = self.db.execute(
-            f"""SELECT sessions.id, sessions.is_run FROM ({ANALYZABLE}) AS sessions
+            f"""SELECT sessions.id, sessions.is_run,
+                   analysis.payload IS NOT NULL
+                       AND json_extract(analysis.payload, '$.status')='complete' AS zones_only
+               FROM ({ANALYZABLE}) AS sessions
                LEFT JOIN training_analysis AS analysis ON analysis.activity_id=sessions.id
                WHERE sessions.imported AND (analysis.payload IS NULL OR (
                    json_extract(analysis.payload, '$.status') IS NOT 'complete'
-                   AND COALESCE(json_extract(analysis.payload, '$.retry_at'), 0) <= ?))
-               ORDER BY sessions.started DESC, sessions.id DESC LIMIT 1""",
-            (now,),
+                   AND COALESCE(json_extract(analysis.payload, '$.retry_at'), 0) <= ?) OR (
+                   {MISSING_FRIEL} AND NOT {FRIEL_UNAVAILABLE}
+                   AND COALESCE(json_extract(analysis.payload, '$.friel_retry_at'), 0) <= ?))
+               ORDER BY zones_only, sessions.started DESC, sessions.id DESC LIMIT 1""",
+            (now, now),
         ).fetchone()
         return row
 
@@ -960,21 +980,52 @@ class Store:
         ).fetchone()
 
     def analysis_progress(self) -> dict[str, Any]:
-        total, complete, failed, retry_at = self.db.execute(
-            f"""SELECT count(*),
-                   count(*) FILTER (WHERE json_extract(analysis.payload, '$.status')='complete'),
-                   count(*) FILTER (WHERE json_extract(analysis.payload, '$.status')='retry'),
-                   min(json_extract(analysis.payload, '$.retry_at'))
-                       FILTER (WHERE json_extract(analysis.payload, '$.status')='retry')
-               FROM ({ANALYZABLE}) AS sessions
-               LEFT JOIN training_analysis AS analysis ON analysis.activity_id=sessions.id"""
+        """Count training analyses and, separately, complete runs without Friel zone time."""
+        # Each analysis is parsed once; the counts then only read the extracted columns.
+        row = self.db.execute(
+            f"""WITH state AS (
+                   SELECT sessions.is_run,
+                          json_extract(analysis.payload, '$.status') AS status,
+                          json_extract(analysis.payload, '$.retry_at') AS retry_at,
+                          sessions.is_run AND {HAS_FRIEL} AS has_friel,
+                          sessions.is_run AND {MISSING_FRIEL} AS missing,
+                          {FRIEL_UNAVAILABLE} AS unavailable,
+                          json_extract(analysis.payload, '$.friel_retry_at') AS friel_retry_at
+                   FROM ({ANALYZABLE}) AS sessions
+                   LEFT JOIN training_analysis AS analysis ON analysis.activity_id=sessions.id)
+               SELECT count(*),
+                   count(*) FILTER (WHERE status='complete'),
+                   count(*) FILTER (WHERE status='retry'),
+                   min(retry_at) FILTER (WHERE status='retry'),
+                   count(*) FILTER (WHERE is_run),
+                   count(*) FILTER (WHERE has_friel),
+                   count(*) FILTER (WHERE missing AND NOT unavailable),
+                   count(*) FILTER (WHERE missing AND unavailable),
+                   min(friel_retry_at) FILTER (WHERE missing AND NOT unavailable)
+               FROM state"""
         ).fetchone()
+        (
+            total,
+            complete,
+            failed,
+            retry_at,
+            runs,
+            zones,
+            zones_missing,
+            zones_unavailable,
+            zones_retry,
+        ) = row
         return {
             "total": total,
             "complete": complete,
             "remaining": total - complete,
             "failed": failed,
             "retry_at": retry_at,
+            "runs": runs,
+            "zones_complete": zones,
+            "zones_missing": zones_missing,
+            "zones_unavailable": zones_unavailable,
+            "zones_retry_at": zones_retry,
         }
 
     def queue_run_retry(self, activity_id: int, now: float) -> bool:

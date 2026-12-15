@@ -1901,6 +1901,8 @@ def analysis_progress(progress: dict[str, Any], garmin_retry_at: float, zone: Zo
         if not progress["remaining"]
         else "Ontbrekende trainingsanalyses worden automatisch aangevuld, nieuwste activiteiten eerst."
     )
+    if not progress["remaining"] and progress.get("zones_missing"):
+        message = "Ontbrekende Friel-zonetijd van eerdere hardloopactiviteiten wordt automatisch aangevuld."
     notes = []
     if progress["failed"] and (retry := retry_time(progress["retry_at"] or 0, zone)):
         notes.append(f"Tijdelijk mislukte analyses worden opnieuw geprobeerd na {retry}.")
@@ -1909,9 +1911,24 @@ def analysis_progress(progress: dict[str, Any], garmin_retry_at: float, zone: Zo
     rows = [
         tuple(format_number(progress[key]) for key in ("total", "complete", "remaining", "failed"))
     ]
+    zones = ""
+    if runs := progress.get("runs"):
+        missing, unavailable = progress["zones_missing"], progress["zones_unavailable"]
+        if missing and (retry := retry_time(progress["zones_retry_at"] or 0, zone)):
+            notes.append(f"Tijdelijk mislukte zoneanalyses worden opnieuw geprobeerd na {retry}.")
+        zones = table(
+            ("Hardloopactiviteiten", "Met Friel-zonetijd", "Wordt aangevuld", "Niet beschikbaar"),
+            [
+                tuple(
+                    format_number(value)
+                    for value in (runs, progress["zones_complete"], missing, unavailable)
+                )
+            ],
+        )
     return (
         f'<p role="status">{text(message)}</p>'
         + table(("Activiteiten", "Verwerkt", "Te gaan", "Tijdelijk mislukt"), rows)
+        + zones
         + "".join(f'<p class="muted">{text(note)}</p>' for note in notes)
     )
 
@@ -3060,6 +3077,7 @@ def weekly_charts(
     running_load: list[float | None] = []
     all_load: list[float | None] = []
     zone_share: list[float | None] = []
+    zone_coverage: list[list[float | None]] = []
     active_days: list[float | None] = []
     unverified = []
     partial_load = []
@@ -3088,10 +3106,6 @@ def weekly_charts(
                 unverified.append(index)
             if total.scored < total.activities:
                 partial_load.append(index)
-            if zones.included < len(runs) or (
-                zones.coverage is not None and zones.quality != "high"
-            ):
-                partial_zones.append(index)
             if any("distance_m" not in run for run in runs):
                 metres = None
             if not runs and covered:
@@ -3100,6 +3114,14 @@ def weekly_charts(
         all_load.append(0 if covered and not group else total.points)
         running_load.append(0 if covered and not runs else running.points)
         zone_share.append(zones.easy_pct)
+        # Keep weeks with too little zone time visible as partial instead of representative.
+        share = round(zones.coverage, 1) if zones.coverage is not None else None
+        zone_coverage.append([zones.included, zones.activities, share])
+        if zones.included and (
+            zones.included < zones.activities
+            or (zones.coverage is not None and zones.quality != "high")
+        ):
+            partial_zones.append(index)
         active_days.append(float(len(days)) if days or covered or not dashboard else None)
 
     counts = [len(bucket[week]) for week in weeks] if resolution != "week" else []
@@ -3110,6 +3132,7 @@ def weekly_charts(
         values: list[float | None],
         axis: str,
         partial: list[int] | None = None,
+        zone_coverage: list[list[float | None]] | None = None,
     ) -> str:
         return chart_series(
             f"{label} {per}",
@@ -3122,13 +3145,21 @@ def weekly_charts(
             counts=counts,
             weekly_axis=axis if dashboard else "",
             incomplete=sorted(set(unverified + (partial or []))),
+            zone_coverage=zone_coverage or (),
         )
 
     charts = "".join(
         (
             series("Hardloopafstand", "km", distances, "distance"),
             series("Garmin-belasting", "punten", all_load, "load", partial_load),
-            series("Rustige hardlooptijd", "%", zone_share, "percent", partial_zones),
+            series(
+                "Rustige hardlooptijd",
+                "%",
+                zone_share,
+                "percent",
+                partial_zones,
+                zone_coverage=zone_coverage,
+            ),
             series("Loopdagen", "dagen", active_days, "days") if rows or dashboard else "",
         )
     )

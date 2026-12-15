@@ -24,7 +24,7 @@ from .planner_events import refresh_events
 from .planner_reconciliation import reconcile
 from .records import EFFORTS_VERSION, efforts, refresh_garmin_records
 from .sports import INDOOR_TYPES, activity_sport, stored_sport
-from .store import Store
+from .store import FRIEL_BACKFILL_VERSION, Store
 from .training import (
     ZoneSettings,
     elevation_bins,
@@ -73,6 +73,7 @@ ARCHIVE_STOP_ERRORS = {"garmin_http_401", "garmin_token_expired", "missing_garmi
 ANALYSIS_BLOCKERS = {"garmin_http_401", "garmin_http_429", *ARCHIVE_STOP_ERRORS}
 ANALYSIS_RETRY_SECONDS = 3600
 ANALYSIS_MAX_RETRY_SECONDS = 7 * 86400
+FRIEL_INPUTS = ("zones", "recording", "lactate_threshold")
 
 
 def temporary_error(code: str) -> bool:
@@ -528,7 +529,7 @@ class Worker:
                 **{
                     key: code
                     for key, code in previous.get("errors", {}).items()
-                    if key not in {"zones", "recording", "lactate_threshold"}
+                    if key not in FRIEL_INPUTS
                 },
                 **errors,
             }
@@ -1029,7 +1030,12 @@ class Worker:
             if summary is None:
                 return
             activity = activity_from_row(summary, running=started is not None)
-            if not self.analyze(activity, json.loads(summary["metrics"] or "{}")):
+            metrics = json.loads(summary["metrics"] or "{}")
+            if not (
+                self.backfill_friel(activity, metrics)
+                if row["zones_only"]
+                else self.analyze(activity, metrics)
+            ):
                 self.analysis_retry_at = self.store.garmin_retry_at()
                 return
         elif row := self.store.next_route(now):
@@ -1041,6 +1047,42 @@ class Worker:
         self.analysis_retry_at = max(
             self.store.garmin_retry_at(), self.clock().timestamp() + ARCHIVE_STEP_SECONDS
         )
+
+    def backfill_friel(self, activity: Run | Activity, metrics: Metrics) -> bool:
+        """Add Friel zone time to a complete run analysis; return False when Garmin blocks.
+
+        The saved heart rate histogram is reused. A recording Garmin permanently refused is not
+        downloaded again. Temporary failures back off; otherwise the run is marked as checked.
+        """
+        previous = self.store.training_analysis(activity.id) or {}
+        recording = previous.get("errors", {}).get("recording")
+        refused = {"recording": recording} if recording and not temporary_error(recording) else {}
+        # A complete analysis without a details error already holds Garmin's activity threshold,
+        # so an empty context reuses it instead of requesting the run details again.
+        failed_details = {"activity", "lactate_threshold"} & previous.get("errors", {}).keys()
+        context: dict[str, Any] | None = None if failed_details else {}
+        if not self.analyze(activity, metrics, zones_only=True, context=context, checked=refused):
+            return False
+        report = self.store.training_analysis(activity.id)
+        if report is None:
+            return True
+        attempts = int(report.pop("friel_attempts", 0))
+        report.pop("friel_retry_at", None)
+        if not any((report.get("friel") or {}).get("seconds") or ()):
+            errors = report.get("errors", {})
+            if any(temporary_error(errors.get(key, "")) for key in FRIEL_INPUTS):
+                attempts += 1
+                delay = ANALYSIS_RETRY_SECONDS * 4 ** (attempts - 1)
+                report.update(
+                    friel_attempts=attempts,
+                    friel_retry_at=self.clock().timestamp()
+                    + min(ANALYSIS_MAX_RETRY_SECONDS, delay),
+                )
+            else:
+                report["friel_backfill"] = FRIEL_BACKFILL_VERSION
+        with self.store.db:
+            self.store.save_training_analysis(activity.id, self.clock().timestamp(), report)
+        return True
 
     def backfill_route(self, activity_id: int, *, running: bool) -> None:
         row = (

@@ -1066,6 +1066,7 @@ for (const [chart, data] of healthCharts) {
     points, label, unit, start, end, timestamps, timezone,
     links = [], overlays = [], overlayLabels = [], markers = [], stacks = [], dates = [],
     scatter = false, resolution = "day", counts = [], compositionMetric, weeklyAxis, incomplete = [],
+    zoneCoverage = [],
   } = data;
   const canvas = chart.querySelector("canvas");
   if (!canvas) continue;
@@ -1125,6 +1126,17 @@ for (const [chart, data] of healthCharts) {
     return label;
   }
 
+  // Zone shares name how many runs and how much running time they are based on.
+  function coverageLabel(index) {
+    if (!zoneCoverage[index]) return null;
+    const [included, activities, coverage] = zoneCoverage[index];
+    if (!activities) return ui("Geen hardloopactiviteiten", "No runs");
+    const runs = ui(`${included} van ${activities} activiteiten`, `${included} of ${activities} activities`);
+    if (!included) return `${ui("Geen zonegegevens", "No zone data")} · ${runs}`;
+    const share = coverage === null ? ui("onbekend", "unknown") : `${number.format(coverage)}%`;
+    return `${runs} · ${ui("dekking", "coverage")} ${share}`;
+  }
+
   function tooltipText(index) {
     const when = timestamp ? timestamp.format(Date.parse(timestamps[index])) : bucketLabel(index);
     if (stacks.length) {
@@ -1137,6 +1149,9 @@ for (const [chart, data] of healthCharts) {
     overlays.forEach((series, overlay) => {
       if (series[index] !== null) values.push(`${overlayLabels[overlay]}: ${readingLabel(series[index])}`);
     });
+    const coverage = coverageLabel(index);
+    if (coverage) values.push(coverage);
+    if (incomplete.includes(index)) values.push(ui("Onvolledig", "Partial"));
     return [when, ...values].join("\n");
   }
 
@@ -1235,7 +1250,7 @@ for (const [chart, data] of healthCharts) {
           for (const index of run) {
             context.beginPath();
             context.arc(x(index), y(values[index]), area ? 3.5 : 3, 0, Math.PI * 2);
-            if (index === steps) {
+            if (index === steps || incomplete.includes(index)) {
               context.fillStyle = chartColor("surface");
               context.fill();
               context.stroke();
@@ -1291,6 +1306,8 @@ for (const [chart, data] of healthCharts) {
       const value = points[index] === null ? ui("Geen meting", "No reading") : readingLabel(points[index]);
       const values = [value];
       if (overlays[0]?.[index] != null) values.push(`${overlayLabels[0]} ${readingLabel(overlays[0][index])}`);
+      const coverage = coverageLabel(index);
+      if (coverage) values.push(coverage);
       if (incomplete.includes(index)) values.push(ui("Onvolledig", "Partial"));
       weekReading.textContent = `${bucketLabel(index)}\n${values.join(" · ")}`;
     }
