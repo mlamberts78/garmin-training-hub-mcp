@@ -51,7 +51,6 @@ from .web_components import (
     per_km,
     period_bounds,
     period_label,
-    reading_html,
     table,
     text,
     verbatim,
@@ -498,58 +497,81 @@ def target_label(step: Step, *, sport: str = "running") -> str:
     return f"{low} {unit}" if low == high else f"{low}–{high} {unit}"
 
 
-PROFILE_LEVELS = {"rest": 0.15, "recovery": 0.35, "warmup": 0.5, "cooldown": 0.5, "run": 0.85}
+# Qualitative heights for steps whose effort cannot be placed on the quantitative scale.
+# They stay below the lowest quantitative level so known target progressions keep their order.
+PROFILE_LEVELS = {"rest": 0.15, "recovery": 0.25, "warmup": 0.25, "cooldown": 0.25, "run": 0.6}
+# Only targets on a shared physiological scale are compared. Cadence and stroke rate
+# describe technique, not intensity.
+EFFORT_SCALES = {
+    "pace": "speed",
+    "rowing_pace": "speed",
+    "speed": "speed",
+    "heart_rate": "heart_rate",
+    "power": "power",
+}
 
 
 def step_seconds(step: Step) -> float | None:
+    """Planned duration; distance steps use their speed target, like the workout summary."""
     if step.duration.type == "time":
         return float(step.duration.value or 0)
     speeds = target_speeds(step.target)
     if step.duration.type == "distance" and speeds:
-        return (step.duration.value or 0) / (sum(speeds) / 2)
+        return sum((step.duration.value or 0) / speed for speed in speeds) / 2
     return None
 
 
 def step_effort(step: Step) -> tuple[str, float] | None:
-    if step.target is None:
+    """The target midpoint on its scale; faster pace means a higher speed."""
+    if step.target is None or (scale := EFFORT_SCALES.get(step.target.type)) is None:
         return None
-    if speeds := target_speeds(step.target):
-        return "speed", sum(speeds) / 2
-    if step.target.type in {"heart_rate", "power"}:
-        return step.target.type, (int(step.target.low) + int(step.target.high)) / 2
-    return None
+    low, high = target_speeds(step.target) or (int(step.target.low), int(step.target.high))
+    return scale, (low + high) / 2
 
 
 def workout_profile(steps: list[tuple[Step, str]]) -> str:
-    """Render executed steps as blocks: width follows duration, height follows effort."""
+    """Render the planned steps as blocks: width follows duration, height follows effort.
+
+    Steps sharing the most common comparable target scale get quantitative heights. Other
+    steps get a lighter block at a level for their step type; open durations are outlined.
+    """
     if not steps:
         return ""
     known = [seconds for step, _ in steps if (seconds := step_seconds(step))]
     fallback = sum(known) / len(known) if known else 60.0
     widths = [step_seconds(step) or fallback for step, _ in steps]
     efforts = [step_effort(step) for step, _ in steps]
-    families = {effort[0] for effort in efforts if effort}
-    values = [effort[1] for effort in efforts if effort]
-    scaled = None not in efforts and len(families) == 1 and max(values) > min(values)
+    scales = Counter(effort[0] for effort in efforts if effort)
+    scale = max(scales, key=lambda name: scales[name]) if scales else None
+    values = [effort[1] for effort in efforts if effort and effort[0] == scale]
+    low, high = min(values, default=0.0), max(values, default=0.0)
     gap = min(4.0, 200 / len(steps))
-    scale = (1000 - gap * (len(steps) - 1)) / sum(widths)
+    ratio = (1000 - gap * (len(steps) - 1)) / sum(widths)
     blocks = []
     x = 0.0
     for (step, label), width, effort in zip(steps, widths, efforts, strict=True):
-        if scaled and effort:
-            level = 0.3 + 0.7 * (effort[1] - min(values)) / (max(values) - min(values))
+        classes = f"step-{step.kind}"
+        if effort and effort[0] == scale:
+            level = 1.0 if high == low else 0.35 + 0.65 * (effort[1] - low) / (high - low)
         else:
             level = PROFILE_LEVELS[step.kind]
+            classes += " step-approx"
+            label += f" · {translate('hoogte op staptype')}"
+        if step_seconds(step) is None:
+            classes += " step-open"
         height = 100 * level
-        open_class = " step-open" if step_seconds(step) is None else ""
         blocks.append(
-            f'<rect class="step-{step.kind}{open_class}" x="{x:.1f}" y="{100 - height:.1f}" '
-            f'width="{width * scale:.1f}" height="{height:.1f}"><title>{text(label)}</title></rect>'
+            f'<rect class="{classes}" x="{x:.1f}" y="{100 - height:.1f}" '
+            f'width="{width * ratio:.1f}" height="{height:.1f}" data-label="{text(label)}"></rect>'
         )
-        x += width * scale + gap
+        x += width * ratio + gap
+    caption = translate("Gepland workoutprofiel")
     return (
-        f'<svg class="workout-profile" viewBox="0 0 1000 100" preserveAspectRatio="none" '
-        f'role="img" aria-label="{translate("Workoutprofiel")}">{"".join(blocks)}</svg>'
+        f'<figure class="workout-profile-chart" data-workout-profile><figcaption class="label">{caption}</figcaption>'
+        f'<svg class="workout-profile" viewBox="0 0 1000 100" preserveAspectRatio="none" tabindex="0" '
+        f'role="img" aria-label="{caption}. {translate("Gebruik de pijltjestoetsen om stappen te bekijken.")}">'
+        f"{''.join(blocks)}</svg>"
+        '<output class="chart-tooltip" aria-live="polite" hidden></output></figure>'
     )
 
 
@@ -561,8 +583,8 @@ def workout_view(workout: StructuredWorkout) -> str:
         steps = item.steps if isinstance(item, Repeat) else [item]
         repetitions = item.repetitions if isinstance(item, Repeat) else 1
         if isinstance(item, Repeat):
-            skip = " · laatste herstel vervalt" if item.skips() else ""
-            rows.append((str(index), f"{item.repetitions}× herhalen{skip}", "—", "—"))
+            skip = " · <span>laatste herstel vervalt</span>" if item.skips() else ""
+            rows.append((str(index), f"<span>{item.repetitions}× herhalen</span>{skip}", "—", "—"))
         described = []
         for item_index, step in enumerate(steps, 1):
             step_number = f"{index}.{item_index}" if isinstance(item, Repeat) else str(index)
@@ -577,14 +599,16 @@ def workout_view(workout: StructuredWorkout) -> str:
             kind = SPORT_LABELS[workout.sport_type] if step.kind == "run" else KINDS[step.kind]
             goal = target_label(step, sport=workout.sport_type)
             swatch = f'<span class="step-swatch step-{step.kind}" aria-hidden="true"></span>'
-            rows.append((step_number, swatch + kind, value, goal))
+            rows.append(
+                (step_number, f'<span class="step-kind">{swatch}{kind}</span>', value, goal)
+            )
+            planned = translate(value)
+            if (seconds := step_seconds(step)) is None:
+                planned += f" · {translate('duur onbekend')}"
+            elif unit == "distance":
+                planned += f" (ca. {duration(seconds)})"
             label = " · ".join(
-                (
-                    f"{translate('Stap')} {step_number}",
-                    translate(kind),
-                    translate(value),
-                    translate(goal),
-                )
+                (f"{translate('Stap')} {step_number}", translate(kind), planned, translate(goal))
             )
             described.append((step, label))
         for repetition in range(repetitions):
@@ -598,7 +622,7 @@ def workout_view(workout: StructuredWorkout) -> str:
     bars = workout_profile(profile)
     sport_label = workout_sport_label(workout.sport_type, workout.activity_type)
     classification = translate(CLASSIFICATIONS[workout.classification])
-    return f'<section class="panel"><div class="heading"><h2>{verbatim(workout.name)}</h2><span class="pill">{sport_label} · {classification}</span></div>{notes}<p class="insight">{planned_volume(summary)}</p>{bars}{table(("Stap", "Inspanning", "Duur of afstand", "Doel"), rows)}</section>'
+    return f'<section class="panel"><div class="heading"><h2>{verbatim(workout.name)}</h2><span class="pill">{sport_label} · {classification}</span></div>{notes}<p class="insight">{planned_volume(summary)}</p>{bars}<div class="workout-steps">{table(("Stap", "Inspanning", "Duur of afstand", "Doel"), rows)}</div></section>'
 
 
 def comparisons(entries: list[dict[str, Any]], *, activity_id: int | None = None) -> str:
@@ -1213,58 +1237,98 @@ def progress_summary(report: dict[str, Any]) -> str:
     return f'<section class="panel planner-progress">{heading}{kpi_strip(items, trends=bars)}</section>'
 
 
+def week_amount(
+    done: float | None, target: dict[str, Any] | None, formatter: Callable[[float | None], str]
+) -> str:
+    """Recorded volume, followed by the required planned volume when it is fully known.
+
+    A partially determined plan is left out here; the calendar progress explains it.
+    """
+    value = formatter(done) if done is not None else "—"
+    if target and target["quality"] in {"exact", "estimated"}:
+        value += f" / {planned_amount(target, formatter)}"
+    return value
+
+
+def week_notes(state: dict[str, Any]) -> list[str]:
+    """Workout completion counts, kept apart from the recorded volume."""
+    notes = []
+    required, optional = state.get("required", {}), state.get("optional", {})
+    if required.get("planned"):
+        notes.append(
+            f"{required['completed']} van {required['planned']} verplichte workouts uitgevoerd"
+        )
+    if optional.get("planned"):
+        notes.append(f"optioneel {optional['completed']} van {optional['planned']}")
+    if extra := state.get("additional", {}).get("sessions"):
+        planned = required.get("planned") or optional.get("planned")
+        notes.append(f"{extra} extra" if planned else f"{extra} niet gepland")
+    return notes
+
+
 def dashboard_training_week(today: date, report: dict[str, Any]) -> str:
-    committed = report["planned"]["committed"]["by_sport"].get("running")
-    recorded = report["actual"]["by_sport"].get("running")
+    """Recorded volume per sport against its required plan, plus workout completion counts.
+
+    Running uses distance; cycling and rowing use duration. Distances are never combined
+    across sports, and only sports with planned or recorded training are shown.
+    """
+    planned, actual = report["planned"], report["actual"]
     adherence = report["adherence"]["by_sport"]
-    if not committed and not recorded and not adherence:
+    items: list[tuple[str, str, list[str]]] = []
+    bars: dict[str, str] = {}
+    for sport in SPORT_TARGETS:
+        committed = planned["committed"]["by_sport"].get(sport)
+        recorded = actual["by_sport"].get(sport)
+        state = adherence.get(sport, {})
+        if not (committed or recorded or planned["optional"]["by_sport"].get(sport) or state):
+            continue
+        key, formatter = (
+            ("distance_m", distance) if sport == "running" else ("duration_s", duration)
+        )
+        done = recorded[key]["recorded_sum"] if recorded else 0
+        notes = week_notes(state)
+        if sport == "cycling" and recorded and (metres := recorded["distance_m"]["recorded_sum"]):
+            notes.insert(0, distance(metres))
+        label = SPORT_LABELS[sport]
+        items.append(
+            (label, week_amount(done, committed[key] if committed else None, formatter), notes)
+        )
+        if bar := volume_bar(done, committed, key):
+            bars[label] = f'<div class="progress-bars">{bar}</div>'
+    if not items:
         return ""
-    done = recorded["distance_m"]["recorded_sum"] if recorded else 0
-    return training_week_panel(today, done, committed, adherence)
+    total = (actual.get("total_duration_s") or {}).get("recorded_sum")
+    if total is None and not actual["by_sport"]:
+        total = 0
+    target = planned["committed"]
+    items.append(
+        (
+            "Totale trainingstijd",
+            week_amount(total, target["total_duration_s"], duration),
+            ["alle sporten"],
+        )
+    )
+    if bar := volume_bar(total, target, "total_duration_s"):
+        bars["Totale trainingstijd"] = f'<div class="progress-bars">{bar}</div>'
+    return training_week_panel(today, items, bars)
 
 
 def training_week_panel(
     today: date,
-    done: float | None,
-    committed: dict[str, Any] | None = None,
-    adherence: dict[str, Any] | None = None,
+    items: list[tuple[str, str, list[str]]],
+    bars: dict[str, str] | None = None,
+    *,
+    planned: bool = True,
 ) -> str:
-    target = committed["distance_m"] if committed else None
-    planned = (
-        f"<small> / {planned_amount(target, distance)}</small>"
-        if target and target["quality"] not in {"empty", "unavailable"}
-        else ""
-    )
-    completion = ""
-    for sport in SPORT_TARGETS:
-        counts = (adherence or {}).get(sport, {})
-        notes = []
-        if (required := counts.get("required", {})).get("planned"):
-            notes.append(
-                f"{required['completed']} van {required['planned']} verplichte workouts uitgevoerd"
-            )
-        if (optional := counts.get("optional", {})).get("planned"):
-            notes.append(f"optioneel {optional['completed']} van {optional['planned']}")
-        if extra := counts.get("additional", {}).get("sessions"):
-            notes.append(f"{extra} extra")
-        if notes:
-            if sport != "running":
-                notes.insert(0, SPORT_LABELS[sport])
-            completion += (
-                '<p class="muted">' + " · ".join(f"<span>{note}</span>" for note in notes) + "</p>"
-            )
     calendar = href("/planner", date=today, period="week")
     link = (
         f'<a href="{calendar}">Naar agenda</a>'
-        if adherence is not None
+        if planned
         else '<a href="/summary">Naar training</a>'
     )
     return (
         '<section class="panel dashboard-training-week"><div class="heading">'
-        f"<h2>Trainingsweek</h2>{link}</div>"
-        '<p class="muted">Hardloopafstand</p>'
-        f'<p class="training-week-distance">{reading_html(distance(done))}{planned}</p>'
-        f"{volume_bar(done, committed, 'distance_m')}{completion}</section>"
+        f"<h2>Trainingsweek</h2>{link}</div>{kpi_strip(items, trends=bars)}</section>"
     )
 
 

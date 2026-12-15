@@ -340,6 +340,9 @@ def test_dashboard_weekly_coverage_and_time_weighted_zones(tmp_path, monkeypatch
     with configure(tmp_path, monkeypatch) as server:
         page = request(server, "/?period=all&lang=en")[2]
         assert "Training week" in page and 'href="/summary">Go to training' in page
+        # Without workout management, the card keeps the running distance from activities.
+        week = page.split('class="panel dashboard-training-week"', 1)[1].split("</section>", 1)[0]
+        assert "<dt>Running</dt>" in week and "Total training time" not in week
         charts = [
             json.loads(unescape(item)) for item in re.findall(r'data-health-chart="([^"]+)"', page)
         ]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
@@ -553,8 +554,15 @@ def test_progress_separates_required_optional_and_additional_training(tmp_path, 
         week_card = home.split('class="panel dashboard-training-week"', 1)[1].split(
             "</section>", 1
         )[0]
-        assert "<span>Roeien</span> · <span>optioneel 0 van 1</span>" in week_card
-        assert "<span>1 extra</span>" in week_card and "13,20 km" in plain_units(week_card)
+        sports = dict(re.findall(r"<dt>([^<]+)</dt><dd>(.*?)</dd>", plain_units(week_card)))
+        # Running shows distance and the other sports duration, each against its own plan.
+        assert sports["Hardlopen"] == "13,20 km / 34,00 km"
+        assert sports["Fietsen"] == "0:00 / 30:00"
+        # An optional session is no required target; a partial total plan is left out.
+        assert sports["Roeien"] == "0:00" and sports["Totale trainingstijd"] == "1:15:00"
+        assert "<dt>Roeien</dt><dd>0:00</dd><small><span>optioneel 0 van 1</span>" in week_card
+        assert "<span>1 extra</span>" in week_card and "deels bepaald" not in week_card
+        assert "0 van 1 verplichte workouts uitgevoerd" in week_card
         assert (
             home.index('class="panel today-training"')
             < home.index("<h2>Herstel</h2>")
@@ -703,6 +711,159 @@ def test_progress_bars_keep_volume_apart_from_workout_completion():
     assert volume_bar(9000, planned(None, "unavailable"), "distance_m") == ""
     assert volume_bar(9000, None, "distance_m") == ""
     assert volume_bar(None, planned(34000), "distance_m") == ""
+
+
+def volume(value, quality="exact"):
+    known = quality in {"exact", "estimated"}
+    return {
+        "value": value if known else None,
+        "quality": quality,
+        "known_or_estimated_parts": value,
+    }
+
+
+def recorded(distance_m=None, duration_s=None, sessions=1):
+    return {
+        "sessions": sessions,
+        "distance_m": {"recorded_sum": distance_m},
+        "duration_s": {"recorded_sum": duration_s},
+    }
+
+
+def counts(required=(0, 0), optional=(0, 0), additional=0):
+    return {
+        "required": {"completed": required[0], "planned": required[1]},
+        "optional": {"completed": optional[0], "planned": optional[1]},
+        "additional": {"sessions": additional},
+    }
+
+
+def week_report(committed=None, optional=None, actual=None, adherence=None, total=None):
+    actual = actual or {}
+    durations = [item["duration_s"]["recorded_sum"] for item in actual.values()]
+    return {
+        "planned": {
+            "committed": {
+                "by_sport": committed or {},
+                "total_duration_s": total or volume(None, "empty"),
+            },
+            "optional": {"by_sport": optional or {}},
+        },
+        "actual": {
+            "by_sport": actual,
+            "total_duration_s": {"recorded_sum": sum(d for d in durations if d) or None},
+        },
+        "adherence": {"by_sport": adherence or {}},
+    }
+
+
+def week_rows(report):
+    from garmin_run_analyzer.workout_web import dashboard_training_week
+
+    card = plain_units(dashboard_training_week(TODAY, report))
+    return {
+        label: (value, notes)
+        for label, value, notes in re.findall(
+            r"<dt>([^<]+)</dt><dd>(.*?)</dd>(?:(?!<dt>).)*?(?:<small>(<span>.*?)</small>)?</div>"
+            r"(?=<div><dt>|</dl>)",
+            card,
+        )
+    }, card
+
+
+def test_running_only_week_shows_distance_against_its_plan():
+    rows, card = week_rows(
+        week_report(
+            committed={
+                "running": {"distance_m": volume(28000), "duration_s": volume(None, "empty")}
+            },
+            actual={"running": recorded(14000, 4800, 2)},
+            adherence={"running": counts(required=(1, 2), additional=1)},
+        )
+    )
+    assert list(rows) == ["Hardlopen", "Totale trainingstijd"]
+    assert rows["Hardlopen"][0] == "14,00 km / 28,00 km"
+    assert "1 van 2 verplichte workouts uitgevoerd" in rows["Hardlopen"][1]
+    assert "<span>1 extra</span>" in rows["Hardlopen"][1]
+    assert rows["Totale trainingstijd"][0] == "1:20:00"
+    assert "<small>50%</small>" in card and card.count("<meter") == 1
+
+
+def test_multisport_week_keeps_each_sport_on_its_own_measure():
+    rows, card = week_rows(
+        week_report(
+            committed={
+                "running": {"distance_m": volume(20000), "duration_s": volume(7200)},
+                "cycling": {"distance_m": volume(None, "unavailable"), "duration_s": volume(5400)},
+                "rowing": {"distance_m": volume(None, "unavailable"), "duration_s": volume(1800)},
+            },
+            actual={
+                "running": recorded(10000, 3600),
+                "cycling": recorded(42500, 6000),
+                "rowing": recorded(5000, 1200),
+            },
+            adherence={
+                "running": counts(required=(1, 2)),
+                "cycling": counts(required=(1, 1)),
+                "rowing": counts(required=(1, 1)),
+            },
+            total=volume(14400),
+        )
+    )
+    assert list(rows) == ["Hardlopen", "Fietsen", "Roeien", "Totale trainingstijd"]
+    assert rows["Hardlopen"][0] == "10,00 km / 20,00 km"
+    assert rows["Fietsen"][0] == "1:40:00 / 1:30:00"
+    assert rows["Fietsen"][1].startswith("<span>42,50 km</span>")
+    assert rows["Roeien"][0] == "20:00 / 30:00"
+    # Distances are never added up across sports; the total is training time.
+    assert rows["Totale trainingstijd"][0] == "3:00:00 / 4:00:00"
+    assert "57,50 km" not in card and "km" not in rows["Roeien"][0]
+    # Exceeding the planned volume is reported as a share, not as a verdict.
+    assert "<small>111%</small>" in card and "load-" not in card
+
+
+def test_week_separates_optional_and_unplanned_activities_without_targets():
+    rows, card = week_rows(
+        week_report(
+            committed={"running": {"distance_m": volume(10000), "duration_s": volume(3600)}},
+            optional={"rowing": {"duration_s": volume(1800)}},
+            actual={"running": recorded(10000, 3600), "cycling": recorded(20000, 2400)},
+            adherence={
+                "running": counts(required=(1, 1)),
+                "rowing": counts(optional=(0, 1)),
+                "cycling": counts(additional=1),
+            },
+        )
+    )
+    assert list(rows) == ["Hardlopen", "Fietsen", "Roeien", "Totale trainingstijd"]
+    # Optional sessions and unplanned rides add no target.
+    assert rows["Roeien"] == ("0:00", "<span>optioneel 0 van 1</span>")
+    assert rows["Fietsen"] == ("40:00", "<span>20,00 km</span> · <span>1 niet gepland</span>")
+    assert card.count("<meter") == 1
+
+
+def test_week_omits_missing_or_partial_planned_volume_and_empty_sports():
+    rows, card = week_rows(
+        week_report(
+            committed={
+                "running": {
+                    "distance_m": volume(None, "unavailable"),
+                    "duration_s": volume(None, "unavailable"),
+                },
+                "cycling": {
+                    "distance_m": volume(None, "unavailable"),
+                    "duration_s": volume(900, "partial"),
+                },
+            },
+            actual={"running": recorded(None, None)},
+            adherence={"running": counts(required=(0, 1)), "cycling": counts(required=(0, 1))},
+            total=volume(900, "partial"),
+        )
+    )
+    assert list(rows) == ["Hardlopen", "Fietsen", "Totale trainingstijd"]
+    assert rows["Hardlopen"][0] == "—" and rows["Fietsen"][0] == "0:00"
+    assert "deels bepaald" not in card and "<meter" not in card and "Roeien" not in card
+    assert week_rows(week_report())[1] == ""
 
 
 def test_dashboard_progress_and_current_updates_layout(tmp_path, monkeypatch):

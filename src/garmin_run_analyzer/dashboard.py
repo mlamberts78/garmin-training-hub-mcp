@@ -3393,7 +3393,9 @@ def athlete_dashboard(
         monday = datetime.combine(start_of_week, time.min, zone).timestamp()
         runs, metres, _ = running_totals([row for row in recent if row["started"] >= monday])
         if metres is not None and all("distance_m" in run for run in runs):
-            week_view = workout_web.training_week_panel(today, metres)
+            week_view = workout_web.training_week_panel(
+                today, [("Hardlopen", distance(metres), [])], planned=False
+            )
     if enabled and not state:
         try:
             state = workout_web.today_state(

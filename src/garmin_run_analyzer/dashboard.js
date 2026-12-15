@@ -693,6 +693,44 @@ for (const chart of document.querySelectorAll("[data-workout-pace]")) {
   onThemeChange(draw);
 }
 
+// Planned workout profiles: hover, tap or use the arrow keys to read a block's step details.
+for (const profile of document.querySelectorAll("[data-workout-profile]")) {
+  const svg = profile.querySelector("svg");
+  const blocks = [...svg.querySelectorAll("rect")];
+  let selected = -1;
+  function select(index) {
+    blocks[selected]?.classList.remove("selected");
+    selected = index;
+    if (index < 0) return showTooltip(svg, null);
+    const block = blocks[index];
+    block.classList.add("selected");
+    const box = block.getBoundingClientRect();
+    showTooltip(svg, block.dataset.label, box.left + box.width / 2 - svg.getBoundingClientRect().left);
+  }
+  // The nearest block keeps narrow steps reachable with a finger.
+  function inspect(event) {
+    const index = blocks.findIndex((block) => block.getBoundingClientRect().right >= event.clientX);
+    select(index < 0 ? blocks.length - 1 : index);
+  }
+  svg.addEventListener("pointermove", (event) => {
+    if (event.pointerType !== "touch") inspect(event);
+  });
+  svg.addEventListener("click", inspect);
+  svg.addEventListener("pointerleave", (event) => {
+    if (event.pointerType !== "touch") select(-1);
+  });
+  svg.addEventListener("focus", () => select(Math.max(selected, 0)));
+  svg.addEventListener("blur", () => select(-1));
+  svg.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") select(-1);
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const index = event.key === "Home" ? 0 : event.key === "End" ? blocks.length - 1
+      : selected + (event.key === "ArrowRight" ? 1 : -1);
+    select(Math.min(blocks.length - 1, Math.max(0, index)));
+  });
+}
+
 for (const timeline of document.querySelectorAll("[data-timeline]")) {
   const { interval, points, laps, start, timezone, intervals, distance, length } = JSON.parse(timeline.dataset.timeline);
   const output = timeline.querySelector("output");

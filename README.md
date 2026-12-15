@@ -76,7 +76,7 @@ All examples use synthetic data. Select an image to open it at full size.
 | [![Cycling activity with speed, heart rate, power, and cadence over the recording](docs/screenshots/cycling-activity-en.png)](docs/screenshots/cycling-activity-en.png) | [![30-day health overview with current recovery, body composition, and period averages](docs/screenshots/health-en.png)](docs/screenshots/health-en.png) |
 | Inspect sport-specific measurements and recording coverage. | Open a measurement to review its history and recorded days. |
 
-[View a structured workout with step targets and estimated distance](docs/screenshots/workout-en.png).
+[View a structured workout with its planned profile, step targets and estimated distance](docs/screenshots/workout-en.png).
 
 [View an outdoor cycling activity with a GPS route preview](docs/screenshots/activity-route-desktop-en.png).
 
@@ -86,7 +86,7 @@ On phones, the bottom navigation provides quick access to the Dashboard, Calenda
 
 The back button in the header returns to the previous Training Hub page with its filters, dates, and pagination. The browser also restores the scroll position where supported.
 
-[View a run and its GPS route on a phone](docs/screenshots/activity-route-mobile-en.png). Both route screenshots use synthetic tracks and show the fallback when map tiles are unavailable.
+[View a run and its GPS route on a phone](docs/screenshots/activity-route-mobile-en.png). [View a cycling workout profile with a tapped block on a phone](docs/screenshots/workout-mobile-en.png). Both route screenshots use synthetic tracks and show the fallback when map tiles are unavailable.
 
 | Dashboard | Calendar |
 | --- | --- |

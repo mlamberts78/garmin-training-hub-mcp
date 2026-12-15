@@ -681,12 +681,26 @@ dd .unit { color: var(--muted); font-size: .68em; font-weight: 560; letter-spaci
 .recovery-overview dd small { display: block; margin-top: .2rem; color: var(--muted); font-size: .8rem; font-weight: 500; letter-spacing: 0; }
 .recovery-overview .mini-trend { width: 100%; max-width: 8rem; }
 .recovery-overview meter { display: block; max-width: 9rem; margin-top: .45rem; }
-.training-week-distance { font-size: 2rem; font-weight: 680; }
-.training-week-distance :is(.unit, small) { color: var(--muted); font-size: .48em; font-weight: 500; }
-.dashboard-training-week .progress-row { grid-template-columns: minmax(0, 1fr) auto; margin-block: .2rem .4rem; }
+.dashboard-training-week .heading { margin-bottom: 0; }
+.dashboard-training-week .kpi-strip { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); margin-bottom: 0; }
+.dashboard-training-week .progress-row { grid-template-columns: minmax(0, 1fr) auto; margin-block: .2rem .1rem; }
 .dashboard-training-week .progress-row > span { display: none; }
 .dashboard-training-week .progress-row small { color: var(--accent); font-weight: 650; }
-.dashboard-training-week > .muted { font-size: .88rem; }
+/* Phones: the step table wraps instead of hiding the target column. */
+@media (max-width: 42rem) {
+  .workout-steps table { font-size: .85rem; }
+  .workout-steps :is(th, td) { padding: .55rem .3rem; white-space: normal; }
+  .workout-steps :is(.step-kind, td:nth-child(3)) { white-space: nowrap; }
+  /* A pace range stays on one line; only its unit may wrap. */
+  .workout-steps td:nth-child(4) { min-width: 5.6rem; }
+}
+/* Phones: one compact row per sport, with the reading beside its label. */
+@media (max-width: 42rem) {
+  .dashboard-training-week .kpi-strip { grid-template-columns: minmax(0, 1fr); gap: .45rem; }
+  .dashboard-training-week .kpi-strip > div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: .75rem; }
+  .dashboard-training-week .kpi-strip dd { margin: 0; text-align: right; font-size: 1.15rem; }
+  .dashboard-training-week .kpi-strip > div > :not(dt, dd) { grid-column: 1 / -1; }
+}
 .dashboard-composition h2 { margin-bottom: .65rem; }
 .dashboard-composition .kpi-strip { display: flex; flex-wrap: wrap; margin: 0; }
 .dashboard-composition .kpi-strip > div { flex: 1 0 min(100%, 11.5rem); }
@@ -784,10 +798,15 @@ dd .unit { color: var(--muted); font-size: .68em; font-weight: 560; letter-spaci
 .workout-threshold { --workout-color: var(--orange); }
 .workout-interval, .step-run { --workout-color: var(--pink); }
 .workout-race { --workout-color: var(--purple); }
-.workout-profile { display: block; width: 100%; height: 5.5rem; margin-block: .4rem .9rem; border-bottom: 1px solid var(--border-strong); }
+.workout-profile-chart { position: relative; margin: .4rem 0 .9rem; }
+.workout-profile-chart .label { color: var(--muted); font-size: .8rem; }
+.workout-profile { display: block; width: 100%; height: 5.5rem; margin-top: .3rem; border-bottom: 1px solid var(--border-strong); cursor: pointer; touch-action: manipulation; }
 .workout-profile rect { fill: var(--workout-color); }
-.workout-profile rect:hover { opacity: .75; }
-.workout-profile .step-open { fill-opacity: .45; }
+.workout-profile .step-approx { fill-opacity: .5; }
+.workout-profile .step-open { fill-opacity: .2; stroke: var(--workout-color); stroke-width: 1.5; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.workout-profile rect.selected { stroke: var(--ink); stroke-width: 2; stroke-dasharray: none; vector-effect: non-scaling-stroke; }
+.workout-profile-chart .chart-tooltip { top: 1.4rem; }
+.workout-profile:focus:not(:focus-visible) { outline: none; }
 .step-swatch { display: inline-block; width: .6rem; height: .6rem; margin-inline-end: .45rem; border-radius: 50%; background: var(--workout-color); vertical-align: baseline; }
 .workout-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .workout-builder input:not([type="checkbox"]), .workout-builder textarea,

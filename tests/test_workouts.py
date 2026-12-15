@@ -743,39 +743,71 @@ def test_replacement_retry_reuses_the_new_occurrence_if_removal_was_unconfirmed(
     assert fake.calls.count("schedule") == 2
 
 
-def test_workout_profile_sizes_blocks_by_duration_and_target_effort():
+def profile_blocks(workout):
+    """The rendered profile blocks as (classes, width, height, label) tuples."""
     import re
+    from html import unescape
 
     from garmin_run_analyzer.workout_web import workout_view
 
-    page = workout_view(threshold())
-    blocks = re.findall(
-        r'<rect class="step-(\w+)" x="[\d.]+" y="[\d.]+" width="([\d.]+)" height="([\d.]+)">'
-        r"<title>([^<]+)</title>",
-        page,
-    )
-    # The last recovery of the repeat is skipped, matching the executed workout.
-    assert [kind for kind, *_ in blocks] == [
-        "warmup",
-        "run",
-        "recovery",
-        "run",
-        "recovery",
-        "run",
-        "cooldown",
+    return [
+        (classes.split(), float(width), float(height), unescape(label))
+        for classes, width, height, label in re.findall(
+            r'<rect class="([\w -]+)" x="[\d.]+" y="[\d.]+" width="([\d.]+)" '
+            r'height="([\d.]+)" data-label="([^"]+)"></rect>',
+            workout_view(workout),
+        )
     ]
-    widths = {kind: float(width) for kind, width, *_ in blocks}
-    heights = {kind: float(height) for kind, _, height, _ in blocks}
-    assert widths["warmup"] == pytest.approx(widths["run"] * 2.5, rel=0.01)
-    assert heights["run"] == 100 and heights["warmup"] == heights["recovery"] == 30
+
+
+def profile_workout(sport="running", *steps):
+    from garmin_run_analyzer.workout_model import StructuredWorkout
+
+    return StructuredWorkout.model_validate(
+        {"name": "Profile", "sport_type": sport, "classification": "tempo", "steps": list(steps)}
+    )
+
+
+def test_workout_profile_sizes_blocks_by_duration_and_target_effort():
+    from garmin_run_analyzer.workout_web import workout_view
+
+    blocks = profile_blocks(threshold())
+    # The last recovery of the repeat is skipped, matching the executed workout.
+    assert [classes[0] for classes, *_ in blocks] == [
+        "step-warmup",
+        "step-run",
+        "step-recovery",
+        "step-run",
+        "step-recovery",
+        "step-run",
+        "step-cooldown",
+    ]
+    widths = {classes[0]: width for classes, width, *_ in blocks}
+    heights = {classes[0]: height for classes, _, height, _ in blocks}
+    assert widths["step-warmup"] == pytest.approx(widths["step-run"] * 2.5, rel=0.01)
+    # Faster pace is a higher block; the easy pace sits at the bottom of the scale.
+    assert heights["step-run"] == 100 and heights["step-warmup"] == heights["step-recovery"] == 35
+    assert all(len(classes) == 1 for classes, *_ in blocks)
     assert blocks[1][3] == "Stap 2.1 · Hardlopen · 6:00 · 4:35–4:45 /km"
-    assert 'aria-label="Workoutprofiel"' in page and "<meter" not in page
+    page = workout_view(threshold())
+    assert '<figcaption class="label">Gepland workoutprofiel</figcaption>' in page
+    assert 'aria-label="Gepland workoutprofiel.' in page and "<meter" not in page
+    assert '<output class="chart-tooltip" aria-live="polite" hidden></output>' in page
     assert '<span class="step-swatch step-run" aria-hidden="true"></span>Hardlopen' in page
+    assert '<div class="workout-steps"><div class="table-scroll">' in page
+    from garmin_run_analyzer.dashboard_language import language, translate_page
+
+    token = language.set("en")
+    try:
+        english = translate_page(workout_view(threshold()))
+    finally:
+        language.reset(token)
+    assert "<span>Repeat 3×</span> · <span>final recovery skipped</span>" in english
+    assert 'data-label="Step 2.1 · Running · 6:00 · 4:35–4:45 /km"' in english
+    assert '<figcaption class="label">Planned workout profile</figcaption>' in english
 
 
 def test_workout_profile_marks_open_steps_and_uses_kind_levels_without_targets():
-    from garmin_run_analyzer.workout_web import workout_view
-
     workout = RunningWorkout.model_validate(
         {
             "name": "Open fartlek",
@@ -787,6 +819,104 @@ def test_workout_profile_marks_open_steps_and_uses_kind_levels_without_targets()
             ],
         }
     )
-    page = workout_view(workout)
-    assert 'class="step-run step-open"' in page
-    assert 'class="step-rest" x="' in page and 'height="15.0"' in page
+    warmup, fartlek, rest = profile_blocks(workout)
+    assert fartlek[0] == ["step-run", "step-approx", "step-open"]
+    assert "Lap-knop · duur onbekend" in fartlek[3] and fartlek[3].endswith("hoogte op staptype")
+    # An open step takes the average known width instead of disappearing.
+    assert fartlek[1] == pytest.approx((warmup[1] + rest[1]) / 2, rel=0.02)
+    assert rest[0] == ["step-rest", "step-approx"] and rest[2] == 15
+    assert warmup[2] == 25 and fartlek[2] == 60
+
+
+def test_progressive_profile_keeps_target_order_beside_untargeted_warmup_and_cooldown():
+    paces = ("5:30", "5:00", "4:30")
+    blocks = profile_blocks(
+        profile_workout(
+            "running",
+            step("warmup", value=600),
+            *(step("run", value=600, target={"type": "pace", "low": p, "high": p}) for p in paces),
+            step("cooldown", value=300),
+        )
+    )
+    heights = [height for _, _, height, _ in blocks]
+    # Heights follow speed, so equal pace increments are not equal height increments.
+    assert heights[1:4] == [35, pytest.approx(64.2, abs=0.2), 100]
+    # Untargeted steps are approximations below the slowest quantitative target.
+    assert heights[0] == heights[4] == 25 < heights[1]
+    assert all("step-approx" in blocks[i][0] for i in (0, 4))
+    assert not any("step-approx" in blocks[i][0] for i in (1, 2, 3))
+
+
+def test_profile_compares_multiple_heart_rate_targets_and_ignores_other_scales():
+    blocks = profile_blocks(
+        profile_workout(
+            "running",
+            step("warmup", value=600, target={"type": "heart_rate", "low": 120, "high": 130}),
+            step("run", value=600, target={"type": "heart_rate", "low": 150, "high": 160}),
+            step("run", value=300, target={"type": "heart_rate", "low": 170, "high": 180}),
+            step("run", value=300, target={"type": "pace", "low": "3:50", "high": "3:50"}),
+            step("recovery", value=120, target={"type": "cadence", "low": 170, "high": 180}),
+        )
+    )
+    heights = [height for _, _, height, _ in blocks]
+    # 125, 155 and 175 bpm share one scale; the pace and cadence steps do not join it.
+    assert heights[:3] == [35, pytest.approx(74.0, abs=0.5), 100]
+    assert [("step-approx" in classes) for classes, *_ in blocks] == [
+        False,
+        False,
+        False,
+        True,
+        True,
+    ]
+    assert heights[3] == 60 and heights[4] == 25
+
+
+def test_profile_estimates_distance_steps_and_marks_distance_without_speed_open():
+    blocks = profile_blocks(
+        profile_workout(
+            "running",
+            step("run", "distance", 1000, {"type": "pace", "low": "4:00", "high": "4:00"}),
+            step("recovery", value=120),
+            step("run", "distance", 1000),
+        )
+    )
+    paced, recovery, unpaced = blocks
+    assert paced[1] == pytest.approx(recovery[1] * 2, rel=0.02)
+    assert "1,00 km (ca. 4:00)" in paced[3] and "step-open" not in paced[0]
+    assert "step-open" in unpaced[0] and "duur onbekend" in unpaced[3]
+
+
+def test_cycling_and_rowing_profiles_use_power_and_split_pace():
+    ride = profile_blocks(
+        profile_workout(
+            "cycling",
+            step("warmup", value=600, target={"type": "power", "low": 120, "high": 140}),
+            {
+                "kind": "repeat",
+                "repetitions": 2,
+                "steps": [
+                    step("run", value=240, target={"type": "power", "low": 280, "high": 300}),
+                    step("recovery", value=120, target={"type": "cadence", "low": 85, "high": 95}),
+                ],
+            },
+        )
+    )
+    # Two repetitions without the final recovery: warm-up, work, recovery, work.
+    assert [classes[0] for classes, *_ in ride] == [
+        "step-warmup",
+        "step-run",
+        "step-recovery",
+        "step-run",
+    ]
+    assert ride[1][2] == ride[3][2] == 100 and ride[0][2] == 35
+    assert "step-approx" in ride[2][0] and "rpm" in ride[2][3]
+    row = profile_blocks(
+        profile_workout(
+            "rowing",
+            step("run", value=600, target={"type": "rowing_pace", "low": "2:10", "high": "2:10"}),
+            step("run", value=300, target={"type": "rowing_pace", "low": "1:55", "high": "1:55"}),
+            step("run", value=60, target={"type": "stroke_rate", "low": 28, "high": 30}),
+        )
+    )
+    # A faster split is higher; stroke rate is not treated as intensity.
+    assert row[1][2] == 100 and row[0][2] == 35 and "step-approx" in row[2][0]
