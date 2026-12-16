@@ -361,8 +361,7 @@ def test_dashboard_weekly_coverage_and_time_weighted_zones(tmp_path, monkeypatch
         assert distance["incomplete"] == list(range(6))
         assert days["points"][6:] == [1, 0, 1, 0, 0, 1]
         assert load["points"][6:] == [None, 18, None, 0, 0, None]
-        # Imported weeks without runs drop to zero; missing zone data stays empty.
-        assert zones["points"] == [None] * 7 + [0, None, 0, 0, 75]
+        assert zones["points"] == [None] * 11 + [75]
         assert zones["zoneCoverage"][6:] == [
             [0, 1, None],
             [0, 0, None],
@@ -372,6 +371,14 @@ def test_dashboard_weekly_coverage_and_time_weighted_zones(tmp_path, monkeypatch
             [2, 2, None],
         ]
         assert zones["incomplete"] == list(range(6))
+        assert zones["ongoing"]
+        with open_store(tmp_path, write=True) as store, store.db:
+            store.save_training_analysis(
+                2, now.timestamp(), {"friel": {"seconds": [0, 0, 20, 0, 0, 0, 0], "timer_s": 20}}
+            )
+        changed = request(server, "/")[2]
+        updated = json.loads(unescape(re.findall(r'data-health-chart="([^"]+)"', changed)[2]))
+        assert updated["points"][8] == 0 and updated["zoneCoverage"][8] == [1, 1, 100]
         with open_store(tmp_path, write=True) as store, store.db:
             store.discover(Run(6, "running", first + timedelta(days=21), {}), now.timestamp())
         home = request(server, "/")[2]
@@ -400,7 +407,7 @@ def test_dashboard_marks_zone_share_with_partial_run_coverage(tmp_path, monkeypa
         ]
         zones = next(chart for chart in charts if chart["weeklyAxis"] == "percent")
         # The share is kept, but marked partial and annotated instead of looking representative.
-        assert zones["points"][-2:] == [100, 0]
+        assert zones["points"][-2:] == [100, None]
         assert zones["zoneCoverage"][-2:] == [[1, 4, 42.5], [0, 0, None]]
         assert len(zones["points"]) - 2 in zones["incomplete"]
         assert len(zones["points"]) - 1 not in zones["incomplete"]

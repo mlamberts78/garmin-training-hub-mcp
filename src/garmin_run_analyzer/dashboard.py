@@ -233,6 +233,7 @@ COMPARISON_HEALTH = (
 )
 ZONE_LABELS = ("Onder zone 1", "Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5")
 FRIEL_SOURCES = {
+    "garmin_connect": "Garmin Connect-schatting",
     "garmin_profile": "Garmin-hardloopprofiel (schatting)",
     "garmin_activity": "Garmin-activiteit",
     "garmin_history": "Eerdere Garmin-activiteit (schatting)",
@@ -490,6 +491,11 @@ def system_status(
     if status["initialized"]:
         with open_store(config.data) as store:
             progress = analysis_progress(store.analysis_progress(), store.garmin_retry_at(), zone)
+            refresh = json.loads(store.meta("friel_refresh") or "{}")
+            if refresh.get("after") or store.meta("friel_dirty"):
+                progress += '<p role="status">Friel-herberekening in behandeling</p>'
+            elif checked := refresh.get("checked_at"):
+                progress += f'<p class="muted"><span>Gecontroleerd op</span> {text(clock_time(checked, zone))}</p>'
     condition = status["worker"] if status["initialized"] else "bootstrap_required"
     tone = "good" if condition == "healthy" else "caution"
     counts, requests = status["counts"], status["requests"]
@@ -1906,24 +1912,46 @@ def analysis_progress(progress: dict[str, Any], garmin_retry_at: float, zone: Zo
     notes = []
     if progress["failed"] and (retry := retry_time(progress["retry_at"] or 0, zone)):
         notes.append(f"Tijdelijk mislukte analyses worden opnieuw geprobeerd na {retry}.")
-    if progress["remaining"] and (retry := retry_time(garmin_retry_at, zone)):
+    if (progress["remaining"] or progress["zones_missing"]) and (
+        retry := retry_time(garmin_retry_at, zone)
+    ):
         notes.append(f"Garmin-aanvragen worden hervat na {retry}.")
     rows = [
-        tuple(format_number(progress[key]) for key in ("total", "complete", "remaining", "failed"))
+        tuple(
+            format_number(value)
+            for value in (
+                progress["total"],
+                progress["complete"],
+                progress["remaining"] - progress["failed"],
+                progress["failed"],
+            )
+        )
     ]
     zones = ""
     if runs := progress.get("runs"):
         missing, unavailable = progress["zones_missing"], progress["zones_unavailable"]
         if missing and (retry := retry_time(progress["zones_retry_at"] or 0, zone)):
             notes.append(f"Tijdelijk mislukte zoneanalyses worden opnieuw geprobeerd na {retry}.")
-        zones = table(
-            ("Hardloopactiviteiten", "Met Friel-zonetijd", "Wordt aangevuld", "Niet beschikbaar"),
-            [
-                tuple(
-                    format_number(value)
-                    for value in (runs, progress["zones_complete"], missing, unavailable)
-                )
-            ],
+        estimated = progress["zones_estimated"]
+        threshold = progress["zones_without_threshold"]
+        values = (
+            runs,
+            progress["zones_complete"] - estimated,
+            estimated,
+            progress["zones_pending"],
+            threshold,
+            missing + unavailable - threshold,
+        )
+        zones = "<h4>Friel</h4>" + table(
+            (
+                "Hardloopactiviteiten",
+                "Berekend",
+                "Geschat",
+                "In afwachting",
+                "Zonder drempel",
+                "Zonder hartslagreeks",
+            ),
+            [tuple(format_number(value) for value in values)],
         )
     return (
         f'<p role="status">{text(message)}</p>'
@@ -2862,9 +2890,12 @@ def running_totals(
     rows: list[sqlite3.Row],
 ) -> tuple[list[dict[str, Any]], float | None, float | None]:
     runs = [json.loads(row["metrics"] or "{}") for row in rows if row["is_run"]]
-    distances = [run["distance_m"] for run in runs if "distance_m" in run]
-    timers = [run["timer_s"] for run in runs if "timer_s" in run]
-    return runs, sum(distances) if distances else None, sum(timers) if timers else None
+    return runs, sum_recorded(runs, "distance_m"), sum_recorded(runs, "timer_s")
+
+
+def sum_recorded(runs: list[dict[str, Any]], key: str) -> float | None:
+    values = [run[key] for run in runs if key in run]
+    return sum(values) if values else None
 
 
 def volume_summary(
@@ -3084,12 +3115,13 @@ def weekly_charts(
     partial_zones = []
     for index, week in enumerate(weeks):
         group = bucket[week]
-        runs, metres, _ = running_totals(group)
-        total = load_total(
-            json.loads(row["metrics"] or "{}").get("activity_training_load") for row in group
-        )
+        metrics = [json.loads(row["metrics"] or "{}") for row in group]
+        run_rows = [(row, data) for row, data in zip(group, metrics) if row["is_run"]]
+        runs = [data for _, data in run_rows]
+        metres = sum_recorded(runs, "distance_m")
+        total = load_total(data.get("activity_training_load") for data in metrics)
         running = load_total(run.get("activity_training_load") for run in runs)
-        zones = distribution_for_rows(group)
+        zones = distribution((saved_friel(row), data.get("timer_s")) for row, data in run_rows)
         days = {
             datetime.fromtimestamp(row["started"], now.tzinfo).date()
             for row in group
@@ -3113,11 +3145,9 @@ def weekly_charts(
         distances.append(metres / 1000 if metres is not None else None)
         all_load.append(0 if covered and not group else total.points)
         running_load.append(0 if covered and not runs else running.points)
-        # A fully imported week without runs has no easy running time.
-        zone_share.append(0 if covered and not zones.activities else zones.easy_pct)
-        # Keep weeks with too little zone time visible as partial instead of representative.
         share = round(zones.coverage, 1) if zones.coverage is not None else None
         zone_coverage.append([zones.included, zones.activities, share])
+        zone_share.append(zones.easy_pct)
         if zones.included and (
             zones.included < zones.activities
             or (zones.coverage is not None and zones.quality != "high")
@@ -3145,6 +3175,7 @@ def weekly_charts(
             resolution=resolution,
             counts=counts,
             weekly_axis=axis if dashboard else "",
+            ongoing=ongoing,
             incomplete=sorted(set(unverified + (partial or []))),
             zone_coverage=zone_coverage or (),
         )

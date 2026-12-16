@@ -9,11 +9,11 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from .activity_recording import activity_distance
 from .config import AppError, Config
 from .fit import FitRun, parse_activity
+from .friel import calculate_friel, refresh_zones
 from .garmin import Activity, Run, Source, garmin_source
 from .garmin_threshold import refresh_garmin_threshold
 from .health import HealthReports, LiveSource, previous_date
@@ -29,7 +29,6 @@ from .training import (
     ZoneSettings,
     elevation_bins,
     heart_rate_time,
-    select_threshold,
     workout_laps,
     zone_seconds,
     zone_sport,
@@ -71,6 +70,7 @@ EFFORT_BATCH = 200  # Best efforts need no Garmin request; the batch only bounds
 ARCHIVE_STOP_ERRORS = {"garmin_http_401", "garmin_token_expired", "missing_garmin_api_key"}
 # Garmin failures that stop every further analysis request until the shared backoff or next poll.
 ANALYSIS_BLOCKERS = {"garmin_http_401", "garmin_http_429", *ARCHIVE_STOP_ERRORS}
+FIT_PROCESS_ERRORS = {"fit_timeout", "fit_worker_failed"}
 ANALYSIS_RETRY_SECONDS = 3600
 ANALYSIS_MAX_RETRY_SECONDS = 7 * 86400
 FRIEL_INPUTS = ("zones", "recording", "lactate_threshold")
@@ -228,7 +228,7 @@ class Worker:
     def save_route_failure(self, activity_id: int, code: str, now: float) -> None:
         retry = (
             now + ANALYSIS_RETRY_SECONDS
-            if temporary_error(code) or code in {"fit_timeout", "fit_worker_failed"}
+            if temporary_error(code) or code in FIT_PROCESS_ERRORS
             else None
         )
         self.store.save_route(activity_id, [], error=code, retry_at=retry)
@@ -504,6 +504,9 @@ class Worker:
         if fit is not None:
             histogram = heart_rate_time(fit)
             timer = fit.summary["timer_s"]
+            if not histogram and saved_histogram:
+                histogram = {int(bpm): seconds for bpm, seconds in saved_histogram.items()}
+                timer = report.get("heart_rate_timer_s")
             report["interval_workout"] = fit.interval_workout
             report["heart_rate_time"] = {str(bpm): seconds for bpm, seconds in histogram.items()}
             report["heart_rate_timer_s"] = timer
@@ -546,8 +549,9 @@ class Worker:
             return False
         if not zones_only:
             report.pop("retry_at", None)
-            if any(temporary_error(code) for code in errors.values()):
-                attempts = int(previous.get("attempts", 0)) + 1
+            attempts = int(previous.get("attempts", 0)) + 1
+            retry_fit = errors.get("recording") in FIT_PROCESS_ERRORS and attempts < 3
+            if retry_fit or any(temporary_error(code) for code in errors.values()):
                 delay = min(
                     ANALYSIS_MAX_RETRY_SECONDS, ANALYSIS_RETRY_SECONDS * 4 ** (attempts - 1)
                 )
@@ -557,6 +561,9 @@ class Worker:
                 report["status"] = "complete"
         with self.store.db:
             self.store.save_training_analysis(activity.id, now.timestamp(), report)
+            if not zones_only and errors.get("recording") in FIT_PROCESS_ERRORS:
+                # The analysis owns these bounded retries, including route recovery.
+                self.store.save_route(activity.id, [], error=errors["recording"])
         return True
 
     def add_zone_results(
@@ -586,31 +593,12 @@ class Worker:
             }
         if not isinstance(activity, Run):
             return
-        existing = report.get("friel")
-        if (
-            existing
-            and any(existing["seconds"] or ())
-            and existing.get("effective")
-            and (existing["confidence"] != "estimated" or not report.get("activity_lthr"))
-        ):
-            return
-        historical = self.store.previous_threshold(activity.start.timestamp())
-        chosen = select_threshold(
-            activity.start.astimezone(ZoneInfo(self.cfg.timezone)),
-            self.cfg.athlete,
-            report.get("activity_lthr"),
-            snapshot,
-            historical,
+        report["friel"] = calculate_friel(
+            self.store, self.cfg, activity.start, report, snapshot, histogram, timer
         )
-        if chosen and histogram:
-            chosen.update(seconds=zone_seconds(histogram, chosen["floors"]), timer_s=timer)
-        if (
-            existing
-            and any(existing["seconds"] or ())
-            and (not histogram or not chosen or chosen["confidence"] == "estimated")
-        ):
-            chosen = existing
-        report["friel"] = chosen or existing
+        if any((report["friel"] or {}).get("seconds") or ()):
+            for key in ("friel_backfill", "friel_retry_at", "friel_attempts"):
+                report.pop(key, None)
 
     def queue_requested_enrichment(self, now: float) -> int:
         claim = self.cfg.data / ENRICHMENT_CLAIM
@@ -1007,12 +995,14 @@ class Worker:
 
     def backfill_analyses(self) -> None:
         """Complete one bounded step of the historical training analysis backfill."""
-        self.analysis_retry_at = 0.0
         now = self.clock().timestamp()
+        self.analysis_retry_at = (
+            now + ARCHIVE_STEP_SECONDS if refresh_zones(self.store, self.cfg, now) else 0.0
+        )
         if self.store.meta("listing_error") in GARMIN_IMPORT_BLOCKERS | ARCHIVE_STOP_ERRORS:
             return  # The next successful poll clears the Garmin block.
         if (retry := self.store.garmin_retry_at()) > now:
-            self.analysis_retry_at = retry
+            self.analysis_retry_at = min(self.analysis_retry_at or retry, retry)
             return
         if (
             self.store.import_due(now, 1)
@@ -1036,7 +1026,10 @@ class Worker:
                 if row["zones_only"]
                 else self.analyze(activity, metrics)
             ):
-                self.analysis_retry_at = self.store.garmin_retry_at()
+                if blocked_until := self.store.garmin_retry_at():
+                    self.analysis_retry_at = min(
+                        self.analysis_retry_at or blocked_until, blocked_until
+                    )
                 return
         elif row := self.store.next_route(now):
             self.backfill_route(row["id"], running=bool(row["is_run"]))
@@ -1044,9 +1037,10 @@ class Worker:
             return
         if self.store.meta("listing_error") in GARMIN_IMPORT_BLOCKERS | ARCHIVE_STOP_ERRORS:
             return  # An import hit an authentication or rate limit block.
-        self.analysis_retry_at = max(
-            self.store.garmin_retry_at(), self.clock().timestamp() + ARCHIVE_STEP_SECONDS
-        )
+        if not self.analysis_retry_at:
+            self.analysis_retry_at = max(
+                self.store.garmin_retry_at(), self.clock().timestamp() + ARCHIVE_STEP_SECONDS
+            )
 
     def backfill_friel(self, activity: Run | Activity, metrics: Metrics) -> bool:
         """Add Friel zone time to a complete run analysis; return False when Garmin blocks.
@@ -1061,16 +1055,35 @@ class Worker:
         # so an empty context reuses it instead of requesting the run details again.
         failed_details = {"activity", "lactate_threshold"} & previous.get("errors", {}).keys()
         context: dict[str, Any] | None = None if failed_details else {}
-        if not self.analyze(activity, metrics, zones_only=True, context=context, checked=refused):
-            return False
-        report = self.store.training_analysis(activity.id)
-        if report is None:
-            return True
+        saved = previous.get("heart_rate_time")
+        if saved is not None and not failed_details:
+            # Even an expired Garmin zone profile need not trigger a network request.
+            report = previous
+            snapshot = json.loads(self.store.meta("heart_rate_zones_snapshot") or "null")
+            if isinstance(activity, Run):
+                report["friel"] = calculate_friel(
+                    self.store,
+                    self.cfg,
+                    activity.start,
+                    report,
+                    snapshot,
+                    {int(bpm): value for bpm, value in saved.items()},
+                    report.get("heart_rate_timer_s"),
+                )
+        else:
+            if not self.analyze(
+                activity, metrics, zones_only=True, context=context, checked=refused
+            ):
+                return False
+            updated = self.store.training_analysis(activity.id)
+            if updated is None:
+                return True
+            report = updated
         attempts = int(report.pop("friel_attempts", 0))
         report.pop("friel_retry_at", None)
         if not any((report.get("friel") or {}).get("seconds") or ()):
             errors = report.get("errors", {})
-            if any(temporary_error(errors.get(key, "")) for key in FRIEL_INPUTS):
+            if attempts < 3 and any(temporary_error(errors.get(key, "")) for key in FRIEL_INPUTS):
                 attempts += 1
                 delay = ANALYSIS_RETRY_SECONDS * 4 ** (attempts - 1)
                 report.update(
@@ -1080,6 +1093,13 @@ class Worker:
                 )
             else:
                 report["friel_backfill"] = FRIEL_BACKFILL_VERSION
+            if failure := errors.get("recording"):
+                # The route queue must respect the same deadline and attempt limit.
+                self.store.save_route(
+                    activity.id, [], error=failure, retry_at=report.get("friel_retry_at")
+                )
+        else:
+            report.pop("friel_backfill", None)
         with self.store.db:
             self.store.save_training_analysis(activity.id, self.clock().timestamp(), report)
         return True
@@ -1094,7 +1114,8 @@ class Worker:
             return
         try:
             self.wait(0)
-            fit = self.fetch_fit(activity_from_row(row, running=running))
+            activity = activity_from_row(row, running=running)
+            fit = self.fetch_fit(activity)
         except AppError as exc:
             now = self.clock().timestamp()
             with self.store.db:
@@ -1111,6 +1132,19 @@ class Worker:
         else:
             with self.store.db:
                 self.store.save_route(activity_id, fit.route)
+                if (
+                    running
+                    and (report := self.store.training_analysis(activity_id))
+                    and not report.get("heart_rate_time")
+                    and (histogram := heart_rate_time(fit))
+                ):
+                    timer = fit.summary["timer_s"]
+                    report["heart_rate_time"] = {str(k): v for k, v in histogram.items()}
+                    report["heart_rate_timer_s"] = timer
+                    report.get("errors", {}).pop("recording", None)
+                    snapshot = json.loads(self.store.meta("heart_rate_zones_snapshot") or "null")
+                    self.add_zone_results(activity, report, snapshot, histogram, timer)
+                    self.store.save_training_analysis(activity_id, self.clock().timestamp(), report)
 
     def update_efforts(self, limit: int = EFFORT_BATCH) -> int:
         """Cache best efforts for new or corrected recordings; no Garmin request is needed."""

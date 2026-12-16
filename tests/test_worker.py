@@ -1347,6 +1347,9 @@ def test_new_imports_complete_analysis_with_garmin_workouts_without_local_plan(t
             "zones_missing": 0,
             "zones_unavailable": 0,
             "zones_retry_at": None,
+            "zones_pending": 0,
+            "zones_estimated": 0,
+            "zones_without_threshold": 0,
         }
 
 
@@ -1453,6 +1456,9 @@ def test_backfill_retries_temporary_failures_and_respects_garmin_limits(tmp_path
             "zones_missing": 0,
             "zones_unavailable": 1,  # The refused recording is not downloaded again.
             "zones_retry_at": None,
+            "zones_pending": 0,
+            "zones_estimated": 0,
+            "zones_without_threshold": 0,
         }
         requests = len(source.calls)
         drain_backfill(worker)
@@ -1597,3 +1603,59 @@ def test_backfill_waits_for_new_imports_and_garmin_authentication(tmp_path):
         drain_backfill(worker)
         assert sorted(source.downloads) == [1, 2, 3, 9]
         assert store.analysis_progress()["remaining"] == 0
+
+
+@pytest.mark.parametrize("error", ["fit_timeout", "fit_worker_failed"])
+def test_fit_processing_retries_are_bounded_and_shared_with_routes(tmp_path, error):
+    source, clock = AnalysisSource(), Clock(START)
+    run = Run(1, "running", START - timedelta(days=1), {})
+    source.runs = [run]
+    with open_store(tmp_path, write=True) as store:
+        worker = Worker(Config(data=tmp_path), store, source, lambda _: None, clock)
+        with store.db:
+            store.discover(run, START.timestamp())
+        worker.imports(START.timestamp())
+        with store.db:
+            store.db.execute("DELETE FROM training_analysis")
+            store.db.execute("DELETE FROM activity_routes")
+        source.calls.clear()
+        source.failures[("fit", 1)] = AppError(error)
+        for hours in (1, 4):
+            worker.backfill_analyses()
+            assert store.training_analysis(1)["status"] == "retry"
+            assert store.next_route(clock.now.timestamp() + 86400) is None
+            clock.now += timedelta(hours=hours)
+        worker.backfill_analyses()
+        assert store.training_analysis(1)["status"] == "complete"
+        clock.now += timedelta(days=7)
+        worker.backfill_analyses()
+        assert source.calls.count(("fit", 1)) == 3
+
+
+def test_zone_only_recording_failure_stops_both_download_queues(tmp_path):
+    source, clock = AnalysisSource(), Clock(START)
+    run = Run(1, "running", START - timedelta(days=60), {})
+    source.runs = [run]
+    with open_store(tmp_path, write=True) as store:
+        worker = Worker(Config(data=tmp_path), store, source, lambda _: None, clock)
+        with store.db:
+            store.discover(run, START.timestamp())
+        worker.imports(START.timestamp())
+        with store.db:
+            store.db.execute("DELETE FROM activity_routes")
+            report = store.training_analysis(1)
+            report.pop("heart_rate_time")
+            report.pop("friel")
+            store.save_training_analysis(1, START.timestamp(), report)
+        source.calls.clear()
+        source.failures[("fit", 1)] = AppError("garmin_http_503", status=503)
+        for hours in (1, 4, 16, 168):
+            worker.backfill_analyses()
+            clock.now += timedelta(hours=1)
+            if hours > 1:
+                assert store.next_route(clock.now.timestamp()) is None
+            clock.now += timedelta(hours=hours - 1)
+        worker.backfill_analyses()
+        assert source.calls.count(("fit", 1)) == 4
+        assert store.analysis_progress()["zones_unavailable"] == 1
+        assert store.next_route(clock.now.timestamp()) is None

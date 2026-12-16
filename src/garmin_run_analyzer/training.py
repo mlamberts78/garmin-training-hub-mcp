@@ -127,13 +127,20 @@ def select_threshold(
     candidates.append((activity_bpm, "garmin_activity", activity.isoformat(), "recorded", {}))
     if historical:
         candidates.append(
-            (historical["lthr_bpm"], "garmin_history", historical["effective"], "estimated", {})
+            (
+                historical["lthr_bpm"],
+                historical.get("source", "garmin_history"),
+                historical["effective"],
+                "estimated",
+                {},
+            )
         )
+    fetched = (snapshot or {}).get("reference_fetched", (snapshot or {}).get("fetched"))
     if (
-        snapshot
-        and abs(snapshot["fetched"] - activity.timestamp()) <= timedelta(days=14).total_seconds()
+        fetched is not None
+        and abs(fetched - activity.timestamp()) <= timedelta(days=14).total_seconds()
     ):
-        observed = datetime.fromtimestamp(snapshot["fetched"], activity.tzinfo)
+        observed = datetime.fromtimestamp(fetched, activity.tzinfo)
         candidates.append(
             (
                 reference.get("lthr_bpm"),

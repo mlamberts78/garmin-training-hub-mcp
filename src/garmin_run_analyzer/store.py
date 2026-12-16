@@ -530,18 +530,34 @@ class Store:
 
     def previous_threshold(self, started: float) -> dict[str, Any] | None:
         row = self.db.execute(
-            """SELECT json_extract(t.payload, '$.friel') AS threshold, a.started
+            """SELECT COALESCE(json_extract(t.payload, '$.activity_lthr'),
+                     CASE WHEN json_extract(t.payload, '$.friel.source')='garmin_activity'
+                          THEN json_extract(t.payload, '$.friel.lthr_bpm') END) AS bpm, a.started
                FROM activities AS a JOIN training_analysis AS t ON a.id=t.activity_id
-               WHERE a.started>=? AND a.started<? AND a.kind!='pruned'
-                 AND json_extract(t.payload, '$.friel.source')='garmin_activity'
-               ORDER BY a.started DESC LIMIT 1""",
+               WHERE a.started>=? AND a.started<? AND a.kind!='pruned' AND bpm BETWEEN 60 AND 255
+               ORDER BY a.started DESC, a.id DESC LIMIT 1""",
             (started - 42 * 86400, started),
         ).fetchone()
         if row is None:
             return None
-        threshold = json.loads(row["threshold"])
-        threshold.setdefault("effective", datetime.fromtimestamp(row["started"], UTC).isoformat())
-        return threshold
+        return {
+            "lthr_bpm": row["bpm"],
+            "effective": datetime.fromtimestamp(row["started"], UTC).isoformat(),
+        }
+
+    def zone_batch(self, after: int, limit: int) -> list[sqlite3.Row]:
+        return self.db.execute(
+            """SELECT a.id, a.started, t.fetched,
+                      json_extract(t.payload,'$.activity_lthr') AS activity_lthr,
+                      json_extract(t.payload,'$.heart_rate_time') AS histogram,
+                      json_extract(t.payload,'$.heart_rate_timer_s') AS timer,
+                      json_extract(t.payload,'$.friel') AS friel
+               FROM activities a
+               JOIN training_analysis t ON t.activity_id=a.id
+               WHERE a.id>? AND a.kind!='pruned' AND json_extract(t.payload,'$.status')='complete'
+               ORDER BY a.id LIMIT ?""",
+            (after, limit),
+        ).fetchall()
 
     def training_analysis(self, activity_id: int) -> dict[str, Any] | None:
         row = self.db.execute(
@@ -550,6 +566,25 @@ class Store:
         return json.loads(row["payload"]) if row else None
 
     def save_training_analysis(self, activity_id: int, now: float, report: dict[str, Any]) -> None:
+        # Invalidate only when a running input changes. Do not interrupt an active pass.
+        if report.get("activity_lthr") or report.get("heart_rate_time"):
+            old = self.db.execute(
+                """SELECT json_extract(t.payload,'$.activity_lthr') AS bpm,
+                          json_extract(t.payload,'$.heart_rate_time') AS histogram,
+                          json_extract(t.payload,'$.heart_rate_timer_s') AS timer
+                   FROM activities a LEFT JOIN training_analysis t ON a.id=t.activity_id
+                   WHERE a.id=?""",
+                (activity_id,),
+            ).fetchone()
+            if old and (
+                old["bpm"] != report.get("activity_lthr")
+                or (old["histogram"] or not report.get("friel"))
+                and (
+                    old["timer"] != report.get("heart_rate_timer_s")
+                    or json.loads(old["histogram"] or "null") != report.get("heart_rate_time")
+                )
+            ):
+                self.set_meta("friel_dirty", "1")
         self.db.execute(
             "INSERT OR REPLACE INTO training_analysis VALUES (?,?,?)",
             (activity_id, now, compact(report)),
@@ -988,11 +1023,15 @@ class Store:
                           json_extract(analysis.payload, '$.status') AS status,
                           json_extract(analysis.payload, '$.retry_at') AS retry_at,
                           sessions.is_run AND {HAS_FRIEL} AS has_friel,
-                          sessions.is_run AND {MISSING_FRIEL} AS missing,
+                          json_extract(analysis.payload, '$.friel.confidence')='estimated' AS estimated,
+                          json_type(analysis.payload, '$.heart_rate_time')='object' AND
+                            json_extract(analysis.payload, '$.heart_rate_time')!='{{}}' AS histogram,
                           {FRIEL_UNAVAILABLE} AS unavailable,
                           json_extract(analysis.payload, '$.friel_retry_at') AS friel_retry_at
                    FROM ({ANALYZABLE}) AS sessions
-                   LEFT JOIN training_analysis AS analysis ON analysis.activity_id=sessions.id)
+                   LEFT JOIN training_analysis AS analysis ON analysis.activity_id=sessions.id),
+               counts AS (
+                   SELECT *, is_run AND status='complete' AND NOT has_friel AS missing FROM state)
                SELECT count(*),
                    count(*) FILTER (WHERE status='complete'),
                    count(*) FILTER (WHERE status='retry'),
@@ -1001,8 +1040,10 @@ class Store:
                    count(*) FILTER (WHERE has_friel),
                    count(*) FILTER (WHERE missing AND NOT unavailable),
                    count(*) FILTER (WHERE missing AND unavailable),
-                   min(friel_retry_at) FILTER (WHERE missing AND NOT unavailable)
-               FROM state"""
+                   min(friel_retry_at) FILTER (WHERE missing AND NOT unavailable),
+                   count(*) FILTER (WHERE has_friel AND estimated),
+                   count(*) FILTER (WHERE missing AND histogram)
+               FROM counts"""
         ).fetchone()
         (
             total,
@@ -1014,6 +1055,8 @@ class Store:
             zones_missing,
             zones_unavailable,
             zones_retry,
+            estimated,
+            threshold,
         ) = row
         return {
             "total": total,
@@ -1026,6 +1069,9 @@ class Store:
             "zones_missing": zones_missing,
             "zones_unavailable": zones_unavailable,
             "zones_retry_at": zones_retry,
+            "zones_pending": runs - zones - zones_missing - zones_unavailable,
+            "zones_estimated": estimated,
+            "zones_without_threshold": threshold,
         }
 
     def queue_run_retry(self, activity_id: int, now: float) -> bool:
@@ -1143,16 +1189,16 @@ class Store:
             (end, *kinds),
         ).fetchall()
 
-    def previous_pace_threshold(self, started: float) -> sqlite3.Row | None:
+    def previous_pace_threshold(self, started: float, since: float = 0) -> sqlite3.Row | None:
         return self.db.execute(
             """SELECT a.started, COALESCE(json_extract(t.payload, '$.threshold_speed_mps'),
                                          json_extract(t.payload, '$.listing_threshold_speed_mps')) AS speed
                FROM activities AS a JOIN training_analysis AS t ON a.id=t.activity_id
-               WHERE a.kind!='pruned' AND a.started<? AND speed BETWEEN 0.5 AND 12
+               WHERE a.kind!='pruned' AND a.started>=? AND a.started<? AND speed BETWEEN 0.5 AND 12
                  AND COALESCE(NULLIF(json_type(t.payload, '$.threshold_speed_mps'), 'null'),
                               json_type(t.payload, '$.listing_threshold_speed_mps')) IN ('integer', 'real')
                ORDER BY a.started DESC, a.id DESC LIMIT 1""",
-            (started,),
+            (since, started),
         ).fetchone()
 
     def health_values_between(self, timezone: str, start: str, end: str) -> list[sqlite3.Row]:

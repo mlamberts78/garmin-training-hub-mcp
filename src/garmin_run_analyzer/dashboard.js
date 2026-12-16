@@ -1066,15 +1066,20 @@ for (const [chart, data] of healthCharts) {
     points, label, unit, start, end, timestamps, timezone,
     links = [], overlays = [], overlayLabels = [], markers = [], stacks = [], dates = [],
     scatter = false, resolution = "day", counts = [], compositionMetric, weeklyAxis, incomplete = [],
-    zoneCoverage = [],
+    zoneCoverage = [], ongoing,
   } = data;
+  const zoneStates = zoneCoverage.length ? zoneCoverage.map(([included, activities], index) => {
+    if (!activities) return incomplete.includes(index) ? "unknown" : "no_runs";
+    if (!included) return "missing";
+    return incomplete.includes(index) ? "partial" : "complete";
+  }) : null;
   const canvas = chart.querySelector("canvas");
   if (!canvas) continue;
   const readings = [points, ...overlays].flat().filter((point) => point !== null);
   const group = linkedHealthCharts.get(chart.closest("[data-linked-health-charts]"));
   const weekReading = chart.querySelector(".week-reading");
   const indices = group?.indices ?? points.flatMap((value, index) =>
-    weeklyAxis || value !== null || overlays.some((series) => series[index] !== null) ? [index] : []);
+    weeklyAxis || zoneStates || value !== null || overlays.some((series) => series[index] !== null) ? [index] : []);
   if (!indices.length && !group) continue;
   const maximum = readings.length ? Math.max(...readings) : 1;
   const ticks = weeklyAxis ? weeklyTicks(weeklyAxis, maximum) : null;
@@ -1130,6 +1135,7 @@ for (const [chart, data] of healthCharts) {
   function coverageLabel(index) {
     if (!zoneCoverage[index]) return null;
     const [included, activities, coverage] = zoneCoverage[index];
+    if (zoneStates[index] === "unknown") return ui("Dekking onbekend", "Unknown coverage");
     if (!activities) return ui("Geen hardloopactiviteiten", "No runs");
     const runs = ui(`${included} van ${activities} activiteiten`, `${included} of ${activities} activities`);
     if (!included) return `${ui("Geen zonegegevens", "No zone data")} · ${runs}`;
@@ -1152,6 +1158,7 @@ for (const [chart, data] of healthCharts) {
     const coverage = coverageLabel(index);
     if (coverage) values.push(coverage);
     if (incomplete.includes(index)) values.push(ui("Onvolledig", "Partial"));
+    if (ongoing && index === points.length - 1) values.push(ui("Lopende periode", "Current period"));
     return [when, ...values].join("\n");
   }
 
@@ -1225,7 +1232,7 @@ for (const [chart, data] of healthCharts) {
       values.forEach((value, index) => {
         if (value === null) return;
         const linked = connect && previous !== null &&
-          (index - previous === 1 || !(timestamps || scatter || weeklyAxis));
+          (index - previous === 1 || !(timestamps || scatter || weeklyAxis || zoneStates));
         if (!linked) runs.push([]);
         runs.at(-1).push(index);
         previous = index;
@@ -1246,11 +1253,11 @@ for (const [chart, data] of healthCharts) {
           context.stroke();
         });
         context.setLineDash([]);
-        if (weeklyAxis) {
+        if (weeklyAxis || zoneStates) {
           for (const index of run) {
             context.beginPath();
             context.arc(x(index), y(values[index]), area ? 3.5 : 3, 0, Math.PI * 2);
-            if (index === steps || incomplete.includes(index)) {
+            if (((weeklyAxis || ongoing) && index === points.length - 1) || (!zoneStates && incomplete.includes(index))) {
               context.fillStyle = chartColor("surface");
               context.fill();
               context.stroke();
@@ -1295,6 +1302,26 @@ for (const [chart, data] of healthCharts) {
     } else {
       plotSeries(points, color, false, scatter, !scatter, !scatter);
     }
+    if (zoneStates) {
+      context.strokeStyle = color;
+      zoneStates.forEach((state, index) => {
+        const cx = x(index);
+        if (state === "partial") {
+          context.strokeRect(cx - 5, y(points[index]) - 5, 10, 10);
+        } else if (state === "missing" || state === "no_runs") {
+          // Keep absence markers off the numeric baseline.
+          context.beginPath();
+          const dy = state === "missing" ? 3 : 0;
+          context.moveTo(cx - 3, bottom + 7 - dy);
+          context.lineTo(cx + 3, bottom + 7 + dy);
+          if (dy) {
+            context.moveTo(cx - 3, bottom + 7 + dy);
+            context.lineTo(cx + 3, bottom + 7 - dy);
+          }
+          context.stroke();
+        }
+      });
+    }
     if (scatter) drawOverlays();  // The trend stays visible on top of the observations.
     plot = {width, height, scale, x, y, bottom, overlayColors, color};
     dirty = false;
@@ -1305,7 +1332,7 @@ for (const [chart, data] of healthCharts) {
     if (weekReading && visible) {
       const index = selected ?? steps;
       const value = points[index] === null ? ui("Geen meting", "No reading") : readingLabel(points[index]);
-      const values = [value];
+      const values = points[index] === null && zoneCoverage[index] ? [] : [value];
       if (overlays[0]?.[index] != null) values.push(`${overlayLabels[0]} ${readingLabel(overlays[0][index])}`);
       const coverage = coverageLabel(index);
       if (coverage) values.push(coverage);

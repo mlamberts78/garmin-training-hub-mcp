@@ -680,7 +680,7 @@ class WorkoutManager:
     def preview_multisport(
         self, plan: MultisportPlan, source: str, *, check_calendar: bool = True
     ) -> dict[str, Any]:
-        from .planner_review import planned_volume
+        from .planner_review import planned_bucket, planned_volume
 
         self.enabled()
         if len(plan.sessions) > self.cfg.workouts.batch:
@@ -727,15 +727,16 @@ class WorkoutManager:
             {
                 "sport": item["workout"]["sport_type"],
                 "summary": item["summary"],
-                "bucket": "unselected"
-                if not item["selected"]
-                and item["alternative_group"]
-                and (item["date"], item["alternative_group"]) in selected_groups
-                else "choices"
-                if not item["selected"] and item["role"] == "alternative"
-                else "optional"
-                if item["role"] == "optional"
-                else "committed",
+                "role": item["role"],
+                "bucket": planned_bucket(
+                    item["role"],
+                    "planned"
+                    if item["selected"]
+                    else "unselected"
+                    if item["alternative_group"]
+                    and (item["date"], item["alternative_group"]) in selected_groups
+                    else "choice",
+                ),
             }
             for item in annotated
         ]

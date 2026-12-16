@@ -1027,6 +1027,7 @@ def chart_series(
     weekly_axis: str = "",
     incomplete: Sequence[int] = (),
     zone_coverage: Sequence[Sequence[float | None]] = (),
+    ongoing: bool = False,
 ) -> str:
     """A date chart; weekly, monthly or yearly points name their bucket and reading count.
 
@@ -1050,7 +1051,11 @@ def chart_series(
             **({"scatter": True} if scatter else {}),
             **({"weeklyAxis": weekly_axis} if weekly_axis else {}),
             **({"incomplete": list(incomplete)} if weekly_axis or incomplete else {}),
-            **({"zoneCoverage": [list(item) for item in zone_coverage]} if zone_coverage else {}),
+            **(
+                {"zoneCoverage": [list(item) for item in zone_coverage], "ongoing": ongoing}
+                if zone_coverage
+                else {}
+            ),
             **bucket_data(resolution, counts),
         },
         reading=reading,

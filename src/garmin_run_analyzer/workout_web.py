@@ -1166,6 +1166,21 @@ def volume_bar(done: float | None, committed: dict[str, Any] | None, key: str) -
     )
 
 
+def choice_note(choice: dict[str, Any] | None) -> str:
+    if not choice:
+        return ""
+    amount = planned_amount(choice["duration_s"], duration)
+    if amount == "—":
+        amount = planned_amount(choice["distance_m"], distance)
+    value = amount if choice["sessions"] == 1 and amount != "—" else str(choice["sessions"])
+    optional = choice.get("optional_sessions", 0)
+    if optional == choice["sessions"]:
+        return f"Optionele keuze · {value}"
+    if not optional:
+        return f"Alternatief · {value}"
+    return f"Keuze · {value}"
+
+
 def progress_summary(report: dict[str, Any]) -> str:
     """Planned-versus-completed totals per sport, kept apart from workout adherence."""
     planned, actual = report["planned"], report["actual"]
@@ -1176,7 +1191,8 @@ def progress_summary(report: dict[str, Any]) -> str:
         committed = planned["committed"]["by_sport"].get(sport)
         optional = planned["optional"]["by_sport"].get(sport)
         recorded = actual["by_sport"].get(sport)
-        if not (committed or optional or recorded):
+        choice = planned["choices"]["by_sport"].get(sport)
+        if not (committed or optional or recorded or choice):
             continue
         key, formatter = (
             ("distance_m", distance) if sport == "running" else ("duration_s", duration)
@@ -1193,6 +1209,8 @@ def progress_summary(report: dict[str, Any]) -> str:
             notes.append(f"{required['completed']} van {required['planned']} verplichte workouts")
         if (chosen := state.get("optional", {})).get("planned"):
             notes.append(f"optioneel {chosen['completed']} van {chosen['planned']}")
+        if choice:
+            notes.append(choice_note(choice))
         if extra.get("sessions"):
             amount = extra[key]["recorded_sum"]
             notes.append(
@@ -1280,13 +1298,18 @@ def dashboard_training_week(today: date, report: dict[str, Any]) -> str:
         committed = planned["committed"]["by_sport"].get(sport)
         recorded = actual["by_sport"].get(sport)
         state = adherence.get(sport, {})
-        if not (committed or recorded or planned["optional"]["by_sport"].get(sport) or state):
+        choice = planned.get("choices", {}).get("by_sport", {}).get(sport)
+        if not (
+            committed or recorded or planned["optional"]["by_sport"].get(sport) or state or choice
+        ):
             continue
         key, formatter = (
             ("distance_m", distance) if sport == "running" else ("duration_s", duration)
         )
         done = recorded[key]["recorded_sum"] if recorded else 0
         notes = week_notes(state)
+        if choice:
+            notes.append(choice_note(choice))
         if sport == "cycling" and recorded and (metres := recorded["distance_m"]["recorded_sum"]):
             notes.insert(0, distance(metres))
         label = SPORT_LABELS[sport]
@@ -1339,7 +1362,8 @@ def period_progress(report: dict[str, Any], alternative_links: list[str]) -> str
         prediction = planned["committed"]["by_sport"].get(sport)
         recorded = actual["by_sport"].get(sport)
         optional = planned["optional"]["by_sport"].get(sport)
-        if prediction or recorded or optional:
+        choice = planned["choices"]["by_sport"].get(sport)
+        if prediction or recorded or optional or choice:
             rows.append(
                 (
                     SPORT_LABELS[sport],
@@ -1350,6 +1374,7 @@ def period_progress(report: dict[str, Any], alternative_links: list[str]) -> str
                     amount(prediction["duration_s"], duration) if prediction else "—",
                     duration(recorded["duration_s"]["recorded_sum"]) if recorded else "—",
                     amount(optional["duration_s"], duration) if optional else "—",
+                    choice_note(choice) or "—",
                 )
             )
     if not rows and not alternative_links:
@@ -1381,6 +1406,7 @@ def period_progress(report: dict[str, Any], alternative_links: list[str]) -> str
                 "Geplande duur",
                 "Duur uitgevoerd",
                 "Optioneel",
+                "Keuze",
             ),
             rows,
         )

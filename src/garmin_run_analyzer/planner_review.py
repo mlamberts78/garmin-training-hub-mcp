@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from .aerobic import aerobic_efficiency, period_rows
 from .config import AppError
-from .fitness import VO2_SPORTS, fitness_indicators
+from .fitness import VO2_SPORTS, fitness_indicators, pace_zone_reference
 from .health import comparison, read_health_cache, statistics
 from .intelligence import aerobic_sample, classify, distribution, running_surface, weekly_volume
 from .planner_events import event_context
@@ -78,6 +78,14 @@ def volume_metric(summaries: list[dict[str, Any]], unit: str) -> dict[str, Any]:
     }
 
 
+def planned_bucket(role: str, state: str) -> str:
+    if state == "unselected":
+        return "unselected"
+    if state == "choice":
+        return "choices"
+    return "optional" if role == "optional" else "committed"
+
+
 def planned_volume(sessions: list[dict[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for name in ("committed", "optional", "choices", "unselected"):
@@ -94,6 +102,15 @@ def planned_volume(sessions: list[dict[str, Any]]) -> dict[str, Any]:
             unknown = sum(item["intensity_duration_unresolved_steps"] for item in workouts)
             by_sport[sport] = {
                 "sessions": len(workouts),
+                **(
+                    {
+                        "optional_sessions": sum(
+                            item["sport"] == sport and item["role"] == "optional" for item in items
+                        )
+                    }
+                    if name == "choices"
+                    else {}
+                ),
                 "distance_m": volume_metric(workouts, "distance_m"),
                 "duration_s": volume_metric(workouts, "duration_s"),
                 "planned_intensity_s": times,
@@ -332,11 +349,23 @@ def performance_summary(
             threshold = {
                 key: reference.get(key) for key in ("lthr_bpm", "source", "effective", "confidence")
             }
-        if threshold_pace is None and (speed := row["threshold_speed_mps"]):
-            threshold_pace = measured | {
-                "pace_s_per_km": round(1000 / speed, 1),
-                "source": "garmin_activity",
-            }
+        if row["id"] == latest["activity_id"]:
+            reference_pace = pace_zone_reference(
+                store,
+                row["started"],
+                service.zone,
+                {"threshold_speed_mps": row["threshold_speed_mps"]},
+            )
+            if reference_pace:
+                speed, observed, source = reference_pace
+                threshold_pace = {
+                    "pace_s_per_km": round(1000 / speed, 1),
+                    "source": source,
+                    "effective": observed.isoformat(),
+                    "confidence": "recorded" if row["threshold_speed_mps"] else "estimated",
+                }
+                if row["threshold_speed_mps"]:
+                    threshold_pace.update(activity_id=row["id"], started_at=measured["started_at"])
         surface = running_surface(row["kind"])
         analysis = {
             "friel": reference,
@@ -408,13 +437,8 @@ def review_period(
                 StructuredWorkout.model_validate(item["workout"]),
                 references.get(item["workout"]["sport_type"]),
             ),
-            "bucket": "unselected"
-            if item["state"] == "unselected"
-            else "choices"
-            if item["state"] == "choice"
-            else "optional"
-            if item["role"] == "optional"
-            else "committed",
+            "role": item["role"],
+            "bucket": planned_bucket(item["role"], item["state"]),
         }
         for item in local
         if item["state"] in {"choice", "planned", "unselected"}

@@ -140,6 +140,13 @@ def test_historical_routes_share_backoff_and_preserve_reports(tmp_path):
         worker.backfill_analyses()
         worker.backfill_analyses()
         assert source.downloads == []
+        # A previously checked run has since gained a threshold but still lacks its histogram.
+        with store.db:
+            legacy = store.training_analysis(indoor.id)
+            legacy.pop("heart_rate_time")
+            legacy["friel"] = None
+            legacy["activity_lthr"] = 160
+            store.save_training_analysis(indoor.id, START.timestamp(), legacy)
         original = (store.run_payload(run.id), store.training_analysis(run.id))
         source.error = AppError("garmin_http_429", status=429, retry_after=60)
         worker.backfill_analyses()
@@ -152,6 +159,9 @@ def test_historical_routes_share_backoff_and_preserve_reports(tmp_path):
         for _ in range(4):
             worker.backfill_analyses()
         assert source.downloads == [indoor.id, walk.id, run.id]
+        recovered = store.training_analysis(indoor.id)
+        assert recovered["heart_rate_time"] and sum(recovered["friel"]["seconds"]) > 0
+        assert "friel_backfill" not in recovered
         assert store.next_route(clock.now.timestamp()) is None
         assert store.activity_route(indoor.id) == []
         assert (store.run_payload(run.id), store.training_analysis(run.id)) == original

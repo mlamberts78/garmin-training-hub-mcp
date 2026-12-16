@@ -7,7 +7,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .config import Config
-from .garmin_threshold import measurement_day, saved_garmin_threshold
+from .garmin_threshold import dated_reference, saved_garmin_threshold
 from .normalize import number, rounded
 from .planner_preferences import PREFERENCES_KEY
 from .sports import stored_sport
@@ -61,13 +61,13 @@ def pace_zone_reference(
         if (speed := number(analysis.get(key), 0.5, 12)) is not None:
             return speed, activity_day, "garmin_activity"
     points = saved_garmin_threshold(store).get("points", {})
-    for key in sorted(points, reverse=True):
-        day = measurement_day(key)
-        speed = number(points[key].get("threshold_speed"), 0.5, 12)
-        if day is not None and day <= activity_day and speed is not None:
-            return speed, day, "garmin_connect"
-    if row := store.previous_pace_threshold(started):
+    found = dated_reference(points, "threshold_speed", activity_day)
+    # Older activity payloads cannot improve on an available Connect observation.
+    since = datetime.combine(found[1], time.min, zone).timestamp() if found else 0
+    if row := store.previous_pace_threshold(started, since):
         return row["speed"], datetime.fromtimestamp(row["started"], zone).date(), "garmin_activity"
+    if found:
+        return *found, "garmin_connect"
     return None
 
 
@@ -294,7 +294,13 @@ def fitness_indicators(
     if sport == "running":
         garmin = garmin_threshold_indicators(store, today, weights, start, end)
         report["garmin_threshold"] = garmin
-        current.update(garmin["current"])
+        for key, item in garmin["current"].items():
+            if (
+                key not in {"threshold_hr", "threshold_pace"}
+                or key not in current
+                or item["date"] > current[key]["date"]
+            ):
+                current[key] = item
     if start is not None and end is not None:
         report["history"] = {
             key: sorted(series.values(), key=lambda item: item["date"])

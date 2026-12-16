@@ -2148,11 +2148,14 @@ def test_activity_pages_show_automatic_analysis_status_and_status_progress(tmp_p
         pending = request(server, "/activities/102")[2].split('id="training-analysis"', 1)[1]
         assert "Analyse wacht op automatische verwerking" in pending
         assert "Trainingsanalyse ophalen" not in pending
+        with open_store(tmp_path, write=True) as store, store.db:
+            store.set_meta("friel_refresh", json.dumps({"checked_at": START.isoformat()}))
         status = request(server, "/status")[2].split('id="garmin-imports"', 1)[1]
-        assert "<td>3</td><td>1</td><td>2</td><td>1</td>" in status
-        # Runs without Friel zone time are counted apart from the training analyses.
-        assert "Met Friel-zonetijd" in status
-        assert "<td>2</td><td>0</td><td>1</td><td>0</td>" in status
+        assert "Gecontroleerd op" in status
+        assert "<td>3</td><td>1</td><td>1</td><td>1</td>" in status
+        assert "<td>2</td><td>0</td><td>0</td><td>1</td><td>0</td><td>1</td>" in status
+        english = request(server, "/status?lang=en")[2]
+        assert "No heart rate series" in english and "No threshold" in english
         assert "Tijdelijk mislukte analyses worden opnieuw geprobeerd na" in status
 
 

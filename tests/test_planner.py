@@ -468,6 +468,8 @@ def test_local_calendar_removal_excludes_optional_and_alternative_workouts_from_
     plan = MultisportPlan.model_validate(
         {"name": "Synthetic plan", "start_date": DAY, "end_date": DAY, "sessions": sessions}
     )
+    preview = service.preview_multisport(plan, "mcp", check_calendar=False)
+    assert preview["planned_volume"][bucket]["by_sport"]["rowing"]["duration_s"]["value"] == 1800
     published = service.submit_multisport(plan)
     assert published["status"] == "succeeded"
     identifier = published["entries"][0]["local_id"]
@@ -485,6 +487,16 @@ def test_local_calendar_removal_excludes_optional_and_alternative_workouts_from_
         calendar = request(server, path)[2]
         assert f'href="{escape(details)}"' in calendar
         assert 'action="/planner/remove-occurrence"' not in calendar
+        if bucket == "choices":
+            monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+            home = request(server, "/?lang=en")[2]
+            card = home.split('class="panel dashboard-training-week"', 1)[1].split("</section>", 1)[
+                0
+            ]
+            label = "Optional choice" if role == "optional" else "Alternative"
+            assert "Rowing" in card and f"{label} · 30:00" in card
+            assert "required workouts" not in card and "Running distance" not in card
+            assert f"{label} · 30:00" in request(server, path + "&lang=en")[2]
         if bucket == "unselected":
             grid = calendar.split('<div class="planner-calendar">', 1)[1].split(
                 "</div></section>", 1

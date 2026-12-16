@@ -44,6 +44,21 @@ def threshold_value(metric: str, raw: object) -> float | None:
     return rounded(value) if value is not None else None
 
 
+def dated_reference(
+    points: dict[str, Any], metric: str, day: date, previous: date | None = None
+) -> tuple[float, date] | None:
+    """Prefer a direct activity observation on ties and exclude later days."""
+    for key in sorted(points, reverse=True):
+        observed = measurement_day(key)
+        if observed is None or observed > day:
+            continue
+        if previous and observed <= previous:
+            break
+        if value := number(points[key].get(metric), *LIMITS[metric]):
+            return value, observed
+    return None
+
+
 def change_day(row: dict[str, Any]) -> date | None:
     # Daily Connect history reports change dates, distinct from the latest snapshot's date.
     for key in ("from", "updatedDate", "calendarDate"):
