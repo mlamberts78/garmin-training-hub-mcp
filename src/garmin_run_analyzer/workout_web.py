@@ -1909,7 +1909,6 @@ def handle_get(service: WorkoutManager, path: str, raw_query: str, csrf: str) ->
         if (
             entry["state"] in {"planned", "choice"}
             and entry["day"] is not None
-            and entry["day"] >= service.today().isoformat()
             and entry["activity_id"] is None
         ):
             actions += removal_form(csrf, entry["id"], entry["day"], query)
