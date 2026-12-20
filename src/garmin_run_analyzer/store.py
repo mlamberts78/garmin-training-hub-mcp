@@ -868,6 +868,7 @@ class Store:
         include_other: bool = False,
         kind: str | None = None,
         kinds: tuple[str, ...] = (),
+        sport: str = "",
     ) -> list[sqlite3.Row]:
         entries = f"""SELECT id, kind, started, metrics, json_extract(payload, '$.partial') AS partial,
                       {SUMMARY_ONLY} AS summary_only, completed IS NULL AS enriching, 1 AS is_run, 'running' AS sport
@@ -879,14 +880,19 @@ class Store:
                              next_attempt IS NOT NULL, 0, sport
                            FROM other_activities"""
         selected = ",".join("?" for _ in kinds) or "NULL"
+        condition, params = other_sport_filter(sport)
+        if sport == "running":
+            condition = " AND is_run=1"
+        elif sport:
+            condition = " AND is_run=0" + condition
         return self.db.execute(
-            f"""SELECT * FROM ({entries}) WHERE (? IS NULL OR kind=?)
+            f"""SELECT * FROM ({entries}) WHERE (? IS NULL OR kind=?){condition}
                AND (? OR kind IN ({selected}))
                AND (?='all' OR CASE WHEN enriching THEN 'queued'
                     WHEN summary_only THEN 'summary' WHEN partial
                     THEN 'partial' ELSE 'full' END = ?)
                ORDER BY started DESC,id DESC LIMIT ? OFFSET ?""",
-            (kind, kind, not kinds, *kinds, quality, quality, page_size, offset),
+            (kind, kind, *params, not kinds, *kinds, quality, quality, page_size, offset),
         ).fetchall()
 
     def activity_kinds(self) -> list[sqlite3.Row]:

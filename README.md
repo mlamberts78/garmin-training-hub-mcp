@@ -82,7 +82,7 @@ All examples use synthetic data. Select an image to open it at full size.
 
 ### Small screens
 
-On phones, the bottom navigation provides quick access to the Dashboard, Calendar, Activities, and Health. Open **More** for the other pages and the language. Dashboard shows the current week and twelve weeks of training trends. On **Training**, **Performance** and **Health**, use a period shortcut or open **More** for longer periods, the calendar and custom dates. Slide a finger across a chart to read individual values; linked charts show the selected date once. The button at the top right switches between light and dark mode.
+On phones, the bottom navigation provides quick access to the Dashboard, Calendar, Activities, and Health. Open **More** for the other pages and the language. Dashboard shows the current week and twelve weeks of training trends. Switch between all sports and recent running, cycling or rowing activities to see sport-specific trends and fitness. On **Training**, **Performance** and **Health**, use a period shortcut or open **More** for longer periods, the calendar and custom dates. Slide a finger across a chart to read individual values; linked charts show the selected date once. The button at the top right switches between light and dark mode.
 
 The back button in the header returns to the previous Training Hub page with its filters, dates, and pagination. The browser also restores the scroll position where supported.
 

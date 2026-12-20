@@ -8,6 +8,7 @@ from typing import Any
 
 from .config import AthleteProfile
 from .normalize import Metrics, pace
+from .sports import INDOOR_TYPES
 
 
 @dataclass(frozen=True)
@@ -173,7 +174,7 @@ def classify(kind: str, metrics: Metrics, report: dict[str, Any] | None) -> Clas
 
 
 def running_surface(kind: str) -> str:
-    if kind in {"treadmill_running", "indoor_running", "virtual_running"}:
+    if kind in INDOOR_TYPES:
         return "indoor"
     return "trail" if kind == "trail_running" else "outdoor"
 

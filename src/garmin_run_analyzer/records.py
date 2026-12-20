@@ -21,9 +21,9 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-from .aerobic import ENVIRONMENTS, environment, performance, period_rows
+from .aerobic import default_environment, environment, performance, period_rows
 from .intelligence import classify
-from .sports import activity_sport
+from .sports import ENVIRONMENTS, activity_sport
 from .util import compact
 
 if TYPE_CHECKING:
@@ -413,15 +413,23 @@ def undocumented_garmin_records(garmin: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def performance_overview(
-    store: Any, zone: ZoneInfo, sport: str, place: str, start: date, end: date, *, detailed: bool
+    store: Any,
+    zone: ZoneInfo,
+    sport: str,
+    place: str | None,
+    start: date,
+    end: date,
+    *,
+    detailed: bool,
 ) -> dict[str, Any]:
     """The Performance page analysis for MCP; compact unless details are requested."""
-    report = performance(
-        period_rows(store, zone, start, end, sport, only_sport=True), zone, sport, place
-    )
+    rows = period_rows(store, zone, start, end, sport, only_sport=True)
+    record_rows = store.record_rows(sport)
+    place = place or default_environment(sport, rows or record_rows)
+    report = performance(rows, zone, sport, place)
     series = report.pop("series")
     garmin = garmin_records(store)
-    records = personal_records(store.record_rows(sport), zone, sport, place, start, end, garmin)
+    records = personal_records(record_rows, zone, sport, place, start, end, garmin)
     if detailed:
         report["observations"] = {
             metric: [{"date": day.isoformat(), "value": round(value, 1)} for day, value in values]

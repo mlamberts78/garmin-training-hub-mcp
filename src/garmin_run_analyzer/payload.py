@@ -14,7 +14,7 @@ from .analysis import analyze, history_for
 from .config import AppError, Config
 from .fit import FitRun
 from .garmin import Activity, Run
-from .normalize import LIMITS, Metrics, pace, rounded
+from .normalize import LIMITS, Metrics, pace, rounded, rowing_pace
 from .sports import INDOOR_TYPES, activity_sport
 from .training import elevation_bins
 from .util import compact
@@ -84,11 +84,8 @@ def build_activity(
     derived = {}
     if activity_sport(activity.kind, parent=activity.sport) == "rowing":
         distance = metrics.get("distance_m", 0)
-        speed = metrics.get("speed_mps", 0)
-        if speed < 0.1 and distance > 0 and metrics.get("timer_s", 0) > 0:
-            speed = distance / metrics["timer_s"]
-        if speed >= 0.1:
-            derived["rowing_pace_s_per_500_m"] = rounded(500 / speed)
+        if (split := rowing_pace(metrics)) is not None:
+            derived["rowing_pace_s_per_500_m"] = split
         if (
             "distance_per_stroke_m" not in metrics
             and distance > 0

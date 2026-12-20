@@ -317,7 +317,12 @@ def test_streamable_http_requires_token_and_exposes_activity_analysis_tools(tmp_
                 987,
                 "indoor_rowing",
                 START + timedelta(minutes=5),
-                {"timer_s": 900, "aerobic_training_effect": 2.7, "anaerobic_training_effect": 0.0},
+                {
+                    "timer_s": 900,
+                    "distance_m": 3000,
+                    "aerobic_training_effect": 2.7,
+                    "anaerobic_training_effect": 0.0,
+                },
             ),
             Activity(988, "walking", START + timedelta(minutes=15), {"distance_m": 1000}),
         ]
@@ -446,12 +451,19 @@ def test_streamable_http_requires_token_and_exposes_activity_analysis_tools(tmp_
                     987,
                     123,
                 ]
+                filtered = await session.call_tool(
+                    "list_recent_activities", {"sport": "rowing", "limit": 1}
+                )
+                assert [row["activity_id"] for row in filtered.structuredContent["activities"]] == [
+                    987
+                ]
                 rowing = await session.call_tool(
                     "list_recent_activities", {"activity_type": "indoor_rowing"}
                 )
                 assert len(rowing.structuredContent["activities"]) == 1
                 assert rowing.structuredContent["activities"][0]["activity_id"] == 987
                 assert rowing.structuredContent["activities"][0]["timer_s"] == 900
+                assert rowing.structuredContent["activities"][0]["rowing_pace_s_per_500_m"] == 150
                 assert rowing.structuredContent["activities"][0]["aerobic_training_effect"] == 2.7
                 assert rowing.structuredContent["activities"][0]["anaerobic_training_effect"] == 0.0
                 assert recent.structuredContent["activities"][0]["aerobic_training_effect"] is None

@@ -2070,7 +2070,9 @@ def test_activity_metrics_omit_unavailable_values_and_use_sport_units():
         "2,00 km",
         "2:00 /500 m",
     ]
-    assert activity_metrics("other", {"distance_m": 0, "timer_s": None, "heart_rate_bpm": 0}) == []
+    assert activity_metrics("other", {"distance_m": 0, "timer_s": None, "heart_rate_bpm": 0}) == [
+        "0,00 km"
+    ]
     assert activity_metrics("running", {}) == []
 
 

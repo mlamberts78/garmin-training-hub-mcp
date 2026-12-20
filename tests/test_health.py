@@ -288,6 +288,8 @@ def test_health_history_includes_sport_totals_and_keeps_missing_values_distinct(
     volume = history["training_volume"]
     assert volume["start_time"] == midnight.isoformat()
     assert volume["activity_count"] == 3 and volume["running_distance_m"] == 5000
+    assert volume["distance_m"] is None
+    assert volume["by_sport"]["running"]["distance_m"] == 5000
     assert volume["by_sport"]["running"]["activity_training_load_sum"] == 81
     assert volume["by_sport"]["rowing"]["activity_training_load_sum"] == 0
     assert volume["by_sport"]["rowing"]["load_activity_count"] == 1

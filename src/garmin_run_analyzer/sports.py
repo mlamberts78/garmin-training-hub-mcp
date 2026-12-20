@@ -2,6 +2,11 @@ from __future__ import annotations
 
 import sqlite3
 
+ENVIRONMENTS = {
+    "running": ("outdoor", "indoor", "trail"),
+    "cycling": ("outdoor", "mountain", "indoor"),
+    "rowing": ("indoor", "outdoor"),
+}
 SPORT_TYPES = {
     "running": frozenset(
         {
@@ -40,7 +45,19 @@ SPORT_TYPES = {
 }
 SPORT_BY_TYPE = {kind: sport for sport, kinds in SPORT_TYPES.items() for kind in kinds}
 ENRICHED_SPORTS = ("cycling", "rowing", "walking", "hiking")
-INDOOR_TYPES = frozenset({"indoor_cycling", "virtual_ride", "indoor_rowing", "indoor_walking"})
+INDOOR_TYPES = frozenset(
+    {
+        "treadmill_running",
+        "indoor_running",
+        "indoor_track_running",
+        "virtual_run",
+        "virtual_running",
+        "indoor_cycling",
+        "virtual_ride",
+        "indoor_rowing",
+        "indoor_walking",
+    }
+)
 
 
 def activity_sport(kind: str, is_run: bool = False, parent: str | None = None) -> str:

@@ -372,7 +372,9 @@ def test_website_and_mcp_show_the_same_multisport_results(tmp_path, monkeypatch)
             server, "/performance?period=rolling90&date=2026-11-01&sport=rowing&lang=en"
         )[2]
         assert "Personal records" in english and "Pace at similar stroke rate" in english
-        running = request(server, "/performance?period=rolling90&date=2026-11-01")[2]
+        default = request(server, "/performance?period=rolling90&date=2026-11-01")[2]
+        assert "Vastgelegde FTP" in default and 'value="running"' not in default
+        running = request(server, "/performance?period=rolling90&date=2026-11-01&sport=running")[2]
         assert "Aerobe efficiëntie" in running and "Afstand en wedstrijden" in running
 
 
@@ -414,3 +416,18 @@ def test_worker_synchronises_garmin_records_daily_and_after_new_activities(tmp_p
         clock[0] = NOW + timedelta(hours=27)
         worker.refresh_planner()
         assert len(calls) == 3
+
+
+def test_only_available_environment_is_shared_by_performance_and_mcp(tmp_path, monkeypatch):
+    config = Config(data=tmp_path)
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    store_activity(config, 1, NOW - timedelta(days=1), ride(45, 180, 132, kind="virtual_ride"))
+    store_activity(config, 2, NOW - timedelta(days=2), row(30, 3.2, 130, kind="outdoor_rowing"))
+    reports = RunReports(config, clock=lambda: NOW)
+    with configure(tmp_path, monkeypatch) as server:
+        for sport, place in [("cycling", "indoor"), ("rowing", "outdoor")]:
+            result = reports.get_performance_history(sport, None, None, None)
+            assert result["environment"] == place
+            assert result["personal_records"]["activities"] == 1
+            page = request(server, f"/performance?sport={sport}")[2]
+            assert f'<option value="{place}" selected>' in page

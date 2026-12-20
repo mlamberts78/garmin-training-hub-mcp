@@ -720,8 +720,8 @@ def activity_measurements(sport: str, metrics: dict[str, Any]) -> list[tuple[str
     if speed is None and seconds and metres:
         speed = metres / seconds
     items = [
-        ("Afstand", distance(metres) if metres else ""),
-        ("Duur", duration(seconds) if seconds else ""),
+        ("Afstand", distance(metres) if metres is not None else ""),
+        ("Duur", duration(seconds) if seconds is not None else ""),
     ]
     if sport == "rowing":
         items.reverse()
@@ -1024,6 +1024,8 @@ def chart_series(
     reading: str = "",
     resolution: str = "day",
     counts: Sequence[int] = (),
+    stacks: Sequence[Sequence[float | None] | None] = (),
+    stack_labels: Sequence[str] = (),
     weekly_axis: str = "",
     incomplete: Sequence[int] = (),
     zone_coverage: Sequence[Sequence[float | None]] = (),
@@ -1049,6 +1051,14 @@ def chart_series(
             "overlays": list(overlays),
             "overlayLabels": list(overlay_labels),
             **({"scatter": True} if scatter else {}),
+            **(
+                {
+                    "stacks": list(stacks),
+                    "stackLabels": [translate(label) for label in stack_labels],
+                }
+                if stack_labels
+                else {}
+            ),
             **({"weeklyAxis": weekly_axis} if weekly_axis else {}),
             **({"incomplete": list(incomplete)} if weekly_axis or incomplete else {}),
             **(

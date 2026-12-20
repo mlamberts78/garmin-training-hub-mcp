@@ -298,6 +298,19 @@ def fit_metrics(
     return result
 
 
+def rowing_speed(metrics: Metrics) -> float | None:
+    """Prefer a usable recorded speed and otherwise derive it from timed distance."""
+    speed = metrics.get("speed_mps", 0)
+    if speed < 0.1 and metrics.get("timer_s", 0) > 0:
+        speed = metrics.get("distance_m", 0) / metrics["timer_s"]
+    return speed if speed >= 0.1 else None
+
+
+def rowing_pace(metrics: Metrics) -> float | None:
+    speed = rowing_speed(metrics)
+    return rounded(500 / speed) if speed is not None else None
+
+
 def pace(speed: float | None) -> float | None:
     if speed is None or speed < 0.1:
         return None

@@ -1030,7 +1030,7 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
 function weeklyTicks(axis, maximum) {
   if (axis === "percent") return [0, 25, 50, 75, 100];
   if (axis === "days") return [0, 1, 2, 3, 4, 5, 6, 7];
-  const target = Math.max(maximum / 4, axis === "distance" ? 0.1 : 1);
+  const target = Math.max(maximum / 4, ["distance", "time", "split"].includes(axis) ? 0.1 : 1);
   const magnitude = 10 ** Math.floor(Math.log10(target));
   const step = [1, 2, 5, 10].find((factor) => factor * magnitude >= target) * magnitude;
   return Array.from({length: Math.max(2, Math.ceil(maximum / step)) + 1}, (_, i) => i * step);
@@ -1066,7 +1066,7 @@ for (const [chart, data] of healthCharts) {
     points, label, unit, start, end, timestamps, timezone,
     links = [], overlays = [], overlayLabels = [], markers = [], stacks = [], dates = [],
     scatter = false, resolution = "day", counts = [], compositionMetric, weeklyAxis, incomplete = [],
-    zoneCoverage = [], ongoing,
+    zoneCoverage = [], ongoing, stackLabels,
   } = data;
   const zoneStates = zoneCoverage.length ? zoneCoverage.map(([included, activities], index) => {
     if (!activities) return incomplete.includes(index) ? "unknown" : "no_runs";
@@ -1109,6 +1109,10 @@ for (const [chart, data] of healthCharts) {
   }
 
   function readingLabel(value) {
+    if (weeklyAxis === "time" || weeklyAxis === "split") {
+      const minutes = Math.round(value * 60);
+      return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")} ${ui("uur", "h")}`;
+    }
     if (unit.startsWith("min/")) return `${clockLabel(value)} /${unit.slice(4)}`;
     if (unit === "h") {
       const minutes = Math.round(value * 60);
@@ -1145,6 +1149,14 @@ for (const [chart, data] of healthCharts) {
 
   function tooltipText(index) {
     const when = timestamp ? timestamp.format(Date.parse(timestamps[index])) : bucketLabel(index);
+    if (stackLabels) {
+      const parts = stackLabels.map((name, i) => {
+        const value = stacks[index]?.[i];
+        return `${name}: ${value == null ? "—" : readingLabel(value)}`;
+      });
+      if (incomplete.includes(index)) parts.push(ui("Onvolledig", "Partial"));
+      return [when, ...parts].join("\n");
+    }
     if (stacks.length) {
       return [when, ...stacks[index].map((value, phase) => `${phases[phase]}: ${readingLabel(value)}`)].filter((line) => line !== null).join("\n");
     }
@@ -1294,6 +1306,7 @@ for (const [chart, data] of healthCharts) {
         if (!stage) return;
         let total = 0;
         stage.forEach((value, phase) => {
+          if (value == null) return;
           context.fillStyle = colors[phase];
           context.fillRect(x(index) - barWidth / 2, y(total + value), barWidth, y(total) - y(total + value));
           total += value;
@@ -1337,7 +1350,19 @@ for (const [chart, data] of healthCharts) {
       const coverage = coverageLabel(index);
       if (coverage) values.push(coverage);
       if (incomplete.includes(index)) values.push(ui("Onvolledig", "Partial"));
-      weekReading.textContent = `${bucketLabel(index)}\n${values.join(" · ")}`;
+      if (stackLabels) {
+        weekReading.textContent = bucketLabel(index) + "\n";
+        stackLabels.forEach((name, i) => {
+          const value = stacks[index]?.[i];
+          const item = document.createElement("span");
+          item.className = "sport-share";
+          item.textContent = `${name} ${value == null ? "—" : readingLabel(value)}`;
+          weekReading.append(item);
+        });
+        if (incomplete.includes(index)) weekReading.append(ui("Onvolledig", "Partial"));
+      } else {
+        weekReading.textContent = `${bucketLabel(index)}\n${values.join(" · ")}`;
+      }
     }
     if (!visible || !plot || selected === null) {
       cursor.hidden = true;

@@ -25,7 +25,7 @@ from .health_data import (
     metric_definitions,
     weigh_in_time,
 )
-from .normalize import pace, rounded
+from .normalize import pace, rounded, rowing_pace
 from .payload import bounded_activity_report
 from .sports import stored_sport
 from .store import Store, open_store
@@ -167,7 +167,7 @@ def comparison(
     }
 
 
-def training_totals(rows: list[Any]) -> dict[str, Any]:
+def training_totals(rows: list[Any], *, include_distance: bool = True) -> dict[str, Any]:
     times = [row["timer_s"] for row in rows if row["timer_s"] is not None]
     distances = [row["distance_m"] for row in rows if row["distance_m"] is not None]
     loads = [
@@ -177,7 +177,7 @@ def training_totals(rows: list[Any]) -> dict[str, Any]:
         "activity_count": len(rows),
         "timer_s": rounded(sum(times)) if times else None,
         "timer_activity_count": len(times),
-        "distance_m": rounded(sum(distances)) if distances else None,
+        "distance_m": rounded(sum(distances)) if include_distance and distances else None,
         "distance_activity_count": len(distances),
         "activity_training_load_sum": rounded(sum(loads)) if loads else None,
         "load_activity_count": len(loads),
@@ -188,7 +188,10 @@ def training_volume(rows: list[Any], start: datetime, end: datetime) -> dict[str
     groups: dict[str, list[Any]] = {}
     for row in rows:
         groups.setdefault(stored_sport(row), []).append(row)
-    by_sport = {sport: training_totals(group) for sport, group in sorted(groups.items())}
+    by_sport = {
+        sport: training_totals(group, include_distance=sport != "other")
+        for sport, group in sorted(groups.items())
+    }
     running = by_sport.get("running", {})
     return {
         "source": "local_activity_store",
@@ -200,7 +203,7 @@ def training_volume(rows: list[Any], start: datetime, end: datetime) -> dict[str
             "running_distance_m": "m",
             "activity_training_load_sum": "Garmin activity load points",
         },
-        **training_totals(rows),
+        **training_totals(rows, include_distance=len(groups) == 1 and "other" not in groups),
         "run_count": running.get("activity_count", 0),
         "running_distance_m": running.get("distance_m"),
         "distance_run_count": running.get("distance_activity_count", 0),
@@ -583,7 +586,7 @@ class HealthReports:
                 store.training_activities(earliest.timestamp(), cutoff.timestamp()) if store else []
             )
             has_analysis = bool(store and store.activity_analysis_ids({activity_id}))
-            execution = store.training_analysis(activity_id) if store and not running else None
+            execution = store.training_analysis(activity_id) if store else None
         zones = execution.get("zones") if execution else None
         result.update(
             {
@@ -596,6 +599,22 @@ class HealthReports:
                     "end_time": ended.astimezone(self.zone).isoformat() if ended else None,
                     "outcome_metrics": metrics,
                     "activity_analysis_available": has_analysis,
+                    "heart_rate_zones": (
+                        {
+                            "profile": zones["sport"],
+                            "profile_checked_at": iso_timestamp(zones["fetched"]),
+                            "zone_floors_bpm": zones["floors"],
+                            "recorded_seconds": zones["seconds"],
+                            "timer_s": zones["timer_s"],
+                        }
+                        if zones and zones["seconds"] is not None
+                        else None
+                    ),
+                    **(
+                        {"rowing_pace_s_per_500_m": rowing_pace(metrics)}
+                        if sport == "rowing"
+                        else {}
+                    ),
                     "average_pace_s_per_km": pace(metrics.get("speed_mps")) if running else None,
                     **(
                         {
@@ -606,17 +625,6 @@ class HealthReports:
                                 else "partial"
                                 if recording["partial"]
                                 else "available"
-                            ),
-                            "heart_rate_zones": (
-                                {
-                                    "profile": zones["sport"],
-                                    "profile_checked_at": iso_timestamp(zones["fetched"]),
-                                    "zone_floors_bpm": zones["floors"],
-                                    "recorded_seconds": zones["seconds"],
-                                    "timer_s": zones["timer_s"],
-                                }
-                                if zones and zones["seconds"] is not None
-                                else None
                             ),
                             "workout_execution": {
                                 "matched_laps": execution["matched_laps"][:40],

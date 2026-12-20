@@ -524,6 +524,13 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .development .chart h3 .muted::before { content: "· "; }
 .development .chart canvas { height: 12rem; }
 .week-reading { display: block; min-height: 2.8em; white-space: pre-line; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.4; }
+.development .sport-switch { display: flex; flex-wrap: wrap; gap: .3rem; }
+.development .sport-switch a { min-width: 0; padding: .35rem .6rem; font-size: .9rem; }
+.sport-share { display: inline-flex; align-items: center; gap: .25rem; margin-right: .65rem; }
+.sport-share::before { content: ""; width: .55rem; height: .55rem; border-radius: 2px; background: var(--chart-stack-1); }
+.sport-share:nth-of-type(2)::before { background: var(--chart-stack-2); }
+.sport-share:nth-of-type(3)::before { background: var(--chart-stack-3); }
+.sport-share:nth-of-type(4)::before { background: var(--chart-stack-4); }
 .week-reading::first-line { color: var(--muted); font-weight: 400; }
 .week-reading + .chart-frame .chart-cursor > span { width: 12px; height: 12px; }
 @media (max-width: 42rem) {

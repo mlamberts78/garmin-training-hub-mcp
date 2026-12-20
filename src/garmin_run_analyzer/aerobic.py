@@ -20,7 +20,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .intelligence import classify, running_surface
-from .sports import activity_sport
+from .sports import ENVIRONMENTS, INDOOR_TYPES, activity_sport
 
 SKIP_S = 360  # Heart rate needs a few minutes to stabilise after the start.
 MIN_SEGMENT_S = 900
@@ -469,12 +469,6 @@ def period_rows(
 # Rowing compares power where it is recorded, otherwise pace, and pace at a similar stroke rate.
 ASSISTED_CYCLING = frozenset({"e_bike_fitness", "e_bike_mountain"})
 MOUNTAIN_BIKING = frozenset({"mountain_biking", "downhill_biking", "bmx", "cyclocross"})
-INDOOR_ACTIVITIES = frozenset({"indoor_cycling", "virtual_ride", "indoor_rowing"})
-ENVIRONMENTS = {
-    "running": ("outdoor", "indoor", "trail"),
-    "cycling": ("outdoor", "mountain", "indoor"),
-    "rowing": ("indoor", "outdoor"),
-}
 CYCLING_POWER_BAND = 0.25  # Minute power varies with terrain and gear changes.
 MIN_CYCLING_POWER_W = 40  # Lower minute averages are mostly coasting.
 MIN_ROWING_SPEED_MPS = 1.5
@@ -499,10 +493,17 @@ def environment(sport: str, kind: str) -> str | None:
     if sport == "cycling":
         if kind in ASSISTED_CYCLING:
             return None
-        if kind in INDOOR_ACTIVITIES:
+        if kind in INDOOR_TYPES:
             return "indoor"
         return "mountain" if kind in MOUNTAIN_BIKING else "outdoor"
-    return "indoor" if kind in INDOOR_ACTIVITIES else "outdoor"
+    return "indoor" if kind in INDOOR_TYPES else "outdoor"
+
+
+def default_environment(sport: str, rows: list[sqlite3.Row]) -> str:
+    """Prefer the usual environment when present in the selected sport's recordings."""
+    choices = ENVIRONMENTS[sport]
+    present = {environment(sport, row["kind"]) for row in rows}
+    return next((key for key in choices if key in present), choices[0])
 
 
 def bin_decoupling(

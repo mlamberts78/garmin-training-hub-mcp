@@ -338,7 +338,7 @@ def test_dashboard_weekly_coverage_and_time_weighted_zones(tmp_path, monkeypatch
         ]:
             store.save_training_analysis(ident, now.timestamp(), {"friel": {"seconds": bins}})
     with configure(tmp_path, monkeypatch) as server:
-        page = request(server, "/?period=all&lang=en")[2]
+        page = request(server, "/?sport=running&period=all&lang=en")[2]
         assert "Training week" in page and 'href="/summary">Go to training' in page
         # Without workout management, the card keeps the running distance from activities.
         week = page.split('class="panel dashboard-training-week"', 1)[1].split("</section>", 1)[0]
@@ -360,7 +360,7 @@ def test_dashboard_weekly_coverage_and_time_weighted_zones(tmp_path, monkeypatch
         assert distance["points"][6:] == [5, 0, 8, 0, 0, 4.6]
         assert distance["incomplete"] == list(range(6))
         assert days["points"][6:] == [1, 0, 1, 0, 0, 1]
-        assert load["points"][6:] == [None, 18, None, 0, 0, None]
+        assert load["points"][6:] == [None, 0, None, 0, 0, None]
         assert zones["points"] == [None] * 11 + [75]
         assert zones["zoneCoverage"][6:] == [
             [0, 1, None],
@@ -376,12 +376,12 @@ def test_dashboard_weekly_coverage_and_time_weighted_zones(tmp_path, monkeypatch
             store.save_training_analysis(
                 2, now.timestamp(), {"friel": {"seconds": [0, 0, 20, 0, 0, 0, 0], "timer_s": 20}}
             )
-        changed = request(server, "/")[2]
+        changed = request(server, "/?sport=running")[2]
         updated = json.loads(unescape(re.findall(r'data-health-chart="([^"]+)"', changed)[2]))
         assert updated["points"][8] == 0 and updated["zoneCoverage"][8] == [1, 1, 100]
         with open_store(tmp_path, write=True) as store, store.db:
             store.discover(Run(6, "running", first + timedelta(days=21), {}), now.timestamp())
-        home = request(server, "/")[2]
+        home = request(server, "/?sport=running")[2]
         distance = json.loads(unescape(re.search(r'data-health-chart="([^"]+)"', home)[1]))
         assert distance["points"][9] is None
 
@@ -401,7 +401,7 @@ def test_dashboard_marks_zone_share_with_partial_run_coverage(tmp_path, monkeypa
         for ident in (2, 3, 4):
             store.save_training_analysis(ident, now.timestamp(), {"friel": None})
     with configure(tmp_path, monkeypatch) as server:
-        page = request(server, "/")[2]
+        page = request(server, "/?sport=running")[2]
         charts = [
             json.loads(unescape(item)) for item in re.findall(r'data-health-chart="([^"]+)"', page)
         ]
@@ -434,3 +434,77 @@ def test_legacy_archive_only_confirms_fully_listed_weeks(tmp_path, monkeypatch):
         with open_store(tmp_path, write=True) as store, store.db:
             store.record_activity_window(NOW - timedelta(days=8), NOW, ZONE)
         assert distance_points()[-4:] == [None, 0, 0, 0]
+
+
+def test_dashboard_multisport_selection_and_weekly_measurements(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.record_activity_window(NOW - timedelta(days=100), NOW, ZONE)
+        for ident, (kind, hours, metrics) in enumerate(
+            [
+                ("road_biking", 168, {"timer_s": 1800, "distance_m": 0, "power_w": 0}),
+                (
+                    "gravel_cycling",
+                    5,
+                    {
+                        "timer_s": 3600,
+                        "distance_m": 27000,
+                        "power_w": 180,
+                        "ftp_w": 250,
+                        "activity_training_load": 40,
+                    },
+                ),
+                (
+                    "indoor_cycling",
+                    3,
+                    {"timer_s": 1800, "power_w": 120, "activity_training_load": 0},
+                ),
+                (
+                    "indoor_rowing",
+                    1,
+                    {"timer_s": 900, "distance_m": 3000, "activity_training_load": 10},
+                ),
+            ],
+            1,
+        ):
+            store.discover_activity(
+                Activity(ident, kind, NOW - timedelta(hours=hours), metrics), NOW.timestamp()
+            )
+        store.discover(
+            Run(100, "running", NOW - timedelta(days=99), {"timer_s": 300}), NOW.timestamp()
+        )
+
+    def charts(page):
+        return {
+            chart["weeklyAxis"]: chart
+            for item in re.findall(r'data-health-chart="([^"]+)"', page)
+            if "weeklyAxis" in (chart := json.loads(unescape(item)))
+        }
+
+    with configure(tmp_path, monkeypatch) as server:
+        page = request(server, "/?lang=en")[2]
+        assert "/?sport=running#development" not in page
+        assert "/?sport=cycling#development" in page and "/?sport=rowing#development" in page
+        assert 'type="date"' not in page
+        all_sports = charts(page)
+        assert list(all_sports) == ["time", "load", "days", "split"]
+        assert all_sports["time"]["points"][-1] == 1.75
+        assert all_sports["days"]["points"][-1] == 1
+        assert all_sports["load"]["points"][-1] == 50
+        assert all_sports["split"]["stacks"][-1] == [1.5, 0.25]
+        assert all_sports["split"]["stackLabels"] == ["Cycling", "Rowing"]
+        assert "distance" not in charts(request(server, "/?sport=running")[2])
+        bike = request(server, "/?sport=cycling")[2]
+        cycling = charts(bike)
+        assert cycling["metric"]["points"][-2:] == [0, 160]
+        assert cycling["distance"]["points"][-2:] == [0, 27]
+        assert cycling["distance"]["incomplete"] == [11]
+        assert "250 W" in visible(bike)
+        rowing = request(server, "/?sport=rowing")[2]
+        assert charts(rowing)["metric"]["points"][-1] == 150
+        assert "250 W" not in visible(rowing)
+        assert "Hardloopvolume" not in request(server, "/summary?period=week")[2]
+        comparison = visible(request(server, "/compare")[2])
+        assert "Fietsafstand 27,00 km" in comparison
+        assert "Roeiafstand 3,00 km" in comparison
+        assert "30,00 km" not in comparison

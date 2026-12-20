@@ -26,17 +26,16 @@ from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .aerobic import ENVIRONMENTS
 from .calendar_feed import CalendarFeed
 from .config import AppError, Config
 from .fit import FitRun, parse_activity
 from .fitness import fitness_indicators
 from .garmin import Run, garmin_source
 from .health import HealthReports, LiveSource
-from .normalize import TRAINING_EFFECTS, Metrics, pace
+from .normalize import TRAINING_EFFECTS, Metrics, pace, rowing_pace
 from .payload import bounded_report, build, refresh_activity_type
 from .records import performance_overview
-from .sports import stored_sport
+from .sports import ENVIRONMENTS, stored_sport
 from .store import Store, open_store
 from .tunnel_status import LAST_REPORT_FILE, monitor_tunnel
 from .util import (
@@ -224,18 +223,30 @@ class RunReports:
             )
         return {"source": "stored", "runs": runs}
 
-    def list_recent_activities(self, limit: int, kind: str | None) -> dict[str, Any]:
+    def list_recent_activities(
+        self, limit: int, kind: str | None, sport: str | None = None
+    ) -> dict[str, Any]:
         with self.stored() as store:
-            rows = store.recent_activities(limit, 0, include_other=True, kind=kind) if store else []
+            rows = (
+                store.recent_activities(limit, 0, include_other=True, kind=kind, sport=sport or "")
+                if store
+                else []
+            )
         zone = ZoneInfo(self.config.timezone)
         activities = []
         for row in rows:
             metrics = json.loads(row["metrics"])
+            sport_key = stored_sport(row)
             activities.append(
                 {
                     "activity_id": row["id"],
                     "activity_type": row["kind"],
-                    "sport": stored_sport(row),
+                    "sport": sport_key,
+                    **(
+                        {"rowing_pace_s_per_500_m": rowing_pace(metrics)}
+                        if sport_key == "rowing"
+                        else {}
+                    ),
                     "start_time": datetime.fromtimestamp(row["started"], UTC)
                     .astimezone(zone)
                     .isoformat(),
@@ -319,7 +330,7 @@ class RunReports:
                 store,
                 zone,
                 sport,
-                environment or ENVIRONMENTS[sport][0],
+                environment,
                 first,
                 last,
                 detailed=True,
@@ -543,9 +554,10 @@ def create_mcp_app(
     def list_recent_activities(
         limit: Annotated[int, Field(ge=1, le=20)] = 10,
         activity_type: Annotated[str | None, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")] = None,
+        sport: Literal["running", "cycling", "rowing"] | None = None,
     ) -> dict[str, Any]:
-        """List stored activities with available aerobic and anaerobic training effect. Optionally filter by Garmin activity type."""
-        return tool_result(reports.list_recent_activities, limit, activity_type)
+        """List stored activities with training effects, filtered by sport and/or exact Garmin type."""
+        return tool_result(reports.list_recent_activities, limit, activity_type, sport)
 
     @server.tool(annotations=read_only)
     def get_performance_history(
