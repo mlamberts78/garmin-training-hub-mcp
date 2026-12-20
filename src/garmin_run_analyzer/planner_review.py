@@ -16,7 +16,7 @@ from .planner_events import event_context
 from .planner_preferences import rule_for_day
 from .planner_reconciliation import reconciliation_status
 from .records import compact_overview
-from .sports import stored_sport
+from .sports import sport_key
 from .store import Store, open_store
 from .util import iso_timestamp
 from .workout_model import (
@@ -260,7 +260,7 @@ def activity_review(
         intensity = []
         activities = []
         for row in records:
-            sport = stored_sport(row)
+            sport = sport_key(row)
             metrics = json.loads(row["metrics"] or "{}")
             activity = {
                 "activity_id": row["id"],
@@ -297,9 +297,7 @@ def activity_review(
                 }
                 for sport, items in by_sport.items()
             },
-            "total_duration_s": recorded_total(
-                [item for item in activities if item["sport"] in SPORT_TARGETS], "duration_s"
-            ),
+            "total_duration_s": recorded_total(activities, "duration_s"),
             "training_load": recorded_total(activities, "training_load"),
             "running_friel_zones": asdict(distribution(intensity)),
             "recent_activities": activities[:activity_limit],
@@ -608,7 +606,7 @@ def coaching_context(
     planned_ahead.sort(key=lambda item: item["date"])
     latest = {
         sport: next((item for item in recent["recent_activities"] if item["sport"] == sport), None)
-        for sport in SPORT_TARGETS
+        for sport in dict.fromkeys([*SPORT_TARGETS, *recent["by_sport"]])
     }
     return {
         "date": when.isoformat(),

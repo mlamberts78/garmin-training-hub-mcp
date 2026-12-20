@@ -1027,6 +1027,10 @@ for (const timeline of document.querySelectorAll("[data-timeline]")) {
   onThemeChange(redraw);
 }
 
+function stackColor(index) {
+  return index < 4 ? chartColor(`stack-${index + 1}`) : `hsl(${(index * 137.508) % 360} 62% 51%)`;
+}
+
 function weeklyTicks(axis, maximum) {
   if (axis === "percent") return [0, 25, 50, 75, 100];
   if (axis === "days") return [0, 1, 2, 3, 4, 5, 6, 7];
@@ -1109,6 +1113,7 @@ for (const [chart, data] of healthCharts) {
   }
 
   function readingLabel(value) {
+    if (weeklyAxis === "days" && value === 1) return ui("1 dag", "1 day");
     if (weeklyAxis === "time" || weeklyAxis === "split") {
       const minutes = Math.round(value * 60);
       return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")} ${ui("uur", "h")}`;
@@ -1301,7 +1306,7 @@ for (const [chart, data] of healthCharts) {
     if (!scatter) drawOverlays();
     if (stacks.length) {
       const barWidth = Math.max(2, Math.min(20, (right - left) / points.length * 0.7));
-      const colors = [1, 2, 3, 4].map((phase) => chartColor(`stack-${phase}`));
+      const colors = Array.from({length: stackLabels?.length ?? 4}, (_, i) => stackColor(i));
       stacks.forEach((stage, index) => {
         if (!stage) return;
         let total = 0;
@@ -1356,6 +1361,7 @@ for (const [chart, data] of healthCharts) {
           const value = stacks[index]?.[i];
           const item = document.createElement("span");
           item.className = "sport-share";
+          item.style.setProperty("--share-color", stackColor(i));
           item.textContent = `${name} ${value == null ? "—" : readingLabel(value)}`;
           weekReading.append(item);
         });

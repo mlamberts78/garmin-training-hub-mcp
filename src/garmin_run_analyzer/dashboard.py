@@ -72,7 +72,7 @@ from .planner_preferences import training_profile
 from .planner_review import review_period
 from .records import EFFORTS_VERSION, garmin_records, personal_records, record_sport
 from .routes import Route
-from .sports import ENVIRONMENTS, INDOOR_TYPES, stored_sport
+from .sports import ENVIRONMENTS, INDOOR_TYPES, sport_key, stored_sport
 from .store import Store, open_store
 from .training import FRIEL_ZONE_LABELS, pace_zone_distribution
 from .training_load import (
@@ -92,7 +92,13 @@ from .training_load import (
     load_total,
     load_windows,
 )
-from .training_trends import PERFORMANCE_SPORTS, sport_charts, week_buckets, week_covered
+from .training_trends import (
+    PERFORMANCE_SPORTS,
+    available_sports,
+    sport_charts,
+    week_buckets,
+    week_covered,
+)
 from .util import (
     ARCHIVE_REQUEST,
     ENRICHMENT_CLAIM,
@@ -163,6 +169,7 @@ from .web_components import (
     resample,
     running_distribution,
     short_date,
+    sport_label,
     table,
     text,
     verbatim,
@@ -2080,19 +2087,6 @@ def training_totals(
     )
 
 
-def sport_key(row: sqlite3.Row) -> str:
-    """Keep the existing individual filters for sports without a broader category."""
-    sport = stored_sport(row)
-    return row["kind"] if sport == "other" else sport
-
-
-def sport_label(key: str) -> str:
-    category = key.upper()
-    if category in SPORT_LABELS and category != "DEFAULT":
-        return SPORT_LABELS[category]
-    return activity_name(key)
-
-
 def in_sport(row: sqlite3.Row, sport: str) -> bool:
     return not sport or sport_key(row) == sport
 
@@ -2427,9 +2421,12 @@ def comparison_training(rows: list[sqlite3.Row], sports: list[str]) -> tuple[str
             return "—"
         return comparison_cell(format_value(sum(values)), len(values), len(entries), "met meting")
 
+    groups: dict[str, list[sqlite3.Row]] = {}
+    for row in rows:
+        groups.setdefault(sport_key(row), []).append(row)
     values: list[str] = []
     for key in sports:
-        group = [row for row in rows if in_sport(row, key)]
+        group = groups.get(key, [])
         values.extend(
             (
                 str(len(group)),
@@ -2505,8 +2502,15 @@ def period_comparison(config: Config, period: str, value: str) -> str:
         "cycling": ("Fietssessies", "Fietsafstand", "Fietstijd"),
         "rowing": ("Roeisessies", "Roeiafstand", "Roeitijd"),
     }
-    present = {stored_sport(row) for row in activities}
-    sports = [key for key in labels if key in present]
+    sports = available_sports(activities)
+    for key in sports:
+        if key not in labels:
+            name = translate(sport_label(key))
+            labels[key] = (
+                f"{name} · {translate('Sessies')}",
+                f"{name} · {translate('Afstand')}",
+                f"{name} · {translate('Tijd')}",
+            )
     headings = []
     training = []
     health = []
@@ -3333,6 +3337,7 @@ def athlete_dashboard(
     *,
     csrf: str,
     sport: str = "",
+    kind: str = "",
 ) -> str:
     zone = ZoneInfo(config.timezone)
     now = utcnow().astimezone(zone)
@@ -3387,8 +3392,7 @@ def athlete_dashboard(
             )
             update, relation = store.applicable_coaching_update(today)
             health_update = store.latest_health_update(today)
-            present = {stored_sport(row) for row in recent}
-            available = [key for key in PERFORMANCE_SPORTS if key in present]
+            available = available_sports(recent)
             primary = sport if sport in available else primary_fitness_sport(store)
             if available and primary not in available:
                 primary = available[0]
@@ -3419,28 +3423,47 @@ def athlete_dashboard(
                     if key == "running" and all(m.get("distance_m") is not None for m in group)
                     else elapsed
                 )
-                items.append((PERFORMANCE_SPORTS[key], value, []))
+                items.append((sport_label(key), value, []))
         if items:
             week_view = workout_web.training_week_panel(today, items, planned=False)
     if sport not in available:
         sport = ""
     filtered = [row for row in recent if in_sport(row, sport)]
+    kinds = sorted({row["kind"] for row in filtered}, key=sport_label) if sport else []
+    if len(kinds) > 1 and kind in kinds:
+        filtered = [row for row in filtered if row["kind"] == kind]
+    else:
+        kind = ""
     development = (
         weekly_charts(filtered, now, coverage=coverage)
         if sport == "running"
         else sport_charts(filtered, now, sport=sport, coverage=coverage)
     )
-    switch = ""
-    if available:
+
+    def choices(keys: list[str], selected: str, *, variants: bool = False) -> str:
+        if not keys:
+            return ""
         links = []
-        for key in ["", *available]:
-            url = f"/?sport={key}" if key else "/"
-            current = ' aria-current="page"' if key == sport else ""
+        for key in ["", *keys]:
+            params = {"sport": sport, "type": key} if variants else {"sport": key}
+            query = urlencode({name: value for name, value in params.items() if value})
+            url = f"/?{query}" if query else "/"
+            current = ' aria-current="page"' if key == selected else ""
+            label = sport_label(key) if key else ("Alle typen" if variants else "Alle sporten")
             links.append(
-                f'<a class="period-chip" href="{url}#development"{current}>{PERFORMANCE_SPORTS.get(key, "Alle sporten")}</a>'
+                f'<a class="period-chip" href="{text(url)}#development"{current}>{text(label)}</a>'
             )
-        switch = f'<nav class="sport-switch" aria-label="Sport">{"".join(links)}</nav>'
-    performance_url = f"/performance?sport={sport}" if sport else "/performance"
+        title = "Activiteitstype" if variants else "Sport"
+        return f'<nav class="sport-switch" aria-label="{title}">{"".join(links)}</nav>'
+
+    switch = choices(available, sport)
+    if len(kinds) > 1:
+        switch += choices(kinds, kind, variants=True)
+    target, caption = "/performance", "Naar prestaties"
+    if sport and sport not in PERFORMANCE_SPORTS:
+        target, caption = "/summary", "Naar training"
+    if sport:
+        target += "?" + urlencode({"sport": sport})
     if enabled and not state:
         try:
             state = workout_web.today_state(
@@ -3486,7 +3509,7 @@ def athlete_dashboard(
 <section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today, show_trends=True, compact=True)}</section>
 {week_view}</div>
 <section class="panel development"><div id="development" class="heading"><h2>Trainingsontwikkeling <span class="muted">· afgelopen 12 weken</span></h2>
-<a href="{performance_url}">Naar prestaties</a></div>{switch}{development}</section>
+<a href="{text(target)}">{caption}</a></div>{switch}{development}</section>
 {fitness_row}{upcoming}{updates}{events_view}""",
     )
 
@@ -6463,6 +6486,7 @@ class Handler(BaseHTTPRequestHandler):
                             query.get("sync") == ["queued"],
                             self.server.workouts,
                             sport=query.get("sport", [""])[0],
+                            kind=query.get("type", [""])[0],
                             csrf=self.server.csrf,
                         )
                     )

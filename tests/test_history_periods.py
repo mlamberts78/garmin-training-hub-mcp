@@ -508,3 +508,67 @@ def test_dashboard_multisport_selection_and_weekly_measurements(tmp_path, monkey
         assert "Fietsafstand 27,00 km" in comparison
         assert "Roeiafstand 3,00 km" in comparison
         assert "30,00 km" not in comparison
+
+
+def test_dashboard_discovers_walking_variants_and_unlisted_activity_types(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.record_activity_window(NOW - timedelta(days=100), NOW, ZONE)
+        for ident, kind in enumerate(
+            (
+                "walking",
+                "indoor_walking",
+                "yoga",
+                "kayaking",
+                "strength_training",
+                "new_sport",
+                "hiking",
+            ),
+            1,
+        ):
+            metrics = {"timer_s": 1800}
+            if kind in {"walking", "indoor_walking"}:
+                metrics["distance_m"] = 1000 * ident
+            store.discover_activity(
+                Activity(ident, kind, NOW - timedelta(hours=ident), metrics), NOW.timestamp()
+            )
+
+    def charts(page):
+        return {
+            chart["weeklyAxis"]: chart["points"][-1]
+            for chart in (
+                json.loads(unescape(item))
+                for item in re.findall(r'data-health-chart="([^"]+)"', page)
+            )
+            if "weeklyAxis" in chart
+        }
+
+    with configure(tmp_path, monkeypatch) as server:
+        page = request(server, "/")[2]
+        assert "/?sport=walking#development" in page
+        assert "/?sport=new_sport#development" in page
+        assert "/?sport=running#development" not in page
+        assert "<dt>Wandelen</dt>" in page
+        split = json.loads(unescape(re.findall(r'data-health-chart="([^"]+)"', page)[3]))
+        assert dict(zip(split["stackLabels"], split["stacks"][-1], strict=True)) == {
+            "Wandelen": 1,
+            "Yoga": 0.5,
+            "Kajakken": 0.5,
+            "Krachttraining": 0.5,
+            "New sport": 0.5,
+            "Trektocht": 0.5,
+        }
+        assert charts(page)["time"] == 3.5
+        walking = request(server, "/?sport=walking")[2]
+        assert 'href="/summary?sport=walking"' in walking
+        assert 'href="/?sport=walking&amp;type=indoor_walking#development"' in walking
+        assert charts(walking) == {"distance": 3, "time": 1, "days": 1, "load": None}
+        assert charts(request(server, "/?sport=walking&type=indoor_walking")[2])["distance"] == 2
+        assert charts(request(server, "/?sport=walking&type=yoga")[2])["distance"] == 3
+        strength = request(server, "/?sport=strength_training&lang=en")[2]
+        assert charts(strength) == {"sessions": 1, "time": 0.5, "days": 1, "load": None}
+        assert "Strength training" in strength and "Activities per week" in strength
+        assert request(server, "/summary?sport=new_sport")[0] == 200
+        comparison = visible(request(server, "/compare")[2])
+        assert "Wandelen · Afstand 3,00 km" in comparison
+        assert "Yoga · Tijd 30:00" in comparison

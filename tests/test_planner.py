@@ -239,9 +239,11 @@ def test_additional_sports_schedule_locally_and_count_in_calendar_totals(tmp_pat
         store.discover_activity(
             Activity(4324, "strength_training", started, {"timer_s": 1200}), NOW.timestamp()
         )
+        store.discover_activity(Activity(4325, "yoga", started, {"timer_s": 600}), NOW.timestamp())
     review = review_period(service, start, end)
+    assert review["actual"]["by_sport"]["yoga"]["duration_s"]["recorded_sum"] == 600
     assert review["actual"]["by_sport"]["strength_training"]["duration_s"]["recorded_sum"] == 1200
-    assert review["actual"]["total_duration_s"]["recorded_sum"] == 1200
+    assert review["actual"]["total_duration_s"]["recorded_sum"] == 1800
     assert review["planned"]["committed"]["total_duration_s"]["value"] == 7200
 
     with configure(tmp_path, monkeypatch, workouts=True) as server:

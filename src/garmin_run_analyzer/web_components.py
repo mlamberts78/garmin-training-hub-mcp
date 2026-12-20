@@ -191,6 +191,11 @@ ACTIVITY_NAMES = {
 }
 
 
+def sport_label(key: str) -> str:
+    """Use a readable Garmin type name even when there is no local translation."""
+    return RUN_NAMES.get(key) or ACTIVITY_NAMES.get(key) or key.replace("_", " ").capitalize()
+
+
 def activity_name(kind: str) -> str:
     return RUN_NAMES.get(kind) or ACTIVITY_NAMES.get(kind) or f"Overige activiteit ({kind})"
 

@@ -9,10 +9,17 @@ from typing import Any
 
 from .health import previous_date
 from .normalize import rowing_speed
-from .sports import stored_sport
-from .web_components import RESOLUTION_LABELS, bucket_start, chart_series
+from .sports import sport_key
+from .web_components import RESOLUTION_LABELS, bucket_start, chart_series, sport_label
 
 PERFORMANCE_SPORTS = {"running": "Hardlopen", "cycling": "Fietsen", "rowing": "Roeien"}
+
+
+def available_sports(rows: list[sqlite3.Row]) -> list[str]:
+    present = {sport_key(row) for row in rows}
+    return [key for key in PERFORMANCE_SPORTS if key in present] + sorted(
+        present.difference(PERFORMANCE_SPORTS), key=sport_label
+    )
 
 
 def week_buckets(
@@ -86,14 +93,7 @@ def sport_charts(
     dashboard = coverage is not None
     resolution = "week" if resolution in {"day", "week"} else resolution
     weeks, bucket = week_buckets(rows, now, start, resolution)
-    categories = {
-        key: key if key in PERFORMANCE_SPORTS else "other" for key in map(stored_sport, rows)
-    }
-    keys = (
-        [key for key in (*PERFORMANCE_SPORTS, "other") if key in categories.values()]
-        if not sport
-        else []
-    )
+    keys = available_sports(rows) if not sport else []
     stacks: list[list[float | None] | None] = []
     values: dict[str, list[float | None]] = {
         axis: [] for axis in ("time", "distance", "load", "days", "metric")
@@ -102,6 +102,7 @@ def sport_charts(
     totals = {"time": ("timer_s", 3600), "load": ("activity_training_load", 1)}
     if sport:
         totals["distance"] = ("distance_m", 1000)
+    has_distance = False
     for index, week in enumerate(weeks):
         group = bucket[week]
         metrics = [json.loads(row["metrics"] or "{}") for row in group]
@@ -111,6 +112,8 @@ def sport_charts(
         readings: dict[str, tuple[float | None, int]] = {}
         for axis, (key, scale) in totals.items():
             measured = [item[key] for item in metrics if item.get(key) is not None]
+            if axis == "distance" and measured:
+                has_distance = True
             readings[axis] = (sum(measured) / scale if measured else empty, len(measured))
         days = {datetime.fromtimestamp(row["started"], now.tzinfo).date() for row in group}
         readings["days"] = (float(len(days)) if group or covered else None, len(group))
@@ -123,7 +126,7 @@ def sport_charts(
         if not sport:
             times: dict[str, list[float]] = {}
             for row, data in zip(group, metrics):
-                recorded = times.setdefault(categories[stored_sport(row)], [])
+                recorded = times.setdefault(sport_key(row), [])
                 if data.get("timer_s") is not None:
                     recorded.append(data["timer_s"])
             stacks.append(
@@ -142,7 +145,7 @@ def sport_charts(
     def series(axis: str, label: str, unit: str) -> str:
         split = axis == "split"
         key = "time" if split else axis
-        labels = [PERFORMANCE_SPORTS.get(k, "Overig") for k in keys] if split else []
+        labels = [sport_label(k) for k in keys] if split else []
         return chart_series(
             f"{label} {RESOLUTION_LABELS[resolution]}",
             unit,
@@ -166,11 +169,19 @@ def sport_charts(
         )
     else:
         extra = series("days", "Trainingsdagen", "dagen")
-    charts = (
-        series("distance", "Afstand", "km") + hours + load + extra
-        if sport
-        else hours + load + extra + series("split", "Tijdverdeling", "uur")
-    )
+    if sport:
+        if dashboard and not has_distance:
+            values["sessions"] = [
+                float(len(bucket[week])) if bucket[week] or values["days"][i] is not None else None
+                for i, week in enumerate(weeks)
+            ]
+            missing["sessions"] = missing["days"]
+            volume = series("sessions", "Activiteiten", "")
+        else:
+            volume = series("distance", "Afstand", "km")
+        charts = volume + hours + load + extra
+    else:
+        charts = hours + load + extra + series("split", "Tijdverdeling", "uur")
     if not rows and not dashboard:
         return '<p class="muted">Er zijn geen activiteiten van deze sport in deze periode.</p>'
     return f'<div class="health-charts">{charts}</div>'

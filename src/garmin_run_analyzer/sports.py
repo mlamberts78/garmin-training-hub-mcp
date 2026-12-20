@@ -71,3 +71,9 @@ def stored_sport(row: sqlite3.Row, *, is_run: bool = False) -> str:
     running = bool(row["is_run"]) if "is_run" in columns else is_run
     sport = row["sport"] if "sport" in columns else None
     return activity_sport(row["kind"], running, parent=sport)
+
+
+def sport_key(row: sqlite3.Row) -> str:
+    """Keep the existing individual filters for sports without a broader category."""
+    sport = stored_sport(row)
+    return row["kind"] if sport == "other" else sport

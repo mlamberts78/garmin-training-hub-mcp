@@ -56,6 +56,9 @@ from .web_components import (
     verbatim,
     weekday_name,
 )
+from .web_components import (
+    sport_label as recorded_label,
+)
 from .workout_completion import compare_period
 from .workout_model import (
     GARMIN_WORKOUT_SPORTS,
@@ -1187,7 +1190,7 @@ def progress_summary(report: dict[str, Any]) -> str:
     items: list[tuple[str, str, list[str]]] = []
     bars: dict[str, str] = {}
     adherence = report.get("adherence", {}).get("by_sport", {})
-    for sport in SPORT_TARGETS:
+    for sport in dict.fromkeys([*SPORT_TARGETS, *actual["by_sport"]]):
         committed = planned["committed"]["by_sport"].get(sport)
         optional = planned["optional"]["by_sport"].get(sport)
         recorded = actual["by_sport"].get(sport)
@@ -1234,8 +1237,8 @@ def progress_summary(report: dict[str, Any]) -> str:
                 kind="workouts",
             )
         if bar:
-            bars[SPORT_LABELS[sport]] = f'<div class="progress-bars">{bar}</div>'
-        items.append((SPORT_LABELS[sport], value, notes))
+            bars[recorded_label(sport)] = f'<div class="progress-bars">{bar}</div>'
+        items.append((recorded_label(sport), value, notes))
     heading = '<div class="heading"><h2>Voortgang</h2></div>'
     if not items:
         return (
@@ -1294,7 +1297,7 @@ def dashboard_training_week(today: date, report: dict[str, Any]) -> str:
     adherence = report["adherence"]["by_sport"]
     items: list[tuple[str, str, list[str]]] = []
     bars: dict[str, str] = {}
-    for sport in SPORT_TARGETS:
+    for sport in dict.fromkeys([*SPORT_TARGETS, *actual["by_sport"]]):
         committed = planned["committed"]["by_sport"].get(sport)
         recorded = actual["by_sport"].get(sport)
         state = adherence.get(sport, {})
@@ -1312,7 +1315,7 @@ def dashboard_training_week(today: date, report: dict[str, Any]) -> str:
             notes.append(choice_note(choice))
         if sport == "cycling" and recorded and (metres := recorded["distance_m"]["recorded_sum"]):
             notes.insert(0, distance(metres))
-        label = SPORT_LABELS[sport]
+        label = recorded_label(sport)
         items.append(
             (label, week_amount(done, committed[key] if committed else None, formatter), notes)
         )
@@ -1358,7 +1361,7 @@ def training_week_panel(
 def period_progress(report: dict[str, Any], alternative_links: list[str]) -> str:
     planned, actual, rows = report["planned"], report["actual"], []
     amount = planned_amount
-    for sport in SPORT_TARGETS:
+    for sport in dict.fromkeys([*SPORT_TARGETS, *actual["by_sport"]]):
         prediction = planned["committed"]["by_sport"].get(sport)
         recorded = actual["by_sport"].get(sport)
         optional = planned["optional"]["by_sport"].get(sport)
@@ -1366,7 +1369,7 @@ def period_progress(report: dict[str, Any], alternative_links: list[str]) -> str
         if prediction or recorded or optional or choice:
             rows.append(
                 (
-                    SPORT_LABELS[sport],
+                    text(recorded_label(sport)),
                     str(prediction["sessions"]) if prediction else "—",
                     str(recorded["sessions"]) if recorded else "—",
                     amount(prediction["distance_m"], distance) if prediction else "—",

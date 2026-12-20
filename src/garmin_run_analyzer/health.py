@@ -27,7 +27,7 @@ from .health_data import (
 )
 from .normalize import pace, rounded, rowing_pace
 from .payload import bounded_activity_report
-from .sports import stored_sport
+from .sports import sport_key, stored_sport
 from .store import Store, open_store
 from .util import compact, iso_timestamp, parse_time, process_lock
 
@@ -187,7 +187,7 @@ def training_totals(rows: list[Any], *, include_distance: bool = True) -> dict[s
 def training_volume(rows: list[Any], start: datetime, end: datetime) -> dict[str, Any]:
     groups: dict[str, list[Any]] = {}
     for row in rows:
-        groups.setdefault(stored_sport(row), []).append(row)
+        groups.setdefault(sport_key(row), []).append(row)
     by_sport = {
         sport: training_totals(group, include_distance=sport != "other")
         for sport, group in sorted(groups.items())
