@@ -71,7 +71,7 @@ Discover the exact input schema and annotations with your client's tool list (`t
 | --- | --- |
 | Analyze a run | `get_latest_run`, `list_recent_runs`, `get_run`. “Analyze my latest run. How steady were pace and heart rate?” |
 | Compare sports or explain a session | `list_recent_activities`, `get_training_context`. “Compare my recent rides and rows. What can we tell from the recordings?” |
-| Review current fitness and longer-term performance | `get_performance_history` for running, cycling, or rowing. “What do my current Garmin threshold readings and recent fitness trends say about my race goal?” |
+| Review current fitness and longer-term performance | `get_performance_history` for any recorded sport. “What do my current Garmin threshold readings and recent fitness trends say about my race goal?” |
 | Review recovery | `get_daily_health`, `get_health_history`, `get_recovery_status`. “How do my last two weeks of sleep, HRV, and resting heart rate compare?” |
 | Save or revisit a weekly health assessment | `get_health_history`, `save_health_update`, `get_health_updates`. “Assess last week's health and body composition in the context of my training and save a short update.” |
 | Revisit coaching feedback | `save_activity_analysis`, `get_activity_analysis`, `save_coaching_update`, `get_coaching_updates`. “What did we conclude about my last threshold session?” |
@@ -79,6 +79,8 @@ Discover the exact input schema and annotations with your client's tool list (`t
 | Plan around an event and recovery | `get_coaching_context`, `get_training_preferences`, `get_garmin_events`, and the optional workout tools. “Are my Garmin race goals realistic? Plan and publish next week within my available time.” |
 
 Health history accepts up to 90 days per query. Activity training context combines preceding days (7 by default) and available timestamped readings around the activity. Whole-day values and measurements with unknown timing remain separate from pre-workout data. An absent value is distinct from a measured zero. The result carries source, freshness, and coverage information. The [Garmin integration guide](garmin-api.md#health-availability) lists important data gaps.
+
+Use the `sport` returned by `list_recent_activities`, for example `walking`. Outside running, cycling and rowing, omit `environment` and read `training_volume` and `personal_records` from the saved activity summaries.
 
 When you omit `environment` in `get_performance_history`, the hub prefers outdoor running or cycling and indoor rowing when present. A period containing only indoor rides or only outdoor rows automatically uses that environment.
 

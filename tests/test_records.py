@@ -7,11 +7,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from aerobic_data import easy, ride, row, store_activity, store_run
+from conftest import plain_units
 from test_dashboard import configure, request
 from test_workouts import setup
 
 from garmin_run_analyzer.aerobic import activity_observation, performance, period_rows
 from garmin_run_analyzer.config import AppError, Config
+from garmin_run_analyzer.garmin import Activity
 from garmin_run_analyzer.mcp_server import RunReports
 from garmin_run_analyzer.records import (
     EFFORTS_VERSION,
@@ -431,3 +433,58 @@ def test_only_available_environment_is_shared_by_performance_and_mcp(tmp_path, m
             assert result["personal_records"]["activities"] == 1
             page = request(server, f"/performance?sport={sport}")[2]
             assert f'<option value="{place}" selected>' in page
+
+
+def test_activity_types_share_weekly_totals_and_summary_records(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.set_meta("initialized", str(NOW.timestamp()))
+        for ident, (kind, metrics) in enumerate(
+            [
+                ("walking", {"timer_s": 1800, "distance_m": 2500}),
+                ("indoor_walking", {"timer_s": 3600, "distance_m": 5000}),
+                ("lap_swimming", {"timer_s": 1200, "distance_m": 1000}),
+                ("yoga", {"timer_s": 1500}),
+            ],
+            1,
+        ):
+            store.discover_activity(
+                Activity(ident, kind, NOW - timedelta(hours=ident), metrics), NOW.timestamp()
+            )
+    service = RunReports(Config(data=tmp_path), clock=lambda: NOW)
+    with configure(tmp_path, monkeypatch) as server:
+        status = plain_units(request(server, "/status?lang=en")[2])
+        assert 'Saved activities</p><p class="card-value ">4</p>' in status
+        page = request(server, "/performance")[2]
+        assert 'value="running"' not in page
+        walking = request(server, "/performance?sport=walking&lang=en")[2]
+        assert 'name="surface"' not in walking and "Personal records" in walking
+        assert 'href="/activities/2">5.00 km' in walking
+        assert "VO₂" not in walking
+        yoga = request(server, "/performance?sport=yoga")[2]
+        assert 'href="/activities/4">25:00' in yoga
+        assert "Langste afstand" not in yoga
+        summary = request(server, "/summary?sport=walking")[2]
+        assert "Weekoverzicht" in summary and "/weeks/2026-11-30?sport=walking" in summary
+        assert "7,50 km" in summary and "8,50 km" not in summary
+        listing = request(server, "/activities?sport=walking&type=indoor_walking")[2]
+        assert 'href="/activities/2"' in listing and 'href="/activities/1"' not in listing
+        assert 'name="type"' in listing and "5,0 km/u" in listing
+        swim = request(server, "/activities?sport=swimming")[2]
+        assert "2:00 /100 m" in swim
+        assert "2:00 /100 m" in plain_units(request(server, "/activities/3")[2])
+    walking_report = service.get_performance_history("walking", None, None, None)
+    assert walking_report["training_volume"]["distance_m"] == 7500
+    assert {
+        record["all_time"]["activity_id"]
+        for record in walking_report["personal_records"]["records"]
+    } == {2}
+    assert [a["sport"] for a in service.list_recent_activities(10, None, "yoga")["activities"]] == [
+        "yoga"
+    ]
+    assert (
+        service.get_performance_history("yoga", None, None, None)["personal_records"]["activities"]
+        == 1
+    )
+    with pytest.raises(AppError, match="invalid_performance"):
+        service.get_performance_history("walking", "trail", None, None)

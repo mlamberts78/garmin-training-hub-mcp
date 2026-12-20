@@ -166,7 +166,8 @@ def efforts(bins: list[dict[str, Any]], bin_s: int, sport: str) -> dict[str, dic
 
 
 def record_sport(row: sqlite3.Row) -> str:
-    return activity_sport(row["kind"], bool(row["is_run"]), parent=row["parent"])
+    sport = activity_sport(row["kind"], bool(row["is_run"]), parent=row["parent"])
+    return row["kind"] if sport == "other" else sport
 
 
 def personal_records(
@@ -186,7 +187,8 @@ def personal_records(
     selected = [
         row
         for row in rows
-        if record_sport(row) == sport and environment(sport, row["kind"]) == place
+        if record_sport(row) == sport
+        and (place == "all" or environment(sport, row["kind"]) == place)
     ]
     entries: dict[str, dict[str, Any]] = {}
 
@@ -217,7 +219,11 @@ def personal_records(
     pending = 0
     for row in selected:
         metrics = json.loads(row["metrics"] or "{}")
-        if row["has_series"] and row["efforts_version"] != EFFORTS_VERSION:
+        if (
+            sport in ENVIRONMENTS
+            and row["has_series"]
+            and row["efforts_version"] != EFFORTS_VERSION
+        ):
             pending += 1
         found = (
             json.loads(row["efforts"] or "{}") if row["efforts_version"] == EFFORTS_VERSION else {}
@@ -261,11 +267,13 @@ def personal_records(
                 ("elevation_gain", "Meeste hoogtemeters", "elevation_gain_m"),
                 ("ftp", "Hoogste FTP", "ftp_w"),
             ),
-            "rowing": (
+        }.get(
+            sport,
+            (
                 ("longest_distance", "Langste afstand", "distance_m"),
                 ("longest_duration", "Langste sessie", "timer_s"),
             ),
-        }[sport]
+        )
         for key, label, field in summary:
             if (value := metrics.get(field)) is not None and value > 0:
                 offer(key, label, row, value, "garmin_summary", False)
@@ -331,7 +339,9 @@ def personal_records(
         "history_since": datetime.fromtimestamp(first, zone).date().isoformat() if first else None,
         "activities": len(selected),
         "pending_calculations": pending,
-        "method": "best_efforts_from_continuous_per_minute_recordings_of_at_least_5_minutes",
+        "method": "best_efforts_from_continuous_per_minute_recordings_of_at_least_5_minutes"
+        if sport in ENVIRONMENTS
+        else "activity_summaries",
         "garmin_records_fetched": garmin.get("fetched"),
     }
 

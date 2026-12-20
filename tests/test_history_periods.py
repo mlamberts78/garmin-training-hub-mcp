@@ -560,7 +560,7 @@ def test_dashboard_discovers_walking_variants_and_unlisted_activity_types(tmp_pa
         }
         assert charts(page)["time"] == 3.5
         walking = request(server, "/?sport=walking")[2]
-        assert 'href="/summary?sport=walking"' in walking
+        assert 'href="/performance?sport=walking"' in walking
         assert 'href="/?sport=walking&amp;type=indoor_walking#development"' in walking
         assert charts(walking) == {"distance": 3, "time": 1, "days": 1, "load": None}
         assert charts(request(server, "/?sport=walking&type=indoor_walking")[2])["distance"] == 2

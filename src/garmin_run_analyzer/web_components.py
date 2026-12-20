@@ -20,6 +20,7 @@ from markdown_it import MarkdownIt
 from .config import AthleteProfile
 from .dashboard_language import language, language_url, request_path, theme, translate
 from .intelligence import Distribution, assess_distribution
+from .sports import PACE_METRES
 from .util import calendar_period_start, compact, iso_timestamp
 from .web_assets import asset_url
 
@@ -197,7 +198,7 @@ def sport_label(key: str) -> str:
 
 
 def activity_name(kind: str) -> str:
-    return RUN_NAMES.get(kind) or ACTIVITY_NAMES.get(kind) or f"Overige activiteit ({kind})"
+    return sport_label(kind)
 
 
 MONTHS = (
@@ -708,12 +709,13 @@ def days_until(days: int) -> str:
 
 
 def activity_rate(speed: float | None, sport: str) -> str:
-    if speed is None or speed < 0.1:
+    if speed is None:
         return "—"
-    if sport == "running":
-        return per_km(1000 / speed)
-    if sport == "rowing":
-        return f"{duration(500 / speed)} /500 m"
+    if metres := PACE_METRES.get(sport):
+        if speed < 0.1:
+            return "—"
+        unit = "/km" if metres == 1000 else f"/{metres} m"
+        return f"{duration(metres / speed)} {unit}"
     return measure(speed * 3.6, "km/u", 1)
 
 
@@ -731,7 +733,7 @@ def activity_measurements(sport: str, metrics: dict[str, Any]) -> list[tuple[str
     if sport == "rowing":
         items.reverse()
     if sport != "other":
-        label = "Tempo" if sport in {"running", "rowing"} else "Snelheid"
+        label = "Tempo" if sport in PACE_METRES else "Snelheid"
         items.append((label, activity_rate(speed, sport)))
     heart = metrics.get("heart_rate_bpm")
     items.append(("Hartslag", measure(heart, "bpm") if heart else ""))

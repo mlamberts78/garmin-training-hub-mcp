@@ -8,7 +8,7 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from math import ceil
 from threading import Lock
 from time import monotonic, sleep
@@ -31,11 +31,11 @@ from .config import AppError, Config
 from .fit import FitRun, parse_activity
 from .fitness import fitness_indicators
 from .garmin import Run, garmin_source
-from .health import HealthReports, LiveSource
+from .health import HealthReports, LiveSource, training_volume
 from .normalize import TRAINING_EFFECTS, Metrics, pace, rowing_pace
 from .payload import bounded_report, build, refresh_activity_type
-from .records import performance_overview
-from .sports import ENVIRONMENTS, stored_sport
+from .records import performance_overview, personal_records
+from .sports import ENVIRONMENTS, sport_key, stored_sport
 from .store import Store, open_store
 from .tunnel_status import LAST_REPORT_FILE, monitor_tunnel
 from .util import (
@@ -236,15 +236,15 @@ class RunReports:
         activities = []
         for row in rows:
             metrics = json.loads(row["metrics"])
-            sport_key = stored_sport(row)
+            category = sport_key(row)
             activities.append(
                 {
                     "activity_id": row["id"],
                     "activity_type": row["kind"],
-                    "sport": sport_key,
+                    "sport": category,
                     **(
                         {"rowing_pace_s_per_500_m": rowing_pace(metrics)}
-                        if sport_key == "rowing"
+                        if category == "rowing"
                         else {}
                     ),
                     "start_time": datetime.fromtimestamp(row["started"], UTC)
@@ -313,9 +313,7 @@ class RunReports:
     def get_performance_history(
         self, sport: str, environment: str | None, start: str | None, end: str | None
     ) -> dict[str, Any]:
-        if sport not in ENVIRONMENTS or (
-            environment is not None and environment not in ENVIRONMENTS[sport]
-        ):
+        if environment is not None and environment not in ENVIRONMENTS.get(sport, ()):
             raise AppError("invalid_performance_selection")
         zone = ZoneInfo(self.config.timezone)
         today = self.clock().astimezone(zone).date()
@@ -326,6 +324,24 @@ class RunReports:
         with self.stored() as store:
             if store is None:
                 raise AppError("no_report")
+            if sport not in ENVIRONMENTS:
+                if not sport or not any(sport_key(row) == sport for row in store.activity_kinds()):
+                    raise AppError("invalid_performance_selection")
+                begin = datetime.combine(first, time.min, zone)
+                stop = datetime.combine(last + timedelta(days=1), time.min, zone)
+                activities = [
+                    row
+                    for row in store.training_activities(begin.timestamp(), stop.timestamp())
+                    if sport_key(row) == sport
+                ]
+                return {
+                    "sport": sport,
+                    "period": {"start_date": first.isoformat(), "end_date": last.isoformat()},
+                    "training_volume": training_volume(activities, begin, stop),
+                    "personal_records": personal_records(
+                        store.record_rows(sport), zone, sport, "all", first, last
+                    ),
+                }
             result = performance_overview(
                 store,
                 zone,
@@ -554,19 +570,19 @@ def create_mcp_app(
     def list_recent_activities(
         limit: Annotated[int, Field(ge=1, le=20)] = 10,
         activity_type: Annotated[str | None, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")] = None,
-        sport: Literal["running", "cycling", "rowing"] | None = None,
+        sport: Annotated[str | None, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")] = None,
     ) -> dict[str, Any]:
         """List stored activities with training effects, filtered by sport and/or exact Garmin type."""
         return tool_result(reports.list_recent_activities, limit, activity_type, sport)
 
     @server.tool(annotations=read_only)
     def get_performance_history(
-        sport: Literal["running", "cycling", "rowing"] = "running",
+        sport: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")] = "running",
         environment: Literal["outdoor", "indoor", "trail", "mountain"] | None = None,
         start_date: Day | None = None,
         end_date: Day | None = None,
     ) -> dict[str, Any]:
-        """Read current fitness and dated Garmin running threshold estimates with source, freshness and limitations. Includes VO2 max, aerobic endurance observations, efficiency and records. Dates filter history only. Defaults to 90 days, up to three years."""
+        """Read records for any stored sport. Running, cycling and rowing include available fitness and aerobic analyses. Other sports return volume and summary records without an environment filter. Dates filter history only. Defaults to 90 days, up to three years."""
         return tool_result(
             reports.get_performance_history, sport, environment, start_date, end_date
         )

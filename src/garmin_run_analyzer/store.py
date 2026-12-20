@@ -260,7 +260,7 @@ RUN_STATE = f"""id, kind, started, metrics, payload, exported, completed, attemp
 def other_sport_filter(sport: str) -> tuple[str, tuple[str, ...]]:
     kinds = tuple(sorted(SPORT_TYPES.get(sport, ())))
     if not kinds:
-        return "", ()
+        return (" AND kind=?", (sport,)) if sport else ("", ())
     selected = ",".join("?" for _ in kinds)
     known = ",".join("?" for _ in SPORT_BY_TYPE)
     return (
@@ -1340,7 +1340,8 @@ class Store:
                count(*) FILTER (WHERE payload IS NOT NULL AND exported=0),
                count(*) FILTER (WHERE payload IS NOT NULL AND exported=1),
                count(*) FILTER (WHERE completed IS NOT NULL AND payload IS NULL),
-               count(*) FILTER (WHERE completed IS NULL AND exported=1 AND {SUMMARY_ONLY})
+               count(*) FILTER (WHERE completed IS NULL AND exported=1 AND {SUMMARY_ONLY}),
+               (SELECT count(*) FROM other_activities)
                FROM activities"""
         ).fetchone()
         return {
@@ -1362,6 +1363,7 @@ class Store:
                         "stored",
                         "pruned",
                         "awaiting_details",
+                        "stored_other",
                     ),
                     counts,
                 )

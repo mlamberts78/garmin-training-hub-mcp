@@ -27,7 +27,7 @@ from .health_data import (
 )
 from .normalize import pace, rounded, rowing_pace
 from .payload import bounded_activity_report
-from .sports import sport_key, stored_sport
+from .sports import sport_key
 from .store import Store, open_store
 from .util import compact, iso_timestamp, parse_time, process_lock
 
@@ -553,7 +553,7 @@ class HealthReports:
                 raise AppError("training_activity_not_found")
             source = "stored"
             running = run is not None
-            sport = stored_sport(row, is_run=running)
+            sport = sport_key(row, is_run=running)
             start = datetime.fromtimestamp(row["started"], self.zone)
             kind = row["kind"]
             metrics = json.loads(row["metrics"] or "{}")

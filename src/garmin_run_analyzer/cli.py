@@ -141,6 +141,7 @@ def read_status(cfg: Config) -> dict[str, Any]:
                     "stored",
                     "pruned",
                     "awaiting_details",
+                    "stored_other",
                 ),
                 0,
             ),

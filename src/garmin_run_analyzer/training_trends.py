@@ -16,7 +16,10 @@ PERFORMANCE_SPORTS = {"running": "Hardlopen", "cycling": "Fietsen", "rowing": "R
 
 
 def available_sports(rows: list[sqlite3.Row]) -> list[str]:
-    present = {sport_key(row) for row in rows}
+    return ordered_sports({sport_key(row) for row in rows})
+
+
+def ordered_sports(present: set[str]) -> list[str]:
     return [key for key in PERFORMANCE_SPORTS if key in present] + sorted(
         present.difference(PERFORMANCE_SPORTS), key=sport_label
     )

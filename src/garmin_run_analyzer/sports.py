@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 
+PACE_METRES = {"running": 1000, "rowing": 500, "swimming": 100}
 ENVIRONMENTS = {
     "running": ("outdoor", "indoor", "trail"),
     "cycling": ("outdoor", "mountain", "indoor"),
@@ -73,7 +74,7 @@ def stored_sport(row: sqlite3.Row, *, is_run: bool = False) -> str:
     return activity_sport(row["kind"], running, parent=sport)
 
 
-def sport_key(row: sqlite3.Row) -> str:
+def sport_key(row: sqlite3.Row, *, is_run: bool = False) -> str:
     """Keep the existing individual filters for sports without a broader category."""
-    sport = stored_sport(row)
+    sport = stored_sport(row, is_run=is_run)
     return row["kind"] if sport == "other" else sport

@@ -451,6 +451,12 @@ def test_streamable_http_requires_token_and_exposes_activity_analysis_tools(tmp_
                     987,
                     123,
                 ]
+                walks = await session.call_tool("list_recent_activities", {"sport": "walking"})
+                assert [item["activity_id"] for item in walks.structuredContent["activities"]] == [
+                    988
+                ]
+                history = await session.call_tool("get_performance_history", {"sport": "walking"})
+                assert history.structuredContent["personal_records"]["activities"] == 1
                 filtered = await session.call_tool(
                     "list_recent_activities", {"sport": "rowing", "limit": 1}
                 )
