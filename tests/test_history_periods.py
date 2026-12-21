@@ -6,6 +6,7 @@ import json
 import re
 from datetime import UTC, date, datetime, timedelta
 from html import unescape
+from pathlib import Path
 
 import pytest
 from test_dashboard import configure, request
@@ -579,3 +580,58 @@ def test_dashboard_discovers_walking_variants_and_unlisted_activity_types(tmp_pa
         comparison = visible(request(server, "/compare")[2])
         assert "Wandelen · Afstand 3,00 km" in comparison
         assert "Yoga · Tijd 30:00" in comparison
+
+
+def test_treadmill_and_virtual_runs_share_one_filter(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.set_meta("initialized", str(NOW.timestamp()))
+        for ident, kind in enumerate(
+            ("treadmill_running", "virtual_run", "running", "indoor_track_running"), 1
+        ):
+            sample = json.loads(Path("docs/examples/run.json").read_text())
+            sample["metrics"]["distance_m"]["value"] = ident * 1000
+            store.discover(Run(ident, kind, NOW - timedelta(hours=ident), {}), NOW.timestamp())
+            store.finish(
+                ident, NOW.timestamp(), sample | {"activity_id": ident, "activity_type": kind}
+            )
+        store.export_pending()
+    with configure(tmp_path, monkeypatch) as server:
+        for kind in ("indoor", "treadmill_running", "virtual_run"):
+            query = f"?sport=running&type={kind}"
+            home = request(server, "/" + query)[2]
+            listing = request(server, "/activities" + query)[2]
+            for page in (home, listing):
+                assert '<option value="indoor" selected>Binnen</option>' in page
+                assert '<option value="virtual_run"' not in page
+                assert '<option value="outdoor">Buiten</option>' in page
+            chart = json.loads(unescape(re.search(r'data-health-chart="([^"]+)"', home)[1]))
+            assert chart["points"][-1] == 7
+            assert 'href="/runs/1"' in listing and 'href="/runs/2"' in listing
+            assert 'href="/runs/3"' not in listing and 'href="/runs/4"' in listing
+            assert "Virtueel hardlopen" in listing and "Hardlopen op de loopband" in listing
+
+
+def test_cycling_filters_group_virtual_and_indoor_rides(tmp_path, monkeypatch):
+    monkeypatch.setattr("garmin_run_analyzer.dashboard.utcnow", lambda: NOW)
+    with open_store(tmp_path, write=True) as store, store.db:
+        store.set_meta("initialized", str(NOW.timestamp()))
+        for ident, kind in enumerate(
+            ("virtual_ride", "indoor_cycling", "gravel_cycling", "road_biking", "mountain_biking"),
+            1,
+        ):
+            store.discover_activity(
+                Activity(ident, kind, NOW - timedelta(hours=ident), {"distance_m": ident * 1000}),
+                NOW.timestamp(),
+            )
+    with configure(tmp_path, monkeypatch) as server:
+        for group, ids in [("indoor", {1, 2}), ("outdoor", {3, 4, 5})]:
+            query = f"?sport=cycling&type={group}&lang=en"
+            home = request(server, "/" + query)[2]
+            listing = request(server, "/activities" + query)[2]
+            for page in (home, listing):
+                assert f'<option value="{group}" selected>{group.title()}</option>' in page
+                assert '<option value="virtual_ride"' not in page
+            chart = json.loads(unescape(re.search(r'data-health-chart="([^"]+)"', home)[1]))
+            assert chart["points"][-1] == sum(ids)
+            assert {int(ident) for ident in re.findall(r'href="/activities/(\d+)"', listing)} == ids

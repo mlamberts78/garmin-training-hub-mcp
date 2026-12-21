@@ -521,7 +521,7 @@ def test_period_pages_share_choices_and_navigate_by_the_selected_range(tmp_path,
         assert 'date=2026-12-05&amp;period=day" aria-label="Volgende" rel="next"' in future
         historical = request(server, "/performance?period=month&date=2026-02-13&surface=indoor")[2]
         assert 'date=2026-03-01&amp;period=month&amp;surface=indoor">Volgende' in historical
-        assert '<option value="indoor" selected>Indoor en virtueel</option>' in historical
+        assert '<option value="indoor" selected>Binnen</option>' in historical
 
 
 def test_weekly_distance_range_uses_only_preceding_running_weeks(tmp_path, monkeypatch):

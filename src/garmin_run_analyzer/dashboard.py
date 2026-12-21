@@ -607,9 +607,7 @@ def overview(
 ) -> str:
     zone = ZoneInfo(config.timezone)
     sports = sports or {}
-    types = sports.get(sport, ())
-    if len(types) < 2 or kind not in types:
-        kind = ""
+    types, kind, matches = activity_type_filter(sport, sports.get(sport, ()), kind)
     runs = []
     analysis_ids: set[int] = set()
     if (config.data / "analyzer.sqlite3").is_file():
@@ -620,8 +618,7 @@ def overview(
                     (page - 1) * page_size,
                     data_quality,
                     include_other=True,
-                    kinds=types,
-                    kind=kind or None,
+                    kinds=matches,
                 )
                 analysis_ids = store.activity_analysis_ids({run["id"] for run in runs[:page_size]})
     rows = []
@@ -2122,19 +2119,31 @@ def history_sports(config: Config) -> dict[str, tuple[str, ...]]:
 
 # The sport is already visible next to this selector.
 TYPE_LABELS = {
-    "treadmill_running": "Loopband",
-    "road_running": "Weg",
-    "track_running": "Atletiekbaan",
-    "indoor_track_running": "Indoorbaan",
-    "virtual_run": "Virtueel",
-    "virtual_ride": "Virtueel",
+    "outdoor": "Buiten",
+    "indoor": "Binnen",
     "indoor_walking": "Binnen",
-    "indoor_cycling": "Binnen",
     "indoor_rowing": "Binnen",
     "outdoor_rowing": "Buiten",
     "open_water_swimming": "Open water",
     "lap_swimming": "Zwembad",
 }
+
+
+def activity_type_filter(
+    sport: str, kinds: Collection[str], selected: str
+) -> tuple[list[str], str, tuple[str, ...]]:
+    """Group runs and rides for browsing without changing the recorded Garmin types."""
+    if sport in {"running", "cycling"}:
+        groups = {key: "indoor" if key in INDOOR_TYPES else "outdoor" for key in kinds}
+        options = [key for key in ("outdoor", "indoor") if key in groups.values()]
+        selected = groups.get(selected, selected)
+        if len(options) > 1 and selected in options:
+            return options, selected, tuple(key for key in kinds if groups[key] == selected)
+    else:
+        options = sorted(kinds, key=sport_label)
+        if len(options) > 1 and selected in options:
+            return options, selected, (selected,)
+    return options, "", tuple(kinds)
 
 
 def sport_filters(
@@ -3465,11 +3474,11 @@ def athlete_dashboard(
     if sport not in available:
         sport = ""
     filtered = [row for row in recent if in_sport(row, sport)]
-    kinds = sorted({row["kind"] for row in filtered}, key=sport_label) if sport else []
-    if len(kinds) > 1 and kind in kinds:
-        filtered = [row for row in filtered if row["kind"] == kind]
-    else:
-        kind = ""
+    kinds, kind, matches = activity_type_filter(
+        sport, {row["kind"] for row in filtered} if sport else (), kind
+    )
+    if kind:
+        filtered = [row for row in filtered if row["kind"] in matches]
     development = (
         weekly_charts(filtered, now, coverage=coverage)
         if sport == "running"
@@ -4058,11 +4067,11 @@ def fitness_history_panel(
 
 
 ENVIRONMENT_LABELS = {
-    "running": (("outdoor", "Buiten"), ("indoor", "Indoor en virtueel"), ("trail", "Trail")),
+    "running": (("outdoor", "Buiten"), ("indoor", "Binnen"), ("trail", "Trail")),
     "cycling": (
-        ("outdoor", "Weg en gravel"),
+        ("outdoor", "Buiten"),
         ("mountain", "Mountainbike en veld"),
-        ("indoor", "Indoor en virtueel"),
+        ("indoor", "Binnen"),
     ),
     "rowing": (("indoor", "Roeimachine"), ("outdoor", "Op het water")),
 }
