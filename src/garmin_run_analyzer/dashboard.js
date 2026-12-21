@@ -1179,7 +1179,7 @@ for (const [chart, data] of healthCharts) {
     points, label, unit, start, end, timestamps, timezone,
     links = [], overlays = [], overlayLabels = [], markers = [], stacks = [], dates = [],
     scatter = false, resolution = "day", counts = [], compositionMetric, weeklyAxis, incomplete = [],
-    zoneCoverage = [], ongoing, stackLabels,
+    zoneCoverage = [], ongoing, stackLabels, hrvBand,
   } = data;
   const zoneStates = zoneCoverage.length ? zoneCoverage.map(([included, activities], index) => {
     if (!activities) return incomplete.includes(index) ? "unknown" : "no_runs";
@@ -1188,7 +1188,40 @@ for (const [chart, data] of healthCharts) {
   }) : null;
   const canvas = chart.querySelector("canvas");
   if (!canvas) continue;
-  const readings = [points, ...overlays].flat().filter((point) => point !== null);
+  const readings = [points, ...overlays, ...(hrvBand ?? [])].flat().filter(Number.isFinite);
+  const weeklyHrv = hrvBand && (overlays[0] ?? points);
+  const baselineLabel = ui("Basislijn", "Baseline");
+  const insideLabel = ui("Binnen bereik", "In range");
+  const outsideLabel = ui("Buiten bereik", "Outside range");
+  function hrvState(index) {
+    const limits = hrvBand[index];
+    if (!limits) return "unknown";
+    return weeklyHrv[index] < limits[0] || weeklyHrv[index] > limits[1] ? "outside" : "inside";
+  }
+  if (hrvBand) {
+    const legend = document.createElement("div");
+    legend.className = "hrv-legend";
+    function item(name, title) {
+      const entry = document.createElement("span");
+      entry.className = name;
+      entry.textContent = title;
+      return entry;
+    }
+    const hasBand = hrvBand.some(Boolean);
+    if (overlays.length) legend.append(item("night", ui("Nacht", "Night")));
+    if (hasBand) legend.append(item("baseline", baselineLabel));
+    if (weeklyHrv.some(Number.isFinite)) {
+      const key = document.createElement("div");
+      key.className = "hrv-legend";
+      if (overlays.length) key.append(ui("7 dagen", "7 days"));
+      if (hasBand) key.append(item("inside", insideLabel), item("outside", outsideLabel));
+      if (weeklyHrv.some((value, i) => value !== null && !hrvBand[i])) {
+        key.append(item("unknown", ui("Zonder basislijn", "No baseline")));
+      }
+      legend.append(key);
+    }
+    chart.append(legend);
+  }
   const group = linkedHealthCharts.get(chart.closest("[data-linked-health-charts]"));
   const weekReading = chart.querySelector(".week-reading");
   const indices = group?.indices ?? points.flatMap((value, index) =>
@@ -1281,6 +1314,11 @@ for (const [chart, data] of healthCharts) {
     overlays.forEach((series, overlay) => {
       if (series[index] !== null) values.push(`${overlayLabels[overlay]}: ${readingLabel(series[index])}`);
     });
+    if (hrvBand?.[index]) {
+      const [lower, upper] = hrvBand[index];
+      values.push(baselineLabel + ": " + number.format(lower) + "–" + readingLabel(upper));
+      if (weeklyHrv[index] !== null) values.push(hrvState(index) === "inside" ? insideLabel : outsideLabel);
+    }
     const coverage = coverageLabel(index);
     if (coverage) values.push(coverage);
     if (incomplete.includes(index)) values.push(ui("Onvolledig", "Partial"));
@@ -1412,7 +1450,7 @@ for (const [chart, data] of healthCharts) {
     const color = chartColor("line");
     const drawOverlays = () => overlays.forEach((values, index) =>
       plotSeries(values, overlayColors[index], index !== 0 && !scatter, false));
-    if (!scatter) drawOverlays();
+    if (!scatter && !hrvBand) drawOverlays();
     if (stacks.length) {
       const barWidth = Math.max(2, Math.min(20, (right - left) / points.length * 0.7));
       const colors = Array.from({length: stackLabels?.length ?? 4}, (_, i) => stackColor(i));
@@ -1425,6 +1463,37 @@ for (const [chart, data] of healthCharts) {
           context.fillRect(x(index) - barWidth / 2, y(total + value), barWidth, y(total) - y(total + value));
           total += value;
         });
+      });
+    } else if (hrvBand) {
+      // Draw each contiguous range separately, including isolated days.
+      context.fillStyle = withAlpha(chartColor("marker"), 0.46);
+      for (let first = 0; first < hrvBand.length; first++) {
+        if (!hrvBand[first]) continue;
+        let last = first;
+        while (hrvBand[last + 1]) last++;
+        const startX = Math.max(left, x(first - 0.5));
+        const endX = Math.min(right, x(last + 0.5));
+        context.beginPath();
+        context.moveTo(startX, y(hrvBand[first][1]));
+        for (let i = first; i <= last; i++) context.lineTo(x(i), y(hrvBand[i][1]));
+        context.lineTo(endX, y(hrvBand[last][1]));
+        context.lineTo(endX, y(hrvBand[last][0]));
+        for (let i = last; i >= first; i--) context.lineTo(x(i), y(hrvBand[i][0]));
+        context.lineTo(startX, y(hrvBand[first][0]));
+        context.fill();
+        first = last;
+      }
+      if (overlays.length) plotSeries(points, chartColor("track-4"), false, false);
+      const radius = Math.max(1.4, Math.min(5, (right - left) / steps * 0.35));
+      const colors = {inside: color, outside: chartColor("hrv-outside"), unknown: chartColor("text")};
+      weeklyHrv.forEach((value, index) => {
+        if (value === null) return;
+        const state = hrvState(index);
+        context.fillStyle = colors[state];
+        context.beginPath();
+        if (state === "outside") context.rect(x(index) - radius, y(value) - radius, 2 * radius, 2 * radius);
+        else context.arc(x(index), y(value), radius, 0, Math.PI * 2);
+        context.fill();
       });
     } else {
       plotSeries(points, color, false, scatter, !scatter, !scatter);
@@ -1485,7 +1554,7 @@ for (const [chart, data] of healthCharts) {
       return;
     }
     const x = plot.x(selected);
-    const dots = stacks.length ? [] : [
+    const dots = stacks.length || hrvBand ? [] : [
       ...overlays.flatMap((series, index) =>
         series[selected] === null ? [] : [[plot.y(series[selected]), plot.overlayColors[index]]]),
       ...(points[selected] === null ? [] : [[plot.y(points[selected]), plot.color]]),

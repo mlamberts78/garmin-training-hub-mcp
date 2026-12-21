@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from test_dashboard import configure, request
 
+from garmin_run_analyzer.dashboard import history_chart_data
 from garmin_run_analyzer.garmin import Activity, Run
 from garmin_run_analyzer.store import open_store
 from garmin_run_analyzer.web_components import (
@@ -635,3 +636,25 @@ def test_cycling_filters_group_virtual_and_indoor_rides(tmp_path, monkeypatch):
             chart = json.loads(unescape(re.search(r'data-health-chart="([^"]+)"', home)[1]))
             assert chart["points"][-1] == sum(ids)
             assert {int(ident) for ident in re.findall(r'href="/activities/(\d+)"', listing)} == ids
+
+
+def test_hrv_band_uses_paired_garmin_limits_and_preserves_nightly_readings():
+    low, high = "hrv_baseline_balanced_low", "hrv_baseline_balanced_high"
+    weekly = "hrv_7_day_average"
+    nightly = "hrv_nightly_average"
+    history = {
+        date(2026, 12, 1): {nightly: 22, weekly: 35, low: 35, high: 45},
+        date(2026, 12, 2): {nightly: 55, weekly: 34, low: 37, high: 47},
+        date(2026, 12, 7): {weekly: 39, low: 36},
+        date(2026, 12, 8): {weekly: 38, high: 46},
+        date(2026, 12, 9): {weekly: 37, low: 48, high: 35},
+    }
+    daily = history_chart_data(history, nightly, "day", str)
+    assert daily["points"] == [22, 55, None, None, None]
+    assert daily["overlays"] == [[35, 34, 39, 38, 37]]
+    assert daily["hrvBand"] == [(35, 45), (37, 47), None, None, None]
+    grouped = history_chart_data(history, weekly, "week", str)
+    assert grouped["points"] == [34.5, 38]
+    assert grouped["hrvBand"] == [(36, 46), None]
+    assert "overlays" not in grouped
+    assert "hrvBand" not in history_chart_data(history, "steps", "day", str)

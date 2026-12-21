@@ -374,6 +374,15 @@ button.vo2-profile-link:hover { background: none; }
 .chart h3 { font-size: 0.95rem; margin-block: 0.8rem 0.25rem; }
 .chart-note { margin-block: 0.2rem 0.7rem; font-size: 0.875rem; }
 .chart-frame { position: relative; }
+:root { --chart-hrv-outside: var(--orange); }
+.hrv-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; font-size: .8rem; color: var(--chart-text); }
+.hrv-legend span { display: inline-flex; align-items: center; gap: .3rem; }
+.hrv-legend span::before { content: ""; width: .68rem; height: .68rem; background: var(--chart-marker); }
+.hrv-legend .inside::before { background: var(--chart-line); border-radius: 50%; }
+.hrv-legend .outside::before { background: var(--chart-hrv-outside); }
+.hrv-legend .unknown::before { background: var(--chart-text); border-radius: 50%; }
+.hrv-legend .baseline::before { opacity: .46; width: 1rem; }
+.hrv-legend .night::before { height: 2px; width: 1rem; background: var(--chart-track-4); }
 .chart canvas { display: block; height: 9rem; width: 100%; touch-action: pan-y; }
 /* Sliding a finger over a chart selects readings without selecting text or opening a callout. */
 canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }

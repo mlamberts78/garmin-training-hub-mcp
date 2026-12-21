@@ -966,13 +966,52 @@ def history_chart_data(
     buckets, points, counts = resample(days, values, resolution, "mean")
     if resolution != "day":
         points = [round(value, 2) if value is not None else None for value in points]
-    return {
+    data: dict[str, Any] = {
         "points": points,
         "start": buckets[0].isoformat(),
         "end": days[-1].isoformat(),
         "links": [link(day) for day in buckets],
         **history_axis(buckets, resolution, counts),
     }
+    if key in {"hrv_nightly_average", "hrv_7_day_average"}:
+        weekly = "hrv_7_day_average"
+        averages = points
+        if key != weekly:
+            _, averages, _ = resample(
+                days, [row.get(weekly) for row in history.values()], resolution, "mean"
+            )
+            averages = [round(value, 2) if value is not None else None for value in averages]
+        band = hrv_band(history, resolution, buckets)
+        if any(band) or any(value is not None for value in averages):
+            data["hrvBand"] = band
+            if key != weekly:
+                data["overlays"] = [averages]
+                data["overlayLabels"] = ["7-daags HRV-gemiddelde"]
+    return data
+
+
+def hrv_band(
+    history: dict[date, dict[str, Any]], resolution: str, buckets: Sequence[date]
+) -> list[tuple[float, float] | None]:
+    """Compare bucket means only when every contributing HRV average has paired limits."""
+    ranges: dict[date, list[tuple[float, float]]] = {}
+    incomplete = set()
+    for day, row in history.items():
+        bucket = bucket_start(day, resolution)
+        low = row.get("hrv_baseline_balanced_low")
+        high = row.get("hrv_baseline_balanced_high")
+        if resolution != "day" and row.get("hrv_7_day_average") is None:
+            continue
+        if low is not None and high is not None and low <= high:
+            ranges.setdefault(bucket, []).append((low, high))
+        else:
+            incomplete.add(bucket)
+    return [
+        (round(mean(low for low, _ in pairs), 2), round(mean(high for _, high in pairs), 2))
+        if bucket not in incomplete and (pairs := ranges.get(bucket))
+        else None
+        for bucket in buckets
+    ]
 
 
 def bucket_history(
@@ -1107,18 +1146,6 @@ def health_metric_detail(
     points = data["points"]
     chart = ""
     if any(point is not None for point in points):
-        if metric == "hrv_nightly_average":
-            data["overlays"] = [
-                history_chart_data(history, key, resolution, link)["points"]
-                if resolution != "day"
-                else [row.get(key) for row in history.values()]
-                for key in (
-                    "hrv_7_day_average",
-                    "hrv_baseline_balanced_low",
-                    "hrv_baseline_balanced_high",
-                )
-            ]
-            data["overlayLabels"] = ["7-daags HRV-gemiddelde", "Ondergrens", "Bovengrens"]
         chart = health_chart(label, unit, data)
     summary = ""
     if metric == "steps" and len(history) > 1:
