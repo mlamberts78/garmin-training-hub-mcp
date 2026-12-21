@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import threading
 from bisect import bisect_left
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from http import HTTPStatus
@@ -191,7 +191,7 @@ from .workout_service import WorkoutManager
 LOG = logging.getLogger(__name__)
 PAGE_SIZES = (15, 30, 60)
 DATA_FILTERS = {
-    "all": "Alle activiteiten",
+    "all": "Alles",
     "full": "Volledig",
     "summary": "Alleen samenvatting",
     "partial": "Gedeeltelijk",
@@ -608,14 +608,7 @@ def overview(
     zone = ZoneInfo(config.timezone)
     sports = sports or {}
     types = sports.get(sport, ())
-    type_field = ""
-    if len(types) > 1:
-        kind = kind if kind in types else ""
-        options = select_options(
-            [("", "Alle typen"), *((key, sport_label(key)) for key in types)], kind
-        )
-        type_field = f'<label>Activiteitstype <select name="type">{options}</select></label>'
-    else:
+    if len(types) < 2 or kind not in types:
         kind = ""
     runs = []
     analysis_ids: set[int] = set()
@@ -697,8 +690,8 @@ def overview(
         f"""<div class="heading"><h1>Activiteiten</h1><a class="button secondary" href="/activities?page={page}&amp;{view}">Vernieuwen</a></div>
 {message}
 <section class="panel activity"><div class="heading"><h2>Recente activiteiten</h2>
-<form class="controls activity-filters" method="get" action="/activities" data-autosubmit>{sport_select(sports, sport)}{type_field}<label>Gegevens <select name="quality">{quality_options}</select></label>
-<label>Rijen <select name="size">{size_options}</select></label><button class="secondary" type="submit">Toepassen</button></form></div>
+<form class="controls activity-filters" method="get" action="/activities" data-autosubmit>{sport_filters(sports, sport, types, kind)}<label>Gegevens <select name="quality">{quality_options}</select></label>
+<label>Rijen <select name="size">{size_options}</select></label><noscript><button class="secondary" type="submit">Toepassen</button></noscript></form></div>
 {recent}{pagination}<p class="muted"><a href="/status#garmin-imports">Geschiedenis importeren en analysevoortgang</a></p></section>""",
     )
 
@@ -2127,11 +2120,37 @@ def history_sports(config: Config) -> dict[str, tuple[str, ...]]:
     return {key: tuple(sorted(kinds[key])) for key in ordered}
 
 
-def sport_select(sports: dict[str, tuple[str, ...]], selected: str) -> str:
-    if len(sports) < 2 and not selected:
+# The sport is already visible next to this selector.
+TYPE_LABELS = {
+    "treadmill_running": "Loopband",
+    "road_running": "Weg",
+    "track_running": "Atletiekbaan",
+    "indoor_track_running": "Indoorbaan",
+    "virtual_run": "Virtueel",
+    "virtual_ride": "Virtueel",
+    "indoor_walking": "Binnen",
+    "indoor_cycling": "Binnen",
+    "indoor_rowing": "Binnen",
+    "outdoor_rowing": "Buiten",
+    "open_water_swimming": "Open water",
+    "lap_swimming": "Zwembad",
+}
+
+
+def sport_filters(
+    sports: Collection[str], sport: str, types: Sequence[str] = (), kind: str = ""
+) -> str:
+    if not sports:
         return ""
     choices = (("", "Alle sporten"), *((key, sport_label(key)) for key in sports))
-    return f'<label>Sport <select name="sport">{select_options(choices, selected)}</select></label>'
+    fields = f'<label><span>Sport</span><select name="sport">{select_options(choices, sport)}</select></label>'
+    if len(types) > 1:
+        choices = (
+            ("", "Alle typen"),
+            *((key, TYPE_LABELS.get(key) or sport_label(key)) for key in types),
+        )
+        fields += f'<label><span>Activiteitstype</span><select name="type">{select_options(choices, kind)}</select></label>'
+    return fields
 
 
 def relevant_columns(
@@ -3457,25 +3476,11 @@ def athlete_dashboard(
         else sport_charts(filtered, now, sport=sport, coverage=coverage)
     )
 
-    def choices(keys: list[str], selected: str, *, variants: bool = False) -> str:
-        if not keys:
-            return ""
-        links = []
-        for key in ["", *keys]:
-            params = {"sport": sport, "type": key} if variants else {"sport": key}
-            query = urlencode({name: value for name, value in params.items() if value})
-            url = f"/?{query}" if query else "/"
-            current = ' aria-current="page"' if key == selected else ""
-            label = sport_label(key) if key else ("Alle typen" if variants else "Alle sporten")
-            links.append(
-                f'<a class="period-chip" href="{text(url)}#development"{current}>{text(label)}</a>'
-            )
-        title = "Activiteitstype" if variants else "Sport"
-        return f'<nav class="sport-switch" aria-label="{title}">{"".join(links)}</nav>'
-
-    switch = choices(available, sport)
-    if len(kinds) > 1:
-        switch += choices(kinds, kind, variants=True)
+    switch = ""
+    if available:
+        switch = f"""<form class="sport-filters" method="get" action="/#development" data-autosubmit>
+{sport_filters(available, sport, kinds, kind)}
+<noscript><button type="submit">Toepassen</button></noscript></form>"""
     target = "/performance"
     if sport:
         target += "?" + urlencode({"sport": sport})
@@ -3524,7 +3529,7 @@ def athlete_dashboard(
 <section class="panel athlete-recovery"><div class="heading"><h2>Herstel</h2><a href="/health">Naar gezondheid</a></div>{recovery_overview(daily, today, show_trends=True, compact=True)}</section>
 {week_view}</div>
 <section class="panel development"><div id="development" class="heading"><h2>Trainingsontwikkeling <span class="muted">· afgelopen 12 weken</span></h2>
-<a href="{text(target)}">Naar prestaties</a></div>{switch}{development}</section>
+{switch}<a href="{text(target)}">Naar prestaties</a></div>{development}</section>
 {fitness_row}{upcoming}{updates}{events_view}""",
     )
 
@@ -4835,7 +4840,9 @@ def period_detail(
         today,
         (start, end),
         filters={"sport": sport},
-        fields={"sport": sport_select(sports or {}, sport)},
+        fields={
+            "sport": sport_filters(sports or {}, sport) if sport or len(sports or {}) > 1 else ""
+        },
         actions=f'<a href="{text(comparison_url(period, selected))}">Periodes vergelijken</a>',
         choices=HISTORY_PERIODS,
         coverage=coverage,

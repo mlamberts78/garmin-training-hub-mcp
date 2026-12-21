@@ -438,7 +438,7 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .period-navigation { gap: .4rem; }
 .period-current { padding-inline: .35rem; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .period-picker-actions { font-size: .9rem; }
-.range-picker { display: grid; gap: .85rem; padding: 1.1rem 1.25rem; }
+.range-picker { display: grid; gap: .6rem; padding: .8rem 1rem; }
 .period-heading { margin: 0; color: var(--muted); font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .period-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
 .period-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 3.4rem; min-height: 2.75rem; padding: .4rem .9rem; color: var(--ink); background: var(--panel); border: 1px solid var(--border); border-radius: .5rem; font-weight: 650; text-decoration: none; }
@@ -449,10 +449,10 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .period-calendar .period-chip { min-height: 2.3rem; min-width: 0; padding: .25rem .75rem; font-size: .92rem; }
 .period-steps { display: inline-flex; flex-wrap: wrap; gap: .4rem; }
 .period-steps .button, .period-steps button { min-height: 2.3rem; padding-block: .25rem; }
-.period-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem 1rem; }
-.period-form label { display: grid; flex: 1 1 13rem; gap: .35rem; color: var(--muted); font-size: .92rem; }
-.period-form input[type="date"], .period-form select { width: 100%; min-height: 3.4rem; margin: 0; padding: .5rem .75rem; font-size: 1.15rem; }
-.period-form button { min-height: 3.4rem; padding-inline: 1.5rem; font-size: 1.1rem; }
+.period-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem .75rem; }
+.period-form label { display: grid; flex: 1 1 11rem; min-width: 0; gap: .2rem; color: var(--muted); font-size: .85rem; }
+.period-form input[type="date"], .period-form select { width: 100%; min-height: 2.6rem; margin: 0; padding: .35rem .5rem; font-size: 1rem; }
+.period-form button { min-height: 2.6rem; padding-inline: 1rem; font-size: 1rem; }
 .period-summary { margin: 0; padding-top: .85rem; border-top: 1px solid var(--border); font-size: 1.05rem; }
 .range-picker .period-picker-actions { margin-top: -.4rem; }
 .period-coverage { margin: -.4rem 0 0; }
@@ -515,23 +515,36 @@ select, input[type="date"] { min-height: 2.6rem; margin-inline-start: 0.2rem; pa
 .health-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 0.75rem; margin-bottom: 0.8rem; }
 .health-charts:empty { display: none; }
 .development .health-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1.5rem; margin-bottom: 0; }
-.development .heading { margin-bottom: .35rem; }
+.development .heading { margin-bottom: .25rem; gap: .4rem .8rem; scroll-margin-top: 1rem; }
 .development .heading h2 { margin: 0; }
-.development .heading span { font-size: .9rem; font-weight: 400; }
+.development .heading h2 span { font-size: .9rem; font-weight: 400; }
 .development .chart-expand { justify-content: center; }
 .development .chart h3 { margin-top: .65rem; }
 .development .chart h3 .muted { font-weight: 400; }
 .development .chart h3 .muted::before { content: "· "; }
 .development .chart canvas { height: 12rem; }
 .week-reading { display: block; min-height: 2.8em; white-space: pre-line; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.4; }
-.development .sport-switch { display: flex; flex-wrap: wrap; gap: .3rem; }
-.development .sport-switch a { min-width: 0; padding: .35rem .6rem; font-size: .9rem; }
+.sport-filters { display: flex; flex-wrap: wrap; gap: .4rem; margin-inline-start: auto; }
+.sport-filters label { min-width: 0; }
+.sport-filters label > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.sport-filters select, .activity-filters select { min-width: 0; max-width: 16rem; margin: 0; min-height: 2.35rem; padding: .3rem .5rem; color: var(--ink); font-size: .95rem; }
+.activity-filters { gap: .45rem; }
+.activity-filters label { display: grid; min-width: 0; gap: .15rem; font-size: .82rem; }
+@media (max-width: 60rem) {
+  .sport-filters { order: 1; width: 100%; }
+  .sport-filters label { flex: 1 1 0; }
+  .sport-filters select, .activity-filters select { width: 100%; max-width: none; min-height: 2.75rem; font-size: 16px; }
+}
 .sport-share { display: inline-flex; align-items: center; gap: .25rem; margin-right: .65rem; }
 .sport-share::before { content: ""; width: .55rem; height: .55rem; border-radius: 2px; background: var(--share-color); }
-.development .sport-switch + .sport-switch { margin-top: .3rem; }
 .week-reading::first-line { color: var(--muted); font-weight: 400; }
 .week-reading + .chart-frame .chart-cursor > span { width: 12px; height: 12px; }
 @media (max-width: 42rem) {
+  .development .heading { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
+  .development .heading h2 { line-height: 1.3; }
+  .development .heading h2 span { display: block; }
+  .development .heading > a { justify-self: end; text-align: right; }
+  .sport-filters { grid-column: 1 / -1; }
   .development .health-charts { grid-template-columns: minmax(0, 1fr); }
   .development .chart canvas { height: 11rem; }
 }
@@ -1023,10 +1036,10 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   .activity-rows .analysis-link { position: relative; z-index: 1; }
   .activity-rows tr::after { content: "›"; position: absolute; top: 50%; right: .35rem; transform: translateY(-50%); color: var(--quiet); font-size: 1.25rem; }
   .activity > .heading { align-items: stretch; }
-  .activity-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); width: 100%; gap: .5rem; }
-  .activity-filters label { display: grid; gap: .15rem; font-size: .78rem; }
-  .activity-filters select { width: 100%; margin: 0; }
-  .activity-filters > button[type="submit"] { display: none; }
+  .activity-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: .4rem; }
+  @media (min-width: 24rem) {
+    .activity-filters:has(label:nth-of-type(3):last-of-type) { grid-template-columns: 1fr 1fr 4rem; }
+  }
   /* Detail pages keep secondary page actions in a compact row. */
   .heading > .form-actions { flex-wrap: nowrap; width: 100%; margin-top: .25rem; overflow-x: auto; scrollbar-width: none; }
   .heading > .form-actions::-webkit-scrollbar { display: none; }
@@ -1090,6 +1103,7 @@ button:disabled { opacity: 0.6; cursor: default; filter: none; }
   #health-sync summary { font-size: .9rem; }
   /* The narrowest phones show two readings per row so numbers never break. */
   @media (max-width: 22.5rem) {
+  .development .heading h2 { font-size: 1rem; }
     .kpi-strip dd, .fitness-kpis dd { font-size: 1.2rem; }
     .mobile-nav :is(a, button) { padding-inline: 0; letter-spacing: -.03em; }
   }

@@ -138,11 +138,16 @@ for (const toggle of document.querySelectorAll(".period-toggle")) {
     picker.toggleAttribute("data-expanded", open);
   });
 }
-// Filters apply immediately while the "Tonen" button is hidden, as on phones.
+// Standalone filters and collapsed period pickers apply changes immediately.
 for (const select of document.querySelectorAll(".period-form select, form[data-autosubmit] select")) {
   select.addEventListener("change", () => {
-    const button = select.form.querySelector("button[type=submit]");
-    if (button && !button.getClientRects().length) select.form.requestSubmit();
+    const form = select.form;
+    const type = form.querySelector('select[name="type"]');
+    if (select.name === "sport" && type) type.value = "";
+    const button = form.querySelector("button[type=submit]");
+    if (form.hasAttribute("data-autosubmit") || (button && !button.getClientRects().length)) {
+      form.requestSubmit();
+    }
   });
 }
 

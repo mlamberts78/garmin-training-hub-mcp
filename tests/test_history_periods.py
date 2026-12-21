@@ -483,8 +483,11 @@ def test_dashboard_multisport_selection_and_weekly_measurements(tmp_path, monkey
 
     with configure(tmp_path, monkeypatch) as server:
         page = request(server, "/?lang=en")[2]
-        assert "/?sport=running#development" not in page
-        assert "/?sport=cycling#development" in page and "/?sport=rowing#development" in page
+        assert '<option value="running"' not in page
+        assert 'action="/#development" data-autosubmit' in page
+        assert '<option value="cycling">Cycling</option>' in page
+        assert '<option value="rowing">Rowing</option>' in page
+        assert 'name="type"' not in page
         assert 'type="date"' not in page
         all_sports = charts(page)
         assert list(all_sports) == ["time", "load", "days", "split"]
@@ -545,9 +548,9 @@ def test_dashboard_discovers_walking_variants_and_unlisted_activity_types(tmp_pa
 
     with configure(tmp_path, monkeypatch) as server:
         page = request(server, "/")[2]
-        assert "/?sport=walking#development" in page
-        assert "/?sport=new_sport#development" in page
-        assert "/?sport=running#development" not in page
+        assert '<option value="walking">Wandelen</option>' in page
+        assert '<option value="new_sport">New sport</option>' in page
+        assert '<option value="running"' not in page
         assert "<dt>Wandelen</dt>" in page
         split = json.loads(unescape(re.findall(r'data-health-chart="([^"]+)"', page)[3]))
         assert dict(zip(split["stackLabels"], split["stacks"][-1], strict=True)) == {
@@ -561,9 +564,13 @@ def test_dashboard_discovers_walking_variants_and_unlisted_activity_types(tmp_pa
         assert charts(page)["time"] == 3.5
         walking = request(server, "/?sport=walking")[2]
         assert 'href="/performance?sport=walking"' in walking
-        assert 'href="/?sport=walking&amp;type=indoor_walking#development"' in walking
+        assert '<option value="walking" selected>Wandelen</option>' in walking
+        assert 'name="type"' in walking
+        assert '<option value="indoor_walking">Binnen</option>' in walking
+        indoor = request(server, "/?sport=walking&type=indoor_walking")[2]
+        assert '<option value="indoor_walking" selected>' in indoor
         assert charts(walking) == {"distance": 3, "time": 1, "days": 1, "load": None}
-        assert charts(request(server, "/?sport=walking&type=indoor_walking")[2])["distance"] == 2
+        assert charts(indoor)["distance"] == 2
         assert charts(request(server, "/?sport=walking&type=yoga")[2])["distance"] == 3
         strength = request(server, "/?sport=strength_training&lang=en")[2]
         assert charts(strength) == {"sessions": 1, "time": 0.5, "days": 1, "load": None}
