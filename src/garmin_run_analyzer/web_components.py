@@ -494,7 +494,7 @@ def range_picker(
     actions: str,
     coverage: date | None,
 ) -> str:
-    """Range shortcuts, a calendar row with navigation and an inclusive start and end date."""
+    """Shared history shortcuts, calendar menu and whole-period navigation."""
     start, stop = bounds
     last = min(stop - timedelta(days=1), today)
     # Legacy day spans map to their shortcut; other unlisted spans count as a custom range.
@@ -521,35 +521,52 @@ def range_picker(
         chip(key, label, url(key, last, start) if key == "custom" else url(key, selected))
         for key, label in RANGE_CHIPS
     )
-    # Phones show the common ranges; "Meer" reveals the other periods, the calendar and dates.
-    # The toggle names a selected period that is not one of the common ranges.
-    names = {**dict(RANGE_CHIPS), **PERIOD_CHOICES}
-    other = current not in QUICK_RANGES
+    other = current not in QUICK_RANGES and current not in CALENDAR_PERIODS
     description = f"Meer perioden ({HISTORY_PERIODS[str(current)]})" if other else "Meer perioden"
     toggle = (
         '<button type="button" class="period-chip period-toggle" aria-expanded="false" '
         f'aria-controls="period-picker" aria-label="{description}"'
-        f"{' data-selected' if other else ''}>{names[str(current)] if other else 'Meer'}"
+        f"{' data-selected' if other else ''}>{dict(RANGE_CHIPS)[str(current)] if other else 'Meer'}"
         '<span class="period-toggle-mark" aria-hidden="true">▾</span></button>'
     )
     calendar = "".join(
         chip(key, PERIOD_CHOICES[key], url(key, selected)) for key in CALENDAR_PERIODS
     )
+    calendar_label = PERIOD_CHOICES[str(current)] if current in CALENDAR_PERIODS else "Kalender"
     navigation = ""
-    if current in CALENDAR_PERIODS:
+    if current != "all":
+        length = stop - start
         previous = start - timedelta(days=1) if start > date.min else None
-        later = min(stop, today) if stop <= today else None
+        if current in CALENDAR_PERIODS:
+            later = stop
+        elif current in ROLLING_MONTHS:
+            months = ROLLING_MONTHS[str(current)]
+            later = shift_months(last, months)
+            # Restore month ends after a shorter month, including leap years.
+            if last.day == monthrange(last.year, last.month)[1]:
+                later = later.replace(day=monthrange(later.year, later.month)[1])
+        else:
+            later = last + length
 
-        def step(label: str, day: date | None, available: bool) -> str:
-            if not available:
+        def step(label: str, day: date | None, *, reset: bool = False) -> str:
+            first = None
+            if current == "custom" and day:
+                if day.toordinal() < length.days:
+                    day = None
+                else:
+                    first = day - timedelta(days=length.days - 1)
+            if day is None or day > today:
                 return f'<button type="button" class="secondary" disabled>{label}</button>'
-            return f'<a class="button secondary" href="{url(str(current), day)}">{label}</a>'
+            target = None if reset and first is None else day
+            return (
+                f'<a class="button secondary" href="{url(str(current), target, first)}">{label}</a>'
+            )
 
         navigation = (
             '<span class="period-steps">'
-            + step("Vorige", previous, previous is not None)
-            + step("Volgende", later, later is not None)
-            + step("Vandaag", None, True)
+            + step("Vorige", previous)
+            + step("Volgende", later)
+            + step("Vandaag", today, reset=True)
             + "</span>"
         )
     hidden = "".join(
@@ -566,24 +583,29 @@ def range_picker(
         else display_range(start, stop - timedelta(days=1))
     )
     count = "1 dag" if days == 1 else f"{format_number(days)} dagen"
-    notes = f'<div class="period-picker-actions">{actions}</div>' if actions else ""
+    notes = ""
     if coverage is not None and start < coverage:
-        notes += (
-            '<p class="muted chart-note period-coverage">Opgeslagen gegevens beginnen op '
-            f"{display_date(coverage)}.</p>"
+        notes = (
+            '<span class="muted period-coverage">Opgeslagen gegevens beginnen op '
+            f"{display_date(coverage)}.</span>"
         )
-    maximum = today.isoformat()
-    # Phones show the date fields only for a custom range; the shortcuts cover the other periods.
+    if actions or notes:
+        menu_label = "Acties" if actions else "Meer"
+        actions = f'<details class="planner-views period-actions"><summary>{menu_label}</summary><nav aria-label="{menu_label}">{actions}{notes}</nav></details>'
     custom = " data-custom" if current == "custom" else ""
+    maximum = today.isoformat()
+    dates = f'<input type="hidden" name="date" value="{selected.isoformat()}">'
+    if custom:
+        dates = f"""<label class="period-date">Vanaf <input type="date" name="from" value="{start.isoformat()}" max="{maximum}" required></label>
+<label class="period-date">Tot en met <input type="date" name="date" value="{last.isoformat()}" max="{maximum}" required></label>
+<button type="submit">Tonen</button>"""
     return f"""<section class="panel period-picker range-picker" id="period-picker" aria-labelledby="period-picker-title"{custom}>
-<h2 id="period-picker-title" class="period-heading">Gekozen periode</h2>
-<nav class="period-chips" aria-label="Periode">{ranges}{toggle}</nav>
-<div class="period-calendar"><span class="muted period-extra">Kalender</span><nav class="period-chips period-extra" aria-label="Kalenderperiode">{calendar}</nav>{navigation}</div>
-<form class="period-form" action="{text(path)}"><input type="hidden" name="period" value="{text(current)}">{hidden}
-<label class="period-date">Vanaf <input type="date" name="from" value="{start.isoformat()}" max="{maximum}" required></label>
-<label class="period-date">Tot en met <input type="date" name="date" value="{last.isoformat()}" max="{maximum}" required></label>{"".join(fields.values())}
-<button type="submit">Tonen</button></form>
-<p class="period-summary"><strong><span>{label}</span> · <span>{count}</span></strong></p>{notes}</section>"""
+<h2 id="period-picker-title" class="visually-hidden">Gekozen periode</h2>
+<div class="period-row"><nav class="period-chips" aria-label="Periode">{ranges}{toggle}</nav>
+<details class="planner-views period-calendar"><summary>{calendar_label}</summary><nav aria-label="Kalenderperiode">{calendar}</nav></details>{navigation}</div>
+<div class="period-row"><p class="period-summary"><span>{label}</span> · <span>{count}</span></p>
+<form class="period-form" action="{text(path)}"><input type="hidden" name="period" value="{text(current)}">{hidden}{dates}{"".join(fields.values())}</form>
+{actions}</div></section>"""
 
 
 def form_period(period: str, day: date, value: str, earliest: date | None = None) -> str:

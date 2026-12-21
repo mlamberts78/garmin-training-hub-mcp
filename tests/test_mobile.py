@@ -85,11 +85,11 @@ def test_phone_period_picker_shows_common_ranges_and_reveals_the_others():
             rf'class="period-chip period-extra" href="[^"]+" aria-label="[^"]+">{label}<', chips
         )
     assert 'class="period-chip period-extra period-custom"' in chips
-    # The toggle controls the picker and starts closed; the calendar choices are extra.
+    # The toggle controls the picker and starts closed; the calendar has its own menu.
     assert 'class="period-chip period-toggle" aria-expanded="false"' in chips
     assert 'aria-controls="period-picker" aria-label="Meer perioden">Meer' in chips
     assert 'id="period-picker"' in page and "data-expanded" not in page
-    assert '<nav class="period-chips period-extra" aria-label="Kalenderperiode">' in page
+    assert '<summary>Kalender</summary><nav aria-label="Kalenderperiode">' in page
     # Every existing period remains available as a link with its full name.
     for key, name in HISTORY_PERIODS.items():
         assert f'aria-label="{name}"' in page, key
@@ -99,7 +99,7 @@ def test_phone_period_toggle_names_a_selected_period_that_is_not_a_common_range(
     three_years = picker("years3")
     assert 'aria-label="Meer perioden (Laatste 3 jaar)" data-selected>3 j' in three_years
     week = picker("week")
-    assert 'aria-label="Meer perioden (Week)" data-selected>Week' in week
+    assert "<summary>Week</summary>" in week and "data-selected" not in week
     assert 'class="period-steps"' in week  # Calendar navigation stays reachable.
     custom = picker("custom", first=TODAY - timedelta(days=40))
     assert "data-selected>Aangepast" in custom and " data-custom>" in custom

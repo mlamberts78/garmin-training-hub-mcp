@@ -15,10 +15,12 @@ from garmin_run_analyzer.dashboard import history_chart_data
 from garmin_run_analyzer.garmin import Activity, Run
 from garmin_run_analyzer.store import open_store
 from garmin_run_analyzer.web_components import (
+    HISTORY_PERIODS,
     chart_resolution,
     custom_start,
     period_bounds,
     period_label,
+    period_picker,
     resample,
     shift_months,
 )
@@ -658,3 +660,64 @@ def test_hrv_band_uses_paired_garmin_limits_and_preserves_nightly_readings():
     assert grouped["hrvBand"] == [(36, 46), None]
     assert "overlays" not in grouped
     assert "hrvBand" not in history_chart_data(history, "steps", "day", str)
+
+
+@pytest.mark.parametrize(
+    ("period", "previous", "later"),
+    [
+        ("rolling7", "2024-02-22", "2024-03-07"),
+        ("rolling30", "2024-01-30", "2024-03-30"),
+        ("rolling90", "2023-12-01", "2024-05-29"),
+        ("months6", "2023-08-29", "2024-08-31"),
+        ("months12", "2023-02-28", "2025-02-28"),
+        ("years2", "2022-02-28", "2026-02-28"),
+        ("years3", "2021-02-28", "2027-02-28"),
+    ],
+)
+def test_history_navigation_steps_whole_ranges_and_preserves_filters(period, previous, later):
+    day = date(2024, 2, 29)
+
+    def render(today):
+        return period_picker(
+            "/performance",
+            period,
+            day,
+            today,
+            period_bounds(period, day),
+            filters={"sport": "cycling", "surface": "indoor"},
+            choices=HISTORY_PERIODS,
+        )
+
+    next_end = date.fromisoformat(later)
+    page = render(next_end)
+    suffix = f"period={period}&amp;sport=cycling&amp;surface=indoor"
+    assert f'?date={previous}&amp;{suffix}">Vorige' in page
+    assert f'?date={later}&amp;{suffix}">Volgende' in page
+    assert f'?{suffix}">Vandaag' in page
+    assert 'type="date"' not in page and ">Tonen</button>" not in page
+    assert "disabled>Volgende</button>" in render(next_end - timedelta(days=1))
+
+
+def test_custom_navigation_keeps_inclusive_length_across_months_and_today():
+    start, selected = date(2024, 2, 28), date(2024, 3, 1)
+    today = date(2024, 4, 1)
+    page = period_picker(
+        "/health",
+        "custom",
+        selected,
+        today,
+        period_bounds("custom", selected, start),
+        filters={"view": "sleep"},
+        choices=HISTORY_PERIODS,
+    )
+    assert page.count('type="date"') == 2 and ">Tonen</button>" in page
+    for label, first, last in (
+        ("Vorige", "2024-02-25", "2024-02-27"),
+        ("Volgende", "2024-03-02", "2024-03-04"),
+        ("Vandaag", "2024-03-30", "2024-04-01"),
+    ):
+        assert f'?date={last}&amp;period=custom&amp;from={first}&amp;view=sleep">{label}' in page
+    everything = period_picker(
+        "/health", "all", today, today, period_bounds("all", today, start), choices=HISTORY_PERIODS
+    )
+    assert "period-steps" not in everything and 'type="date"' not in everything

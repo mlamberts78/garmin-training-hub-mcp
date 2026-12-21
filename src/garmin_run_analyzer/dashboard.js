@@ -129,7 +129,18 @@ if (window.matchMedia("(max-width: 40rem)").matches) {
   for (const details of document.querySelectorAll("details[data-phone-closed]")) details.open = false;
 }
 
-// On phones "Meer" reveals the other periods, the calendar periods and the date fields.
+// Keep the calendar and navigation available while shortcuts are collapsed.
+for (const menu of document.querySelectorAll(".range-picker details")) {
+  document.addEventListener("click", (event) => {
+    if (!menu.contains(event.target)) menu.open = false;
+  });
+  menu.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    }
+  });
+}
 for (const toggle of document.querySelectorAll(".period-toggle")) {
   const picker = toggle.closest(".range-picker");
   toggle.addEventListener("click", () => {
@@ -145,7 +156,7 @@ for (const select of document.querySelectorAll(".period-form select, form[data-a
     const type = form.querySelector('select[name="type"]');
     if (select.name === "sport" && type) type.value = "";
     const button = form.querySelector("button[type=submit]");
-    if (form.hasAttribute("data-autosubmit") || (button && !button.getClientRects().length)) {
+    if (form.hasAttribute("data-autosubmit") || !button) {
       form.requestSubmit();
     }
   });

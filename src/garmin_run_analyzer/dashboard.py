@@ -4905,9 +4905,10 @@ def period_detail(
         if sport
         else ""
     )
+    ongoing = '<span class="muted">Lopende periode</span>' if partial else ""
     return layout(
         "Trainingsoverzicht",
-        f'<div class="heading"><div><h1>Training</h1><p class="muted"><span>{text(period_label)}</span>{f" · <span>{text(label)}</span>" if label else ""}{" · <span>Lopende periode</span>" if partial else ""}</p></div><a href="/planner">Naar agenda</a></div>{controls}'
+        f'<div class="heading"><div><h1>Training</h1><p class="muted period-title">{text(period_label)}</p>{ongoing}</div><a href="/planner">Naar agenda</a></div>{controls}'
         f"{by_sport}{volume}"
         f"{zone_summary(activities, pending, csrf, period, start, backoff, initialized, profile, partial, selected, running=running_view, refreshable=(end - start).days <= COMPARABLE_DAYS)}"
         f'{load_view}{workload}<section class="panel"><h2>Volume en regelmaat</h2>{development}</section>'
