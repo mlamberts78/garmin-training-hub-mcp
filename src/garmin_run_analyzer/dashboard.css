@@ -816,14 +816,33 @@ dd .unit { color: var(--muted); font-size: .68em; font-weight: 560; letter-spaci
 .workout-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .workout-builder input:not([type="checkbox"]), .workout-builder textarea,
 #approval input:not([type="hidden"]) { background: var(--field); color: inherit; border: 1px solid var(--border-strong); padding: .45rem; border-radius: .4rem; width: 100%; font: inherit; }
-.builder-meta, .builder-step { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .6rem; }
+.builder-meta, .builder-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .6rem; }
 .builder-step, .builder-repeat { min-width: 0; border: 1px solid var(--border); border-radius: .45rem; padding: .65rem; }
 .builder-steps { display: grid; gap: .65rem; margin-block: .65rem; }
 .builder-step select, .builder-meta select { display: block; width: 100%; margin: 0; }
 .builder-repeat > .controls input[type="number"] { width: 5rem; }
 .builder-step input { display: block; }
 .workout-builder :disabled { opacity: .6; }
-.builder-step .controls { grid-column: 1 / -1; }
+.builder-step .controls { margin-top: .65rem; }
+.builder-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; }
+.builder-fields label:has([data-target-type]) { grid-column: 1 / 3; }
+.builder-fields output { grid-column: 1 / -1; text-align: right; }
+.builder-step output { font-variant-numeric: tabular-nums; }
+.builder-step label, .builder-meta label { min-width: 0; }
+@media (min-width: 48rem) {
+  .builder-meta { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .builder-meta label:first-child, .builder-meta label:has(textarea) { grid-column: span 2; }
+}
+@media (min-width: 72rem) {
+  .builder-meta { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .builder-meta label:first-child { grid-column: span 3; }
+  .builder-meta:not(:has(input[type="date"])) label:has([data-field="purpose"]) { grid-column: span 2; }
+}
+@media (max-width: 48rem) {
+  .builder-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .builder-fields output { text-align: left; }
+  .builder-meta label:first-child { grid-column: 1 / -1; }
+}
 #approval input { width: auto; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

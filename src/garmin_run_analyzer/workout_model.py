@@ -5,7 +5,16 @@ from datetime import date
 from hashlib import sha256
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictFloat,
+    StrictInt,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from .config import AppError
 from .sports import SPORT_TYPES
@@ -73,22 +82,25 @@ class Duration(Model):
         return self
 
 
+TARGET_LIMITS = {
+    "pace": (60, 1800),
+    "heart_rate": (25, 255),
+    "power": (1, 2000),
+    "cadence": (10, 300),
+    "speed": (1, 150),
+    "rowing_pace": (45, 600),
+    "stroke_rate": (5, 80),
+}
+
+
 class Target(Model):
     type: WorkoutTarget
-    low: Annotated[int, Field(strict=True)] | str
-    high: Annotated[int, Field(strict=True)] | str
+    low: StrictInt | StrictFloat | str
+    high: StrictInt | StrictFloat | str
 
     @model_validator(mode="after")
     def check_range(self):
-        minimum, maximum = {
-            "pace": (60, 1800),
-            "heart_rate": (25, 255),
-            "power": (1, 2000),
-            "cadence": (10, 300),
-            "speed": (1, 150),
-            "rowing_pace": (45, 600),
-            "stroke_rate": (5, 80),
-        }[self.type]
+        minimum, maximum = TARGET_LIMITS[self.type]
         normalized = []
         for value in (self.low, self.high):
             if (
@@ -98,7 +110,14 @@ class Target(Model):
             ):
                 minutes, seconds = value.split(":")
                 value = int(minutes) * 60 + int(seconds)
-            if type(value) is not int or not minimum <= value <= maximum:
+            if self.type == "speed" and isinstance(value, float):
+                if round(value, 3) != value:
+                    raise ValueError("Use at most three decimal places for speed")
+                if value.is_integer():
+                    value = int(value)
+            elif type(value) is not int:
+                raise ValueError("Use whole numbers or a valid pace")
+            if not minimum <= value <= maximum:
                 raise ValueError("Use the documented units and a valid target range")
             normalized.append(value)
         self.low, self.high = normalized
@@ -471,7 +490,7 @@ def workout_summary(
 def target_speeds(target: Target | None) -> tuple[float, float] | None:
     if target is None:
         return None
-    lower, upper = int(target.low), int(target.high)
+    lower, upper = float(target.low), float(target.high)
     if target.type == "pace":
         return 1000 / upper, 1000 / lower
     if target.type == "rowing_pace":
@@ -565,18 +584,18 @@ def garmin_payload(workout: StructuredWorkout, marker: str) -> dict[str, Any]:
         order += 1
         target: IntensityTarget | None = None
         if span := step.target:
-            low, high = int(span.low), int(span.high)
-            if span.type == "pace":
-                target = PaceTarget(lower_limit=1000 / high, upper_limit=1000 / low)
-            elif span.type == "speed":
-                target = SpeedTarget(lower_limit=low / 3.6, upper_limit=high / 3.6)
+            if span.type in {"pace", "speed"}:
+                speed_range = target_speeds(span)
+                assert speed_range is not None
+                speed_factory = PaceTarget if span.type == "pace" else SpeedTarget
+                target = speed_factory(lower_limit=speed_range[0], upper_limit=speed_range[1])
             else:
                 factory = {
                     "heart_rate": CustomHeartRateTarget,
                     "power": CustomPowerTarget,
                     "cadence": CadenceTarget,
                 }[span.type]
-                target = factory(lower_limit=low, upper_limit=high)
+                target = factory(lower_limit=int(span.low), upper_limit=int(span.high))
         result = create_targeted_interval_step(step.duration.value or 0, order, target=target)
         identifier, key = {
             "warmup": (1, "warmup"),

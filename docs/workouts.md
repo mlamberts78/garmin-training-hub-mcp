@@ -60,7 +60,7 @@ The app checks local scheduling and reconciliation records and reads the next 90
 }
 ```
 
-This 49-minute workout has two recoveries. Add `scheduled_date` in `YYYY-MM-DD` format for a specific date. Use seconds for time, metres for distance, and seconds per kilometre or `m:ss` for running pace. Cycling speed targets use km/h. Rowing pace targets use seconds per 500 m. For other target units and sport-specific constraints, inspect the tool input schema. Preview with `preview_running_workout` or `garmin-run-analyzer workouts preview FILE.json` where the file is accessible to the CLI.
+This 49-minute workout has two recoveries. Add `scheduled_date` in `YYYY-MM-DD` format for a specific date. Use seconds for time, metres for distance, and seconds per kilometre or `m:ss` for running pace. Cycling speed targets use km/h with up to three decimal places. The website editor takes distances in kilometres and time in minutes and seconds. For running and walking, it can also convert km/h to pace before previewing. Rowing pace targets use seconds per 500 m. For other target units and sport-specific constraints, inspect the tool input schema. Preview with `preview_running_workout` or `garmin-run-analyzer workouts preview FILE.json` where the file is accessible to the CLI.
 
 ## MCP tools
 

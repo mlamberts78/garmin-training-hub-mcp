@@ -46,6 +46,7 @@ from .web_components import (
     display_month,
     distance,
     duration,
+    format_number,
     icon,
     kpi_strip,
     per_km,
@@ -64,6 +65,7 @@ from .workout_model import (
     GARMIN_WORKOUT_SPORTS,
     SPORT_SUBTYPES,
     SPORT_TARGETS,
+    TARGET_LIMITS,
     Repeat,
     Step,
     StructuredWorkout,
@@ -483,6 +485,12 @@ def planned_volume(totals: dict[str, Any]) -> str:
 def target_label(step: Step, *, sport: str = "running") -> str:
     if step.target is None:
         return "Vrij"
+    if step.target.type == "speed":
+        values = [
+            format_number(float(bound), 3).rstrip("0").rstrip(".,")
+            for bound in (step.target.low, step.target.high)
+        ]
+        return "–".join(dict.fromkeys(values)) + " km/h"
     low, high = int(step.target.low), int(step.target.high)
     if step.target.type == "pace":
         return per_km(low) if low == high else f"{duration(low)}–{per_km(high)}"
@@ -495,7 +503,6 @@ def target_label(step: Step, *, sport: str = "running") -> str:
         "power": "W",
         "cadence": "rpm" if sport == "cycling" else "spm",
         "stroke_rate": "slagen/min",
-        "speed": "km/u",
     }[step.target.type]
     return f"{low} {unit}" if low == high else f"{low}–{high} {unit}"
 
@@ -1755,7 +1762,7 @@ def builder(
         presets = f'<details class="panel"><summary>Start met een sjabloon</summary><nav class="tabs">{links}</nav></details>'
     content = f'''<div class="heading"><h1>{"Workout bewerken" if edit else "Workout maken"}</h1><a href="/planner">Naar agenda</a></div>{presets}{error_html}
 <noscript><p>Schakel JavaScript in om de workoutstappen te bewerken.</p></noscript>
-<form class="panel workout-builder" method="post" action="/planner/preview" data-workout-builder="{data}" data-workout-sports="{capabilities}">
+<form class="panel workout-builder" method="post" action="/planner/preview" data-workout-builder="{data}" data-workout-sports="{capabilities}" data-target-limits="{text(compact(TARGET_LIMITS))}">
 <input type="hidden" name="csrf" value="{text(csrf)}"><input type="hidden" name="workout" value="">
 <input type="hidden" name="edit" value="{edit or ""}">
 <div class="builder-meta"><label>Naam <input data-field="name" required maxlength="80"></label>
@@ -1771,13 +1778,14 @@ def builder(
 <div class="builder-steps" data-steps></div>
 <p class="muted" data-local-workout hidden>Alleen lokaal</p>
 <button type="submit">Voorbeeld bekijken</button>
-<template data-step-template><fieldset class="builder-step"><legend>Stap</legend>
+<template data-step-template><fieldset class="builder-step"><legend>Stap</legend><div class="builder-fields">
 <label>Inspanning <select data-step-kind>{phases}</select></label>
 <label>Geplande intensiteit <select data-step-intensity><option value="">Afleiden</option><option value="easy">Rustig</option><option value="moderate">Matig</option><option value="high">Intensief</option><option value="unclassified">Onbekend</option></select></label>
-<label>Duurtype <select data-duration-type><option value="time">Seconden</option><option value="distance">Meters</option><option value="lap_button">Lap-knop</option></select></label>
-<label>Waarde <input type="number" step="1" min="1" data-duration-value required></label>
-<label>Doel <select data-target-type><option value="">Vrij</option><option value="pace">Tempo /km</option><option value="heart_rate">Hartslag</option><option value="power">Vermogen</option><option value="cadence">Cadans</option><option value="speed">Snelheid (km/u)</option><option value="rowing_pace">Tempo /500 m</option><option value="stroke_rate">Slagfrequentie</option></select></label>
-<label>Ondergrens <input data-target-low></label><label>Bovengrens <input data-target-high></label>
+<label>Duurtype <select data-duration-type><option value="time">Tijd</option><option value="distance">Afstand</option><option value="lap_button">Lap-knop</option></select></label>
+<label><span data-duration-label></span><input data-duration-value required></label>
+<label>Doel <select data-target-type><option value="">Vrij</option><option value="pace">Tempo (min/km)</option><option value="heart_rate">Hartslag</option><option value="power">Vermogen</option><option value="cadence">Cadans</option><option value="speed">Snelheid (km/h)</option><option value="rowing_pace">Tempo /500 m</option><option value="stroke_rate">Slagfrequentie</option></select></label>
+<label><span data-low-label></span><input data-target-low></label><label><span data-high-label></span><input data-target-high></label>
+<output class="muted" data-target-equivalent hidden></output></div>
 <div class="controls"><button type="button" class="secondary" data-up>Omhoog</button><button type="button" class="secondary" data-down>Omlaag</button><button type="button" class="secondary" data-remove>Verwijderen</button></div></fieldset></template>
 <template data-repeat-template><fieldset class="builder-repeat"><legend>Herhaalblok</legend><div class="controls">
 <label>Herhalingen <input type="number" min="2" max="40" required data-count value="3"></label>

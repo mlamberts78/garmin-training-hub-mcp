@@ -237,6 +237,7 @@ for (const form of document.querySelectorAll("[data-workout-builder]")) {
   const sport = form.querySelector('[data-field="sport_type"]');
   const environment = form.querySelector('[data-field="activity_type"]');
   const sports = JSON.parse(form.dataset.workoutSports);
+  const limits = JSON.parse(form.dataset.targetLimits);
   const localNotice = form.querySelector("[data-local-workout]");
 
   function filterOptions(select, supported) {
@@ -247,6 +248,34 @@ for (const form of document.querySelectorAll("[data-workout-builder]")) {
     }
   }
 
+  const decimalLabel = value => String(value).replace(".", english ? "." : ",");
+  const isPace = type => type === "pace" || type === "rowing_pace";
+  const supportsPace = () => sports[sport.value].target_types.includes("pace");
+
+  function parseClock(value) {
+    const match = /^(\d+):([0-5]\d)$/.exec(value.trim());
+    return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+  }
+
+  function decimal(value) {
+    return /^\d+(?:[.,]\d{1,3})?$/.test(value.trim()) ? Number(value.replace(",", ".")) : NaN;
+  }
+
+  function stepDuration(type, value) {
+    if (type === "lap_button") return null;
+    return type === "distance" ? Math.round(decimal(value) * 1000) : parseClock(value);
+  }
+
+  function targetValue(type, input) {
+    if (isPace(type)) return parseClock(input.value);
+    return type === "speed" ? decimal(input.value) : /^\d+$/.test(input.value.trim()) ? Number(input.value) : NaN;
+  }
+
+  // The slowest pace corresponds to the lowest speed. Keep whole seconds on round trips.
+  function reciprocal(value) {
+    return value > 0 ? 3600 / value : NaN;
+  }
+
   function addStep(container, item = { kind: "run", duration: { type: "time", value: 300 } }) {
     const node = stepTemplate.content.firstElementChild.cloneNode(true);
     const durationType = node.querySelector("[data-duration-type]");
@@ -254,25 +283,92 @@ for (const form of document.querySelectorAll("[data-workout-builder]")) {
     const targetType = node.querySelector("[data-target-type]");
     const targetLow = node.querySelector("[data-target-low]");
     const targetHigh = node.querySelector("[data-target-high]");
+    const equivalent = node.querySelector("[data-target-equivalent]");
     node.querySelector("[data-step-kind]").value = item.kind;
     node.querySelector("[data-step-intensity]").value = item.intensity ?? "";
     durationType.value = item.duration.type;
-    durationValue.value = item.duration.value ?? "";
+    const amount = item.duration.value;
+    durationValue.value = amount == null ? "" : durationType.value === "distance"
+      ? decimalLabel(amount / 1000) : clockLabel(amount);
     targetType.value = item.target?.type ?? "";
-    targetLow.value = item.target?.low ?? "";
-    targetHigh.value = item.target?.high ?? "";
-    function update() {
-      durationValue.disabled = durationType.value === "lap_button";
-      for (const input of [targetLow, targetHigh]) {
-        input.disabled = !targetType.value;
-        input.required = Boolean(targetType.value);
-        input.placeholder = ["pace", "rowing_pace"].includes(targetType.value) ? "m:ss" : "";
+    let previous = targetType.value;
+    function formatBound(value) {
+      if (value == null || !Number.isFinite(Number(value))) return value ?? "";
+      return isPace(targetType.value) ? clockLabel(value) : decimalLabel(value);
+    }
+    targetLow.value = formatBound(item.target?.low);
+    targetHigh.value = formatBound(item.target?.high);
+
+    function validate() {
+      const amount = stepDuration(durationType.value, durationValue.value);
+      const distance = durationType.value === "distance";
+      durationValue.setCustomValidity(amount === null || (amount > 0 && amount <= 100000) ? "" :
+        distance ? ui("Vul 0,001 tot 100 km in.", "Enter 0.001 to 100 km.") :
+          ui("Gebruik min:ss, bijvoorbeeld 5:00.", "Use min:ss, for example 5:00."));
+      const type = targetType.value;
+      const low = targetValue(type, targetLow);
+      const high = targetValue(type, targetHigh);
+      const convertible = supportsPace() && ["pace", "speed"].includes(type);
+      const [min, max] = convertible && type === "speed" ?
+        [reciprocal(limits.pace[1]), reciprocal(limits.pace[0])] : limits[type] ?? [0, 0];
+      const valid = value => value >= min && value <= max;
+      const error = ui("Gebruik", "Use") + " " + formatBound(min) + " – " + formatBound(max) +
+        (isPace(type) ? " (min:ss)" : type === "speed" ? " km/h" : "");
+      targetLow.setCustomValidity(!type || valid(low) ? "" : error);
+      targetHigh.setCustomValidity(!type ? "" : !valid(high) ? error : low > high ?
+        ui("De tweede waarde moet minstens gelijk zijn aan de eerste.", "The second value must be at least the first.") : "");
+      equivalent.hidden = !convertible || !valid(low) || !valid(high) || low > high;
+      if (!equivalent.hidden) {
+        const format = type === "pace" ? n => decimalLabel(n.toFixed(2)) : clockLabel;
+        const values = [high, low].map(n => format(reciprocal(n)));
+        equivalent.textContent = [...new Set(values)].join(" – ") + (type === "pace" ? " km/h" : " /km");
       }
     }
-    durationType.addEventListener("change", update);
-    targetType.addEventListener("change", update);
-    filterOptions(targetType, sports[sport.value].target_types);
-    update();
+
+    function updateDuration() {
+      const distance = durationType.value === "distance";
+      durationValue.disabled = durationType.value === "lap_button";
+      durationValue.inputMode = distance ? "decimal" : "text";
+      durationValue.placeholder = distance ? decimalLabel(1.5) : "5:00";
+      node.querySelector("[data-duration-label]").textContent = distance ? ui("Afstand", "Distance") + " (km)" : ui("Duur", "Duration") + " (min:ss)";
+      durationValue.parentElement.hidden = durationValue.disabled;
+      validate();
+    }
+
+    function updateTarget() {
+      const type = targetType.value;
+      if (previous !== type) {
+        const swap = supportsPace() && [previous, type].includes("pace") && [previous, type].includes("speed");
+        const values = [targetHigh, targetLow].map(input => reciprocal(targetValue(previous, input)));
+        [targetLow, targetHigh].forEach((input, i) => {
+          input.value = swap && Number.isFinite(values[i]) ?
+            formatBound(type === "speed" ? Number(values[i].toFixed(3)) : Math.round(values[i])) : "";
+        });
+        previous = type;
+      }
+      const unit = {pace: "min:ss", rowing_pace: "min:ss", speed: "km/h", heart_rate: "bpm",
+        power: "W", cadence: sport.value === "cycling" ? "rpm" : "spm", stroke_rate: "spm"}[type];
+      const labels = isPace(type) ? [ui("Snelste", "Fastest"), ui("Langzaamste", "Slowest")] :
+        ["Minimum", "Maximum"];
+      [targetLow, targetHigh].forEach((input, i) => {
+        input.disabled = !type;
+        input.required = Boolean(type);
+        input.parentElement.hidden = !type;
+        input.inputMode = isPace(type) ? "text" : type === "speed" ? "decimal" : "numeric";
+        input.placeholder = isPace(type) ? "m:ss" : "";
+        input.previousElementSibling.textContent = type ? `${labels[i]} (${unit})` : "";
+      });
+      validate();
+    }
+    durationType.addEventListener("change", () => {
+      durationValue.value = "";
+      updateDuration();
+    });
+    targetType.addEventListener("change", updateTarget);
+    node.addEventListener("input", validate);
+    updateDuration();
+    updateTarget();
+    updateStepSport(node);
     container.append(node);
   }
 
@@ -295,11 +391,15 @@ for (const form of document.querySelectorAll("[data-workout-builder]")) {
     const type = field("duration-type").value;
     const targetType = field("target-type").value;
     const intensity = field("step-intensity").value;
-    const bound = input => /^\d+$/.test(input.value.trim()) ? Number(input.value) : input.value.trim();
+    const low = targetValue(targetType, field("target-low"));
+    const high = targetValue(targetType, field("target-high"));
+    const target = targetType === "speed" && supportsPace()
+      ? {type: "pace", low: Math.round(reciprocal(high)), high: Math.round(reciprocal(low))}
+      : {type: targetType, low, high};
     return {
       kind,
-      duration: {type, value: type === "lap_button" ? null : Number(field("duration-value").value)},
-      target: targetType ? {type: targetType, low: bound(field("target-low")), high: bound(field("target-high"))} : null,
+      duration: {type, value: stepDuration(type, field("duration-value").value)},
+      target: targetType ? target : null,
       ...(intensity ? {intensity} : {}),
     };
   }
@@ -309,15 +409,19 @@ for (const form of document.querySelectorAll("[data-workout-builder]")) {
     else addStep(steps, item);
   }
   if (!steps.children.length) addStep(steps);
+  function updateStepSport(node) {
+    const target = node.querySelector("[data-target-type]");
+    const types = sports[sport.value].target_types;
+    filterOptions(target, supportsPace() ? [...types, "speed"] : types);
+    node.querySelector('[data-step-kind] option[value="run"]').textContent = sport.selectedOptions[0].textContent;
+    target.dispatchEvent(new Event("change"));
+  }
   function updateSport() {
     const capabilities = sports[sport.value];
     filterOptions(environment, capabilities.activity_types);
     environment.disabled = !capabilities.activity_types.length;
     localNotice.hidden = capabilities.structured_garmin_publication;
-    for (const target of steps.querySelectorAll("[data-target-type]")) {
-      filterOptions(target, capabilities.target_types);
-      target.dispatchEvent(new Event("change"));
-    }
+    steps.querySelectorAll(".builder-step").forEach(updateStepSport);
   }
   updateSport();
   sport.addEventListener("change", updateSport);

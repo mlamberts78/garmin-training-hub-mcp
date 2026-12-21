@@ -920,3 +920,32 @@ def test_cycling_and_rowing_profiles_use_power_and_split_pace():
     )
     # A faster split is higher; stroke rate is not treated as intensity.
     assert row[1][2] == 100 and row[0][2] == 35 and "step-approx" in row[2][0]
+
+
+def test_decimal_cycling_speed_keeps_units_through_preview_and_garmin_payload():
+    from garmin_run_analyzer.workout_web import workout_view
+
+    ride = profile_workout(
+        "cycling", step("run", "time", 3600, {"type": "speed", "low": 27.5, "high": 29.7})
+    )
+    assert "27,5–29,7 km/h" in workout_view(ride)
+    assert workout_summary(ride)["estimated_distance_m"] == [27500, 29700]
+    payload = garmin_payload(ride, "[GRA:synthetic]")
+    interval = payload["workoutSegments"][0]["workoutSteps"][0]
+    assert interval["targetValueOne"] == pytest.approx(27.5 / 3.6)
+    assert interval["targetValueTwo"] == pytest.approx(29.7 / 3.6)
+
+
+def test_decimal_speed_does_not_relax_other_target_units():
+    from pydantic import ValidationError
+
+    from garmin_run_analyzer.workout_model import Target
+
+    for target, value in [
+        ("pace", 345.5),
+        ("heart_rate", 135.5),
+        ("speed", 30.0001),
+        ("speed", True),
+    ]:
+        with pytest.raises(ValidationError):
+            Target(type=target, low=value, high=value)

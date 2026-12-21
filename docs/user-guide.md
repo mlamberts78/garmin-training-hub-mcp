@@ -30,6 +30,8 @@ Choose **Read** on a coaching or health update to open the full saved report. Th
 
 Where enough comparable measurements exist, recovery and body composition cards show the change of the median of the last 14 days against 14 days four weeks earlier. Body fat changes use percentage points. VO₂ max shows the difference with an estimate at least four weeks older and its date. These changes are not rated as good or bad.
 
+When creating or editing a workout, enter distance in kilometres (for example `0.4` or `0,4` for 400 metres) and time in minutes and seconds (`5:00`). For running, walking and hiking, enter the faster pace first, such as `5:45` to `6:05` per kilometre. Switch to km/h to enter speeds from slow to fast. The editor converts speed to the nearest second per kilometre for these sports. Cycling uses km/h and rowing uses minutes and seconds per 500 metres. Check the preview before saving.
+
 In **Calendar → Progress**, the **Volume** bar compares all recorded volume, including additional activities, with the required planned distance or duration. It only appears when that plan amount is known, and stays full with the actual percentage when you exceed the plan. The **Workouts** bar counts only linked required workouts. Distances of different sports are never added together.
 
 If your latest workout is missing, sync the device with Garmin Connect and choose **Activities → Sync now**. **System → Garmin imports** shows discovery, detail and analysis queues. The worker can import the summary before Garmin's FIT recording is available. [Historical sync and retries](runbook.md#historical-sync-and-enrichment)
