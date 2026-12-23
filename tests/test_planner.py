@@ -1280,16 +1280,15 @@ def test_reconciliation_closes_legacy_previews_and_shows_one_published_entry(tmp
     with open_store(tmp_path, write=True):
         pass
     assert service.inspect_request(legacy)["state"] == "preview"
-    assert service.status()["pending_approvals"] == 3
-    with pytest.raises(AppError, match="workout_approval_required"):
-        service.publish(remove["preview_id"], "unschedule", direct_mcp=True)
+    assert service.status()["pending_approvals"] == 2
     with pytest.raises(AppError, match="workout_approval_required"):
         service.publish(delete["preview_id"], "delete", direct_mcp=True)
     assert reconcile(service, DAY, DAY)["discrepancies"] == []
     assert service.inspect_request(legacy)["state"] == "superseded"
+    assert service.inspect_request(remove["preview_id"])["state"] == "preview"
     assert all(
         service.inspect_request(item["preview_id"])["state"] == "pending"
-        for item in (remove, delete, separate)
+        for item in (delete, separate)
     )
     saved = json.loads(service.meta("reconcile_snapshot"))
     cached = saved["observed"][0] | {"managed": False}

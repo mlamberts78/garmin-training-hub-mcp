@@ -278,7 +278,7 @@ def register_workout_tools(server: FastMCP, service: WorkoutManager) -> None:
         scheduled_date: Day | None = None,
         workout: RunningWorkout | None = None,
     ) -> dict[str, Any]:
-        """Preview an exact change to a managed workout. Use workout_id for schedule, update or delete and occurrence_id for a move or removal. Include the new date for schedule or move, or a full undated definition for update. Standalone deletion and removal still require the dashboard confirmation."""
+        """Preview an exact change to a managed workout. Use workout_id for schedule, update or delete and occurrence_id for a move or removal. Include the new date for schedule or move, or a full undated definition for update. Permanent library deletion still requires the dashboard confirmation."""
         return await result(
             service.preview_mutation,
             operation,
@@ -306,8 +306,8 @@ def register_workout_tools(server: FastMCP, service: WorkoutManager) -> None:
 
     @server.tool(annotations=destructive)
     async def unschedule_workout(preview_id: PreviewId) -> dict[str, Any]:
-        """Remove the approved, explicitly confirmed calendar occurrence. Keeps the reusable workout."""
-        return await result(service.publish, preview_id, "unschedule")
+        """After an explicit user request, remove the managed calendar occurrence bound to the MCP preview. Keeps the reusable workout."""
+        return await result(service.publish, preview_id, "unschedule", direct_mcp=True)
 
     @server.tool(annotations=destructive)
     async def delete_workout(preview_id: PreviewId) -> dict[str, Any]:

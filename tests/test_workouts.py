@@ -413,9 +413,10 @@ def test_only_owned_occurrences_can_move_or_be_removed(tmp_path):
     move = manager.preview_mutation("reschedule", "website", occurrence_id=200, day="2026-12-04")
     assert manager.publish(approved(manager, move), "reschedule")["verified"]
     remove = manager.preview_mutation("unschedule", "mcp", occurrence_id=200)
-    with pytest.raises(AppError, match="workout_confirmation_incorrect"):
-        manager.approve(remove["preview_id"], "approve")
-    assert manager.publish(approved(manager, remove), "unschedule")["verified"]
+    with pytest.raises(AppError, match="workout_approval_required"):
+        manager.publish(remove["preview_id"], "unschedule")
+    assert manager.publish(remove["preview_id"], "unschedule", direct_mcp=True)["verified"]
+    assert 200 not in fake.calendar
     assert fake.library
     delete = manager.preview_mutation("delete", "mcp", workout_id=100)
     with pytest.raises(AppError, match="workout_approval_required"):

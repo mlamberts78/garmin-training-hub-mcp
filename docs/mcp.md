@@ -61,7 +61,7 @@ Value       <the locally configured MCP_ACCESS_TOKEN>
 
 Keep the MCP endpoint on a trusted network or use an authenticated, TLS-protected path (such as the private OpenAI tunnel). Keep port 8765 off the public internet. The hub's access token is shared across enabled tools and has no separate read and write scopes. A client may support tool permissions, but annotations alone do not enforce roles.
 
-Read tools return private training and health information. Write tools can save analyses and training or health updates, change preferences, and, when enabled, publish or modify workouts. Explicit requests and existing server-side ownership and removal checks govern workout writes. Some removals require a dashboard confirmation. Data retrieved by an external client is handled under the applicable provider policies. Keep Garmin credentials on the host. [Storage and exposure](runbook.md#private-dashboard) · [Workout safeguards](workouts.md#publication-and-safeguards)
+Read tools return private training and health information. Write tools can save analyses and training or health updates, change preferences, and, when enabled, publish or modify workouts. Explicit requests and existing server-side ownership and removal checks govern workout writes. Permanent library deletion requires a dashboard confirmation. Data retrieved by an external client is handled under the applicable provider policies. Keep Garmin credentials on the host. [Storage and exposure](runbook.md#private-dashboard) · [Workout safeguards](workouts.md#publication-and-safeguards)
 
 ## Tools and example prompts
 

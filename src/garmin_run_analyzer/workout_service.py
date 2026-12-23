@@ -62,6 +62,7 @@ MCP_DIRECT_OPERATIONS = {
     "plan",
     "schedule",
     "reschedule",
+    "unschedule",
     "update",
     "replace",
 }
