@@ -213,7 +213,7 @@ def decode(data: bytes, *, running: bool = True, sport: str = "other") -> FitRun
             records.append(
                 (when, fit_metrics(message, summary=False, running=running, sport=sport))
             )
-            if (running or sport in {"cycling", "walking", "hiking"}) and (
+            if (
                 height := number(
                     message.get("enhanced_altitude", message.get("altitude")), -500, 9500
                 )

@@ -70,6 +70,7 @@ Discover the exact input schema and annotations with your client's tool list (`t
 | Task | Tools and example |
 | --- | --- |
 | Analyze a run | `get_latest_run`, `list_recent_runs`, `get_run`. “Analyze my latest run. How steady were pace and heart rate?” |
+| Read an outdoor route | `get_activity_route_segments` with an activity ID from `list_recent_activities` or a run report. |
 | Compare sports or explain a session | `list_recent_activities`, `get_training_context`. “Compare my recent rides and rows. What can we tell from the recordings?” |
 | Review current fitness and longer-term performance | `get_performance_history` for any recorded sport. “What do my current Garmin threshold readings and recent fitness trends say about my race goal?” |
 | Review recovery | `get_daily_health`, `get_health_history`, `get_recovery_status`. “How do my last two weeks of sleep, HRV, and resting heart rate compare?” |
@@ -115,6 +116,19 @@ Use this workflow with any compatible MCP assistant, in a conversation or in a s
 4. Write a short Markdown assessment with an opening summary and practical recommendations in a separate paragraph or list. Call `save_health_update` with `date` (any local date in the evaluated week) and `markdown`. Confirm `status: saved`, then use `get_health_updates` with the same `date` to verify the text and week.
 
 `get_health_updates` returns the latest evaluated week by default, or up to 20 weeks with updates using `limit`. Saving again for the same week replaces its text and retains its creation timestamp. The hub keeps earlier weeks and training coaching updates independently. [Where to find the health update](user-guide.md#health-and-recovery)
+
+## Outdoor GPS routes
+
+`get_latest_run` and `get_run` expose a top-level `gps_available` flag when a report is returned. It indicates that a GPS route is stored locally. A live run can precede its route import.
+
+Call `get_activity_route_segments` with `activity_id`. The default `segment_length_m` is 100 (accepted range 25–5,000). Set `aggregation` to `kilometer` for 1,000 m segments or `workout_phase` for segments bounded by matched workout laps. Repeated laps and route breaks remain separate. Parts outside a matched lap have no `workout_step_index`. If phase matches are missing, use distance-based aggregation. Fetch up to 100 rows per call with `limit` and pass `next_offset` as `offset` until it is null.
+
+- `start` and `end` contain an ISO 8601 UTC timestamp, latitude and longitude in decimal degrees. Coordinates and times at segment boundaries may be interpolated.
+- `distance_m`, `speed_mps` and `pace_s_per_km` are estimates from the stored GPS path. They can differ from device totals. Segments at route breaks can be shorter.
+- `bearing_deg` gives the direction from start to end clockwise from true north, in the range [0, 360). A null bearing signals insufficient displacement or a path that changes direction too much. `straightness` is the ratio of direct distance to path distance on a scale of 0–1.
+- `heart_rate_bpm` and `power_w` use the overlapping stored time bins. Their coverage fields estimate the fraction of the segment with a reading on a scale of 0–1. `elevation_change_m` is signed and uses distinct stored endpoint bins where available. Missing metrics are omitted. These are estimates at the available time resolution.
+
+The tool reads the locally imported, simplified FIT route for any supported GPS activity type. It keeps existing route breaks for pauses, gaps and implausible GPS jumps, filters short displacements and very slow movements, and excludes known indoor types. Coordinates absent from the source recording are unavailable. Access uses the same private MCP authentication as the run reports. Route reads make no network calls to Garmin or weather services.
 
 ## Troubleshooting
 

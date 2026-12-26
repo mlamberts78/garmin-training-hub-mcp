@@ -366,6 +366,7 @@ def test_streamable_http_requires_token_and_exposes_activity_analysis_tools(tmp_
                     "list_recent_runs",
                     "list_recent_activities",
                     "get_run",
+                    "get_activity_route_segments",
                     "get_performance_history",
                     "save_activity_analysis",
                     "get_activity_analysis",
@@ -480,6 +481,7 @@ def test_streamable_http_requires_token_and_exposes_activity_analysis_tools(tmp_
                 assert last_mcp_report(tmp_path) is not None
                 assert result.structuredContent["report"]["activity_id"] == 123
                 assert result.structuredContent["activity_analysis_available"] is False
+                assert result.structuredContent["gps_available"] is False
                 absent = await session.call_tool("get_activity_analysis", {"activity_id": 123})
                 assert absent.structuredContent == {"status": "not_saved", "activity_id": 123}
                 unknown = {"activity_id": 999}
@@ -504,11 +506,24 @@ def test_streamable_http_requires_token_and_exposes_activity_analysis_tools(tmp_
                     )
                     assert fetched.structuredContent["markdown"] == "## Synthetic analysis"
                     assert fetched.structuredContent["source"] == "ChatGPT"
+                with open_store(tmp_path, write=True) as store, store.db:
+                    start = int(START.timestamp())
+                    store.save_route(123, [[(52, 5, start), (52.002, 5, start + 60)]])
                 result = await session.call_tool("get_run", {"activity_id": 123})
                 assert result.structuredContent["source"] == "live_snapshot"
                 assert result.structuredContent["activity_analysis_available"] is True
+                assert result.structuredContent["gps_available"] is True
                 assert "Synthetic analysis" not in json.dumps(result.structuredContent)
                 assert "position_lat" not in json.dumps(result.structuredContent)
+                route = await session.call_tool(
+                    "get_activity_route_segments", {"activity_id": 123, "limit": 1}
+                )
+                assert route.structuredContent["segments"][0]["distance_m"] == 100
+                assert route.structuredContent["next_offset"] == 1
+                bad_route = await session.call_tool(
+                    "get_activity_route_segments", {"activity_id": 123, "segment_length_m": 1}
+                )
+                assert bad_route.isError
                 invalid = await session.call_tool("get_daily_health", {"date": "today"})
                 assert invalid.isError
                 daily = await session.call_tool("get_daily_health", {})

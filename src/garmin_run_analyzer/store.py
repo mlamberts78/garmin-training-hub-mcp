@@ -1011,6 +1011,23 @@ class Store:
         ).fetchone()
         return json.loads(row["route"]) if row and row["route"] else []
 
+    def has_activity_route(self, activity_id: int) -> bool:
+        return (
+            self.db.execute(
+                "SELECT 1 FROM activity_routes WHERE activity_id=? AND route IS NOT NULL",
+                (activity_id,),
+            ).fetchone()
+            is not None
+        )
+
+    def route_activity(self, activity_id: int) -> sqlite3.Row | None:
+        row: sqlite3.Row | None = self.db.execute(
+            """SELECT kind, started, payload FROM activities WHERE id=? AND kind!='pruned'
+               UNION ALL SELECT kind, started, payload FROM other_activities WHERE id=? LIMIT 1""",
+            (activity_id, activity_id),
+        ).fetchone()
+        return row
+
     def next_route(self, now: float) -> sqlite3.Row | None:
         return self.db.execute(
             f"""SELECT sessions.id, sessions.is_run FROM ({ANALYZABLE}) AS sessions
